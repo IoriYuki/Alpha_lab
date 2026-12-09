@@ -21,6 +21,7 @@ new receipt; this document does not inherit the previous revision's test counts.
 | Fixed computation workers | Rust `research-pit-ic` builds the historical cross-section and invokes Qlib `calc_ic` through the existing worker | [PIT and return contract](PIT_IC.md), [standalone numerical worker](QLIB_IC.md). Broader Qlib workflows and RD-Agent stages are deferred. |
 | Cost accounting | `research-cost-replay` uses the decision roster and scores to generate fixed fills under a dated synthetic fee and liquidity policy | [Qlib position ledger and independent reconciliation](COST_REPLAY.md). |
 | Portfolio accounting | `research-portfolio-replay` reconciles a single Qlib account through multiple decisions, with PIT rankings, retained positions and terminal liquidation | [Multi-period contract, marked NAV and drawdown](PORTFOLIO_REPLAY.md). |
+| Agent access to Qlib computations | A local MCP server accepts synthetic input documents and forwards them to the two fixed Rust commands | Implemented for project MCP clients. [Tool contract and verification](RESEARCH_TOOLS.md). |
 | Research governance | Data admission, tradability policy, independent replication, marginal alpha, experiment history and lifecycle | Custom work; only contract preflight is in this increment |
 
 Intended future flow:

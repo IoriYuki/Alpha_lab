@@ -2,6 +2,8 @@
 
 Rust control plane and synthetic quantitative research tools. The portfolio replay binds dated rosters and scores, applies fixed-lot trades, and checks every cash and share balance against the pinned Qlib position ledger.
 
+Codex and other MCP clients can call `research_pit_ic` and `research_portfolio_replay` through the project-local stdio server. Each call returns the Rust receipt, including input hashes, evidence gaps and synthetic-only status. [Setup and tool contract](docs/RESEARCH_TOOLS.md)
+
 ## Run the synthetic portfolio example
 
 Use Linux with GNU timeout, Rust 1.85 or later and the Python dependencies in workers/qlib_ic/requirements.txt.

@@ -15,5 +15,9 @@ Check means and population variance on fixtures only. No trading, market data or
 4. Ask the Orchestrator to handle approvals and state transitions; never self-approve.
 5. Do not access live research, paid APIs, formal Register or original Cloud.
 
+For a project MCP task requesting a synthetic IC or portfolio check, use `alphalab` /
+`research_pit_ic` or `research_portfolio_replay`. Report the input bindings, the
+receipt status and the units of the requested numerical results. [Tool contract](../../../docs/RESEARCH_TOOLS.md)
+
 The role name is not a model selection. Native role files inherit the host model.
 The synthetic process backend is deterministic and does not execute this skill as an LLM.

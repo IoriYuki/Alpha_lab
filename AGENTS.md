@@ -59,6 +59,9 @@ model calls, paid APIs, data acquisition, formal Register writes or deployment.
   rebuilding them. Pin source/dependencies, verify license text and retain required notices.
 - Separate task completion, input admission, research validation, deployment permission and
   actual execution. Synthetic checks, hashes and backtest metrics do not establish adoption.
+- In a trusted project MCP session, researcher and quant may call the two local synthetic
+  diagnostics described in [the tool contract](docs/RESEARCH_TOOLS.md). For a blocked
+  receipt, report the missing evidence. The Site workspace text runner has its own policy.
 - For multi-period synthetic replays, bind each decision roster independently. Carry holdings
   and cash between decisions, and reconcile every fill to Qlib before reporting performance.
   Document the valuation times used for any drawdown statistic.

@@ -9,6 +9,14 @@ network_access = false
 [features]
 hooks = true
 
+# Launch Codex from the checkout root after building the release binary.
+[mcp_servers.alphalab]
+command = "python3"
+args = ["-I", "-B", "integrations/research_mcp/server.py"]
+enabled_tools = ["research_pit_ic", "research_portfolio_replay"]
+startup_timeout_sec = 20
+tool_timeout_sec = 40
+
 [agents]
 max_concurrent_threads_per_session = 6
 

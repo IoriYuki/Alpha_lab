@@ -1,0 +1,46 @@
+{
+  "verified_date_asia_shanghai": "2026-12-10",
+  "scope": "RECONSTRUCTED_FROM_CHAT / SYNTHETIC ONLY",
+  "source_base": "8c1c583b0bbea6ad8a89f1fad2c7ab4951a61514",
+  "versions": {
+    "codex_cli": "codex-cli 0.172.0-alpha.2",
+    "mcp": "1.29.0",
+    "pydantic": "2.13.4",
+    "pydantic-settings": "2.15.0",
+    "numpy": "2.3.5",
+    "pandas": "2.2.3",
+    "scipy": "1.17.0"
+  },
+  "validation": {
+    "release_build_locked_offline": "passed",
+    "rust_tests_passed": 155,
+    "loopback_site_contract_checks_passed": 15,
+    "mcp_sdk_stdio_tests_passed": 7,
+    "codex_app_server_stdio": {
+      "tools": [
+        "research_pit_ic",
+        "research_portfolio_replay"
+      ],
+      "pearson_ic": 0.9607689228305228,
+      "ending_cash_minor": 2070,
+      "max_drawdown": 0.105
+    },
+    "codex_app_server_methods": [
+      "initialize",
+      "thread/start",
+      "mcpServerStatus/list",
+      "mcpServer/tool/call"
+    ],
+    "codex_app_server_thread": "ephemeral, read-only, isolated profile"
+  },
+  "coverage": [
+    "Complete bundled and supplied synthetic receipts matched direct Rust CLI calls.",
+    "Blocked domain receipts matched the CLI. Invalid inputs returned errors; subsequent valid calls worked.",
+    "Codex App Server discovered and called both tools with the checked-in MCP registration."
+  ],
+  "model_turns_requested": 0,
+  "market_data_used": false,
+  "site_deployed": false,
+  "research_validated": false,
+  "deployment_permitted": false
+}

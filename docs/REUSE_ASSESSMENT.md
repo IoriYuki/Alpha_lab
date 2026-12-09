@@ -104,3 +104,12 @@ check the extracted function against that module. The runtime requires pandas, N
 SciPy; the other Qlib modules are outside this worker. RD-Agent + Qlib remains a separate
 baseline with RD-Agent's own dependency pin. See the [runnable example](QLIB_IC.md) and
 [provenance](../third_party/qlib/PROVENANCE.md).
+
+## Agent-callable interfaces reviewed on 2026-12-10
+
+| Candidate | Interface found in the reviewed revision | Decision |
+| --- | --- | --- |
+| Microsoft Qlib | Local Python functions and a workflow CLI. No first-party MCP server was found in the inspected revision. [Qlib API and source](https://github.com/microsoft/qlib/tree/8a165037314818e6d6b93dc165841e5582063a74) | Reuse the pinned `calc_ic` and position ledger behind the [local MCP adapter](RESEARCH_TOOLS.md). MCP transport uses the [official Python SDK, v1.29.0](https://github.com/modelcontextprotocol/python-sdk/tree/v1.29.0). |
+| Microsoft RD-Agent | Its agent consumes external MCP context tools. Its factor/model CLI enters a model-driven research workflow. [MCP client](https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/rdagent/components/agent/base.py) · [CLI](https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/rdagent/app/cli.py) | Adapt a bounded proposal stage after budget and generated-code isolation controls exist. No standalone research MCP server was identified in this revision. |
+| QuantConnect | The official MCP now uses a hosted endpoint, organization authorization and a paid agent node. Its tools also cover project writes and deployment. [Official MCP](https://github.com/QuantConnect/mcp-server/blob/ddb05ab0b0c2e4d1f4f680e96e8cce28a7ab9abc/README.md) | Defer the hosted connection. The [local LEAN engine](https://github.com/QuantConnect/Lean/tree/58c3d0e53eae4e39b51afab36c58bba6a5fdd680) is a separate candidate for execution-rule comparison. |
+| Third-party qlib-mcp | The server accepts caller-selected paths/providers, and its factor analysis pools dates. Package metadata declares MIT, but the reviewed tree lacks a license file. [Server](https://github.com/lsj210001/qlib-mcp/blob/f8c0f09f08d47b6fc7b12b2bbf514dd36dfb5421/server.py) · [Reviewed tree](https://github.com/lsj210001/qlib-mcp/tree/f8c0f09f08d47b6fc7b12b2bbf514dd36dfb5421) | Defer direct reuse. The upstream Qlib primitives preserve the project's decision-date and hash-binding contracts. |

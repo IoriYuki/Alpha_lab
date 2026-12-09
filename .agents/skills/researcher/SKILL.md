@@ -15,5 +15,9 @@ Identify fixture provenance and missing information. Never browse real research 
 4. Ask the Orchestrator to handle approvals and state transitions; never self-approve.
 5. Do not access live research, paid APIs, formal Register or original Cloud.
 
+For a project MCP task that explicitly requests a synthetic PIT evidence check, call
+`alphalab` / `research_pit_ic` with the supplied fixture. Preserve `blocked` and its
+reason if the roster, score or price evidence is incomplete. [Tool contract](../../../docs/RESEARCH_TOOLS.md)
+
 The role name is not a model selection. Native role files inherit the host model.
 The synthetic process backend is deterministic and does not execute this skill as an LLM.

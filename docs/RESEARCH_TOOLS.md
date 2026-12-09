@@ -1,0 +1,82 @@
+# Call AlphaLab's Qlib computations from an agent
+
+The project registers one local MCP server, `alphalab`. It exposes two operations
+over stdio. A tool request passes through the same Rust input and evidence checks as a
+CLI request, then uses pinned Microsoft Qlib code for the calculation.
+
+| MCP tool | Input documents | Bundled synthetic example |
+| --- | --- | --- |
+| `research_pit_ic` | Query, decision-date roster, scores and total-return prices | Three observations, Pearson IC 0.9607689228305228 and Rank IC 1. [PIT contract](PIT_IC.md) |
+| `research_portfolio_replay` | Query, decision-date rosters in order, scores and quotes | Three decisions, terminal cash 2,070 minor units from 2,000, maximum drawdown 10.5% at the specified valuation times. [Portfolio contract](PORTFOLIO_REPLAY.md) |
+
+## Start a client
+
+From the checkout root on Linux, use Rust 1.85 or later, GNU timeout and Python 3.12.
+Build the trusted binary and install the fixed worker and MCP dependencies into a virtual
+environment. Keep the environment's `python3` first on the client's `PATH`.
+
+```sh
+cargo build --release --locked
+python3 -m pip install -r workers/qlib_ic/requirements.txt -r integrations/research_mcp/requirements.txt
+```
+
+Start Codex from the checkout root with the trusted project's normal configuration.
+The entry in [.codex/config.toml](../.codex/config.toml) makes both tools available to
+a new project session. A sample request for a project agent is “用内置合成样例调用
+`research_pit_ic`，报告观测数、Rank IC 和证据状态。”
+
+For another stdio MCP client, configure the absolute path to the prepared Python
+interpreter as its command, and supply these arguments separately:
+
+```text
+-I
+-B
+/absolute/Alpha_lab/integrations/research_mcp/server.py
+```
+
+The default Rust binary is `target/release/alpha-lab` in the checkout containing
+the server. A host can set an absolute alternative with `--binary`. The tool request
+schema accepts only synthetic data. No network listener, account or API token is required.
+
+## Requests and results
+
+After `initialize` and `tools/list`, the following `tools/call` runs the bundled PIT sample.
+Change the tool name to run the portfolio sample.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"research_pit_ic","arguments":{}}}
+```
+
+For supplied inputs, send one `input` object containing all the fields for that tool.
+Each field holds the original UTF-8 JSON document as a string. Preserve whitespace,
+line endings and final newlines so that hashes in the query still match the source.
+
+- PIT IC uses `query_json`, `roster_json`, `scores_json` and `prices_json`.
+- Portfolio replay uses `query_json`, `rosters_json` (an ordered array of 1–8 strings),
+  `scores_json` and `quotes_json`.
+- Omitting `input` or sending `null` selects the complete bundled example.
+  An empty object, partial inputs, unknown fields and file paths are rejected.
+- The decoded query limit is 64 KiB and the total decoded input limit is 512 KiB.
+  The server runs up to two calls at once and gives each Rust command 30 seconds.
+  These application limits apply after receipt by the local SDK. Use a trusted client.
+
+The MCP response contains the Rust receipt in `structuredContent`, plus JSON text.
+Use `status` to distinguish `computed` from `blocked`. For example, a missing required
+score yields a normal blocked receipt with its reason. Invalid inputs, hash mismatches
+and worker errors yield MCP errors. Both normal statuses retain `synthetic_only: true`,
+`research_validated: false` and `deployment_permitted: false`. Calls use disposable
+scratch files. They do not require a research database or write a formal Register entry.
+
+## Verify in the checkout
+
+```sh
+python3 -I -B tests/test_research_mcp.py
+python3 -I -B tests/codex_mcp_smoke.py
+```
+
+The first check uses the official MCP SDK client and compares whole receipts with the
+Rust CLI. The second requires a local Codex CLI with `mcpServer/tool/call` support.
+It starts an ephemeral App Server thread with an isolated profile and the same MCP
+registration, discovers both tools and calls each. It never sends a model turn.
+The Site workspace text runner continues to enforce its existing tool-use policy.
+The receipt records the scope and versions actually tested. [Verification receipt](evidence/research-mcp.synthetic.json)
