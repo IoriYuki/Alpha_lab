@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "RECONSTRUCTED_FROM_CHAT_SYNTHETIC_ONLY",
+  "snapshot_sha256": "f295dc69300528622695d46425afbd1b630572d371cbdd35e9489f13c8b9ef86",
+  "cutoff_utc_s": 300,
+  "required": [
+    {
+      "instrument": "SYNTHETIC_ACTIVE",
+      "field": "net_income",
+      "period_end_utc_s": 100
+    },
+    {
+      "instrument": "SYNTHETIC_DELISTED_200",
+      "field": "net_income",
+      "period_end_utc_s": 100
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_qlib_ic",
+  "observations": [
+    {
+      "decision_utc_s": 1704153600,
+      "instrument": "SYN_A",
+      "score": 1,
+      "score_available_utc_s": 1704153540,
+      "forward_return": 0,
+      "label_end_utc_s": 1704157200
+    },
+    {
+      "decision_utc_s": 1704153600,
+      "instrument": "SYN_B",
+      "score": 2,
+      "score_available_utc_s": 1704153540,
+      "forward_return": 0.01,
+      "label_end_utc_s": 1704157200
+    },
+    {
+      "decision_utc_s": 1704153600,
+      "instrument": "SYN_C",
+      "score": 3,
+      "score_available_utc_s": 1704153540,
+      "forward_return": 0.04,
+      "label_end_utc_s": 1704157200
+    },
+    {
+      "decision_utc_s": 1704240000,
+      "instrument": "SYN_A",
+      "score": 1,
+      "score_available_utc_s": 1704239940,
+      "forward_return": 0.03,
+      "label_end_utc_s": 1704243600
+    },
+    {
+      "decision_utc_s": 1704240000,
+      "instrument": "SYN_B",
+      "score": 2,
+      "score_available_utc_s": 1704239940,
+      "forward_return": 0.02,
+      "label_end_utc_s": 1704243600
+    },
+    {
+      "decision_utc_s": 1704240000,
+      "instrument": "SYN_C",
+      "score": 3,
+      "score_available_utc_s": 1704239940,
+      "forward_return": 0.01,
+      "label_end_utc_s": 1704243600
+    }
+  ]
+}

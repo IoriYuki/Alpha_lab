@@ -1,0 +1,165 @@
+{
+  "verified_utc": "2026-12-09T15:43:36+00:00",
+  "scope": "RECONSTRUCTED_FROM_CHAT / SYNTHETIC ONLY",
+  "development_contribution": {
+    "sol": "integrated original Qlib position classes and adapter",
+    "gpt-6.2-sol": "implemented ordered per-fill execution receipts and tested both against the Qlib ledger",
+    "runtime_models_used_by_replay": 0
+  },
+  "release_verification": {
+    "example": {
+      "bindings": {
+        "buy_fee_bps": 10,
+        "buy_utc_s": 310,
+        "decision_utc_s": 300,
+        "initial_cash_minor": 1000000,
+        "lot_size": 100,
+        "lots": 1,
+        "minimum_fee_minor": 150,
+        "mode": "synthetic_cost_replay",
+        "quote_snapshot_sha256": "392c867f2bf42cd2dbcdee502ac604acc6c5ca3772a4e67bcc99354ec8f615a2",
+        "quote_source_id": "SYNTHETIC_COST_QUOTE_SOURCE",
+        "roster_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+        "roster_source_id": "SYNTHETIC_PIT_ROSTER_SOURCE",
+        "rule_from_utc_s": 250,
+        "rule_until_utc_s": 500,
+        "schema_version": 1,
+        "score_field": "synthetic_score",
+        "score_period_end_utc_s": 100,
+        "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+        "score_source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+        "sell_fee_bps": 20,
+        "sell_utc_s": 400,
+        "universe_id": "SYNTHETIC_PIT_IC_UNIVERSE"
+      },
+      "block": null,
+      "deployment_permitted": false,
+      "policy_version": "synthetic-fixed-lots-top1-v1",
+      "provenance": "RECONSTRUCTED_FROM_CHAT",
+      "query_sha256": "30ec4331f827218b8ef97db185a6a0b27d57f11e78dd5856f11d4fb9c93cbc13",
+      "research_validated": false,
+      "result": {
+        "buy_fee_minor": 150,
+        "decision_score": 3.0,
+        "ending_cash_minor": 1009630,
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "executions": [
+          {
+            "available_lots": 1,
+            "cash_after_minor": 899850,
+            "execution_utc_s": 310,
+            "fee_minor": 150,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+            "notional_minor": 100000,
+            "price_minor": 1000,
+            "quantity": 100,
+            "side": "buy"
+          },
+          {
+            "available_lots": 1,
+            "cash_after_minor": 1009630,
+            "execution_utc_s": 400,
+            "fee_minor": 220,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+            "notional_minor": 110000,
+            "price_minor": 1100,
+            "quantity": 100,
+            "side": "sell"
+          }
+        ],
+        "gross_pnl_minor": 10000,
+        "gross_return": 0.01,
+        "input_sha256": "f2612f29cb730ce0541158822cd2ec875420281fbc97f54a858c6e8c26fefd90",
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "ledger": [
+          {
+            "cash": 899850,
+            "positions": {
+              "SYNTHETIC_C_DELISTED_AFTER_300": 100.0
+            }
+          },
+          {
+            "cash": 1009630,
+            "positions": {}
+          }
+        ],
+        "ledger_verified": true,
+        "net_pnl_minor": 9630,
+        "net_return": 0.00963,
+        "quantity": 100,
+        "sell_fee_minor": 220,
+        "universe_members": 3,
+        "worker_input": {
+          "fills": [
+            {
+              "fee": 150,
+              "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+              "price": 1000,
+              "quantity": 100,
+              "side": "buy"
+            },
+            {
+              "fee": 220,
+              "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+              "price": 1100,
+              "quantity": 100,
+              "side": "sell"
+            }
+          ],
+          "initial_cash": 1000000
+        },
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "schema_version": 1,
+      "scope": "synthetic_cost_replay",
+      "selection_sha256": {
+        "buy": "77c05050102f888bb9f0eb81be4f5c85d8e251d669bc20cf4926704913fb3a6a",
+        "score": "061cb52e819ab74b4915ea3c3647ae229790eb1490fc1ee5d9bae7ba07b79702",
+        "sell": "d56a46bf52e2a326476e43884e6124ba7c7e94740e24dd4cc93b127c3392c10d"
+      },
+      "status": "computed",
+      "synthetic_only": true
+    },
+    "blocked": {
+      "insufficient_cash": {
+        "reason": "insufficient_cash",
+        "stage": "buy"
+      },
+      "rule_expired": {
+        "reason": "outside_rule_window",
+        "stage": "rules"
+      },
+      "no_liquidity": {
+        "reason": "insufficient_liquidity",
+        "stage": "sell"
+      },
+      "bad_digest": {
+        "error": "snapshot SHA-256 mismatch"
+      }
+    }
+  },
+  "upstream_position_git_blob": "e6f46279f3bf524fc3de64e6ec1f18bd657f1aac",
+  "runtime": {
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "pandas": "2.2.3"
+  },
+  "checks": {
+    "cargo test --locked --offline": 136,
+    "cost_replay_cli_tests": 16,
+    "Qlib Python tests": 27,
+    "cost worker Python tests": 11,
+    "cargo fmt --all -- --check": "passed",
+    "cargo build --release --locked --offline": "passed",
+    "local loopback contract": 15,
+    "prior PIT example parsed receipt": "identical",
+    "protected files": 38
+  },
+  "limitations": [
+    "single synthetic round trip at declared side-specific quotes and lot capacity",
+    "no full exchange simulator, real market rules, cost calibration or live orders"
+  ]
+}

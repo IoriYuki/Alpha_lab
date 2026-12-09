@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "SYNTHETIC_PIT_PRICE_SOURCE",
+  "records": [
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "total_return_index",
+        "period_end_utc_s": 300
+      },
+      "revision": 1,
+      "published_at_utc_s": 300,
+      "received_at_utc_s": 300,
+      "state": "value",
+      "value": 100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "total_return_index",
+        "period_end_utc_s": 300
+      },
+      "revision": 1,
+      "published_at_utc_s": 300,
+      "received_at_utc_s": 300,
+      "state": "value",
+      "value": 100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "total_return_index",
+        "period_end_utc_s": 300
+      },
+      "revision": 1,
+      "published_at_utc_s": 300,
+      "received_at_utc_s": 300,
+      "state": "value",
+      "value": 100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "total_return_index",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 410,
+      "received_at_utc_s": 420,
+      "state": "value",
+      "value": 100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "total_return_index",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 410,
+      "received_at_utc_s": 420,
+      "state": "value",
+      "value": 101
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "total_return_index",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 410,
+      "received_at_utc_s": 420,
+      "state": "value",
+      "value": 104
+    }
+  ]
+}

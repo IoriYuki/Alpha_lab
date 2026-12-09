@@ -1,0 +1,45 @@
+# RECONSTRUCTED_FROM_CHAT. Roles inherit the current model; no model aliases invented.
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+web_search = "disabled"
+
+[sandbox_workspace_write]
+network_access = false
+
+[features]
+hooks = true
+
+[agents]
+max_concurrent_threads_per_session = 6
+
+[agents.researcher]
+description = "Synthetic fixture provenance and evidence gaps"
+config_file = "roles/researcher.toml"
+[agents.architect]
+description = "Control-plane contracts, boundaries and recovery design"
+config_file = "roles/architect.toml"
+[agents.reviewer]
+description = "Adversarial design and invariant review; role label, not model ID"
+config_file = "roles/reviewer.toml"
+[agents.implementer]
+description = "Implementation and deterministic fixture transformations"
+config_file = "roles/implementer.toml"
+[agents.validator]
+description = "Functional verification and reproducible engineering evidence"
+config_file = "roles/validator.toml"
+[agents.quant]
+description = "Synthetic numerical checks; no investment or research conclusions"
+config_file = "roles/quant.toml"
+
+[[hooks.SessionStart]]
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = '"$(git rev-parse --show-toplevel)/target/release/alpha-lab" --state "$(git rev-parse --show-toplevel)/.ral/rust-responsibility-v2" hook'
+timeout = 10
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = '"$(git rev-parse --show-toplevel)/target/release/alpha-lab" --state "$(git rev-parse --show-toplevel)/.ral/rust-responsibility-v2" hook'
+timeout = 10
+onFailure = "block"

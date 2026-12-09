@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_portfolio_replay",
+  "universe_id": "SYNTHETIC_PORTFOLIO_UNIVERSE",
+  "roster_source_id": "SYNTHETIC_PORTFOLIO_ROSTER_SOURCE",
+  "score_source_id": "SYNTHETIC_PORTFOLIO_SCORE_SOURCE",
+  "score_snapshot_sha256": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+  "score_field": "synthetic_score",
+  "quote_source_id": "SYNTHETIC_PORTFOLIO_QUOTE_SOURCE",
+  "quote_snapshot_sha256": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+  "initial_cash_minor": 2000,
+  "lot_size": 10,
+  "lots": 1,
+  "buy_fee_bps": 10,
+  "sell_fee_bps": 20,
+  "minimum_fee_minor": 5,
+  "rule_from_utc_s": 250,
+  "rule_until_utc_s": 650,
+  "top_k": 2,
+  "periods": [
+    {
+      "roster_sha256": "01b12534ad29107ef24d47105baf40ab9a1f4ce29f7d7e8ce36ec1e2fbd8c9a4",
+      "score_period_end_utc_s": 100,
+      "decision_utc_s": 300,
+      "execution_utc_s": 310
+    },
+    {
+      "roster_sha256": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de",
+      "score_period_end_utc_s": 200,
+      "decision_utc_s": 400,
+      "execution_utc_s": 410
+    },
+    {
+      "roster_sha256": "7cf1bf9ecb5aecb003e3ef0c7a9a74240f60b7096d4b429e8c1dc3f4c7b91cdf",
+      "score_period_end_utc_s": 300,
+      "decision_utc_s": 500,
+      "execution_utc_s": 510
+    }
+  ],
+  "liquidation_utc_s": 600
+}

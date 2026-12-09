@@ -1,0 +1,449 @@
+{
+  "verified_at": "2026-12-10T00:13:31+08:00",
+  "scope": "RECONSTRUCTED_FROM_CHAT / SYNTHETIC ONLY",
+  "changes": "Fixed-lot multi-period portfolio using pinned per-period rosters, PIT scores and a single reconciled Qlib account.",
+  "development": {
+    "Sol": "multi-period portfolio implementation, per-holding valuation and single-period compatibility",
+    "Terra": "synthetic fixtures and independent CLI regression suite",
+    "Astra": "source and methodological boundary review"
+  },
+  "checks": {
+    "cargo test --locked --offline": 155,
+    "portfolio CLI cases": 17,
+    "fixed Qlib Python tests": 27,
+    "cargo fmt --all -- --check": "passed",
+    "cargo build --release --locked --offline": "passed",
+    "prior cost replay receipt": "equal",
+    "loopback contract checks": 15,
+    "protected files rechecked": 39
+  },
+  "release_validation": {
+    "example": {
+      "bindings": {
+        "buy_fee_bps": 10,
+        "initial_cash_minor": 2000,
+        "liquidation_utc_s": 600,
+        "lot_size": 10,
+        "lots": 1,
+        "minimum_fee_minor": 5,
+        "mode": "synthetic_portfolio_replay",
+        "periods": [
+          {
+            "decision_utc_s": 300,
+            "execution_utc_s": 310,
+            "roster_sha256": "01b12534ad29107ef24d47105baf40ab9a1f4ce29f7d7e8ce36ec1e2fbd8c9a4",
+            "score_period_end_utc_s": 100
+          },
+          {
+            "decision_utc_s": 400,
+            "execution_utc_s": 410,
+            "roster_sha256": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de",
+            "score_period_end_utc_s": 200
+          },
+          {
+            "decision_utc_s": 500,
+            "execution_utc_s": 510,
+            "roster_sha256": "7cf1bf9ecb5aecb003e3ef0c7a9a74240f60b7096d4b429e8c1dc3f4c7b91cdf",
+            "score_period_end_utc_s": 300
+          }
+        ],
+        "quote_snapshot_sha256": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+        "quote_source_id": "SYNTHETIC_PORTFOLIO_QUOTE_SOURCE",
+        "roster_source_id": "SYNTHETIC_PORTFOLIO_ROSTER_SOURCE",
+        "rule_from_utc_s": 250,
+        "rule_until_utc_s": 650,
+        "schema_version": 1,
+        "score_field": "synthetic_score",
+        "score_snapshot_sha256": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+        "score_source_id": "SYNTHETIC_PORTFOLIO_SCORE_SOURCE",
+        "sell_fee_bps": 20,
+        "top_k": 2,
+        "universe_id": "SYNTHETIC_PORTFOLIO_UNIVERSE"
+      },
+      "block": null,
+      "deployment_permitted": false,
+      "policy_version": "synthetic-fixed-lots-top-k-v1",
+      "provenance": "RECONSTRUCTED_FROM_CHAT",
+      "query_sha256": "5b64d4846384d8f2129b13bc6460babe7e674edb4cf4ba92c3b110a486293389",
+      "research_validated": false,
+      "result": {
+        "ending_cash_minor": 2070,
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "executions": [
+          {
+            "available_lots": 1,
+            "cash_after_minor": 995,
+            "execution_utc_s": 310,
+            "fee_minor": 5,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_A",
+            "notional_minor": 1000,
+            "period": 1,
+            "price_minor": 100,
+            "quantity": 10,
+            "selection_sha256": "61a362a64a1b37c4956a088da2da22e568f19e7443e4d9f5b9a34f394c552b3d",
+            "side": "buy"
+          },
+          {
+            "available_lots": 1,
+            "cash_after_minor": 490,
+            "execution_utc_s": 310,
+            "fee_minor": 5,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_B",
+            "notional_minor": 500,
+            "period": 1,
+            "price_minor": 50,
+            "quantity": 10,
+            "selection_sha256": "b9b3bc4f085c4c85a13acd2dc8b744e36788a51d4fff4eadcb2d33006f3b97dc",
+            "side": "buy"
+          },
+          {
+            "available_lots": 1,
+            "cash_after_minor": 1385,
+            "execution_utc_s": 510,
+            "fee_minor": 5,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_A",
+            "notional_minor": 900,
+            "period": 3,
+            "price_minor": 90,
+            "quantity": 10,
+            "selection_sha256": "cdca43afec32c88d14411137669dfad6e8aa2e45edf9ca3575b9cae62259ef05",
+            "side": "sell"
+          },
+          {
+            "available_lots": 1,
+            "cash_after_minor": 580,
+            "execution_utc_s": 510,
+            "fee_minor": 5,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_C",
+            "notional_minor": 800,
+            "period": 3,
+            "price_minor": 80,
+            "quantity": 10,
+            "selection_sha256": "950d37efdef4061475c23d6db7720fba197088a8e22197e2d8c6bcbc3b3b6051",
+            "side": "buy"
+          },
+          {
+            "available_lots": 1,
+            "cash_after_minor": 1225,
+            "execution_utc_s": 600,
+            "fee_minor": 5,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_B",
+            "notional_minor": 650,
+            "period": null,
+            "price_minor": 65,
+            "quantity": 10,
+            "selection_sha256": "3640d017ad46fa2ee2750a481b848ceb4be648c0c827987b16c9aa7db361e234",
+            "side": "sell"
+          },
+          {
+            "available_lots": 1,
+            "cash_after_minor": 2070,
+            "execution_utc_s": 600,
+            "fee_minor": 5,
+            "filled_lots": 1,
+            "instrument": "SYNTHETIC_C",
+            "notional_minor": 850,
+            "period": null,
+            "price_minor": 85,
+            "quantity": 10,
+            "selection_sha256": "05c9b39e9e6c02b55613e919ba4e13fac107a87999fa62b30d8242f19cf04c13",
+            "side": "sell"
+          }
+        ],
+        "gross_pnl_minor": 100,
+        "gross_return": 0.05,
+        "input_sha256": "b8ef8b0b27f216fc575cc33165b8465d11b5aef4bf11b12a95c0b0810f0bf795",
+        "ledger": [
+          {
+            "cash": 995,
+            "positions": {
+              "SYNTHETIC_A": 10.0
+            }
+          },
+          {
+            "cash": 490,
+            "positions": {
+              "SYNTHETIC_A": 10.0,
+              "SYNTHETIC_B": 10.0
+            }
+          },
+          {
+            "cash": 1385,
+            "positions": {
+              "SYNTHETIC_B": 10.0
+            }
+          },
+          {
+            "cash": 580,
+            "positions": {
+              "SYNTHETIC_B": 10.0,
+              "SYNTHETIC_C": 10.0
+            }
+          },
+          {
+            "cash": 1225,
+            "positions": {
+              "SYNTHETIC_C": 10.0
+            }
+          },
+          {
+            "cash": 2070,
+            "positions": {}
+          }
+        ],
+        "ledger_verified": true,
+        "max_drawdown": 0.105,
+        "net_pnl_minor": 70,
+        "net_return": 0.035,
+        "periods": [
+          {
+            "cash_minor": 490,
+            "decision_utc_s": 300,
+            "drawdown": 0.005,
+            "execution_utc_s": 310,
+            "fee_minor": 10,
+            "nav_minor": 1990,
+            "positions": {
+              "SYNTHETIC_A": 10,
+              "SYNTHETIC_B": 10
+            },
+            "targets": [
+              "SYNTHETIC_A",
+              "SYNTHETIC_B"
+            ],
+            "valuations": [
+              {
+                "instrument": "SYNTHETIC_A",
+                "mark_minor": 100,
+                "market_value_minor": 1000,
+                "published_at_utc_s": 310,
+                "quantity": 10,
+                "received_at_utc_s": 310,
+                "revision": 1
+              },
+              {
+                "instrument": "SYNTHETIC_B",
+                "mark_minor": 50,
+                "market_value_minor": 500,
+                "published_at_utc_s": 310,
+                "quantity": 10,
+                "received_at_utc_s": 310,
+                "revision": 1
+              }
+            ]
+          },
+          {
+            "cash_minor": 490,
+            "decision_utc_s": 400,
+            "drawdown": 0.105,
+            "execution_utc_s": 410,
+            "fee_minor": 0,
+            "nav_minor": 1790,
+            "positions": {
+              "SYNTHETIC_A": 10,
+              "SYNTHETIC_B": 10
+            },
+            "targets": [
+              "SYNTHETIC_A",
+              "SYNTHETIC_B"
+            ],
+            "valuations": [
+              {
+                "instrument": "SYNTHETIC_A",
+                "mark_minor": 90,
+                "market_value_minor": 900,
+                "published_at_utc_s": 410,
+                "quantity": 10,
+                "received_at_utc_s": 410,
+                "revision": 1
+              },
+              {
+                "instrument": "SYNTHETIC_B",
+                "mark_minor": 40,
+                "market_value_minor": 400,
+                "published_at_utc_s": 410,
+                "quantity": 10,
+                "received_at_utc_s": 410,
+                "revision": 1
+              }
+            ]
+          },
+          {
+            "cash_minor": 580,
+            "decision_utc_s": 500,
+            "drawdown": 0.01,
+            "execution_utc_s": 510,
+            "fee_minor": 10,
+            "nav_minor": 1980,
+            "positions": {
+              "SYNTHETIC_B": 10,
+              "SYNTHETIC_C": 10
+            },
+            "targets": [
+              "SYNTHETIC_B",
+              "SYNTHETIC_C"
+            ],
+            "valuations": [
+              {
+                "instrument": "SYNTHETIC_B",
+                "mark_minor": 60,
+                "market_value_minor": 600,
+                "published_at_utc_s": 510,
+                "quantity": 10,
+                "received_at_utc_s": 510,
+                "revision": 1
+              },
+              {
+                "instrument": "SYNTHETIC_C",
+                "mark_minor": 80,
+                "market_value_minor": 800,
+                "published_at_utc_s": 510,
+                "quantity": 10,
+                "received_at_utc_s": 510,
+                "revision": 1
+              }
+            ]
+          }
+        ],
+        "total_fees_minor": 30,
+        "worker_input": {
+          "fills": [
+            {
+              "fee": 5,
+              "instrument": "SYNTHETIC_A",
+              "price": 100,
+              "quantity": 10,
+              "side": "buy"
+            },
+            {
+              "fee": 5,
+              "instrument": "SYNTHETIC_B",
+              "price": 50,
+              "quantity": 10,
+              "side": "buy"
+            },
+            {
+              "fee": 5,
+              "instrument": "SYNTHETIC_A",
+              "price": 90,
+              "quantity": 10,
+              "side": "sell"
+            },
+            {
+              "fee": 5,
+              "instrument": "SYNTHETIC_C",
+              "price": 80,
+              "quantity": 10,
+              "side": "buy"
+            },
+            {
+              "fee": 5,
+              "instrument": "SYNTHETIC_B",
+              "price": 65,
+              "quantity": 10,
+              "side": "sell"
+            },
+            {
+              "fee": 5,
+              "instrument": "SYNTHETIC_C",
+              "price": 85,
+              "quantity": 10,
+              "side": "sell"
+            }
+          ],
+          "initial_cash": 2000
+        },
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "schema_version": 1,
+      "scope": "synthetic_portfolio_replay",
+      "selection_sha256": {
+        "periods": [
+          {
+            "mark": "daeed821074c2942920151d566ef81d7c1b61c497f9d664bcd00f1325f5d0e78",
+            "score": "3c2acc380fb18df2ffdba030cbf5acb3ac7bb9f31db36f9272765dc2b3039cd4"
+          },
+          {
+            "mark": "e0d9b7ec4b9a71780eb3f5aa13cbc72574ff4bf30b4244efce422312dfe0fa0e",
+            "score": "7ab19cbd0c4f4c3df4a815bdf1d63b7b026ea2808bf53dc1e2e374d1877f6b9b"
+          },
+          {
+            "mark": "a1e2bbeda2d5d26e5f867b23177fafa1626c49099ed9c6e4a52288ff4ca2a2da",
+            "score": "adeea55b6a6565fefa9d8b7f7081e7cb04fe8dedaa0eee02fcb64c53ae913590"
+          }
+        ]
+      },
+      "status": "computed",
+      "synthetic_only": true
+    },
+    "cases": {
+      "retired_without_sell_quote": {
+        "cells": [
+          {
+            "key": {
+              "field": "bid_minor",
+              "instrument": "SYNTHETIC_A",
+              "period_end_utc_s": 510
+            },
+            "reason": "no_visible_revision"
+          }
+        ],
+        "instrument": "SYNTHETIC_A",
+        "period": 3,
+        "reason": "incomplete_panel",
+        "stage": "sell",
+        "tick_utc_s": 510
+      },
+      "late_retained_mark": {
+        "cells": [
+          {
+            "key": {
+              "field": "mark_minor",
+              "instrument": "SYNTHETIC_B",
+              "period_end_utc_s": 410
+            },
+            "reason": "no_visible_revision"
+          }
+        ],
+        "period": 2,
+        "reason": "incomplete_panel",
+        "stage": "mark",
+        "tick_utc_s": 410
+      },
+      "unavailable_liquidation": {
+        "instrument": "SYNTHETIC_C",
+        "period": null,
+        "reason": "insufficient_liquidity",
+        "selection_sha256": "03f30048861afec6bc936b62abc6a5b7cce2d544eaefbeec6a397ccfca5d215e",
+        "stage": "liquidation",
+        "tick_utc_s": 600
+      },
+      "changed_terminal_prices": {
+        "same_prior_targets": true,
+        "ending_cash_minor": 590,
+        "max_drawdown": 0.705
+      },
+      "mismatched_rosters": {
+        "error": "roster SHA-256 mismatch"
+      },
+      "maximum_turnover": {
+        "periods": 8,
+        "top_k": 4,
+        "fills_reconciled": 64,
+        "ending_cash_minor": 999936,
+        "max_drawdown": 6.4e-05
+      }
+    }
+  },
+  "limitations": [
+    "synthetic immediate cash settlement and supplied side-specific capacity",
+    "sampled drawdown at initial, period-end and terminal points",
+    "no market-specific delivery, fill or corporate-action verification"
+  ]
+}

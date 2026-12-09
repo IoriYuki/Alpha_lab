@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_full_roster",
+  "source_id": "SYNTHETIC_ROSTER_SOURCE",
+  "universe_id": "CSI1000_SYNTHETIC_TINY",
+  "effective_from_utc_s": 250,
+  "effective_until_utc_s": 400,
+  "published_at_utc_s": 200,
+  "received_at_utc_s": 210,
+  "members": [
+    "SYNTHETIC_DELISTED_200",
+    "SYNTHETIC_ACTIVE"
+  ]
+}

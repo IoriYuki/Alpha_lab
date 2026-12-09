@@ -1,0 +1,7 @@
+# Dependencies used by the extracted upstream calc_ic and bounded adapter.
+# Qlib source pin: 8a165037314818e6d6b93dc165841e5582063a74 (MIT).
+# The full Qlib package, data providers and model APIs are not required.
+# Offline verification environment: CPython 3.12.14.
+numpy==2.3.5
+pandas==2.2.3
+scipy==1.17.0

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_full_roster",
+  "source_id": "SYNTHETIC_PORTFOLIO_ROSTER_SOURCE",
+  "universe_id": "SYNTHETIC_PORTFOLIO_UNIVERSE",
+  "effective_from_utc_s": 350,
+  "effective_until_utc_s": 450,
+  "published_at_utc_s": 350,
+  "received_at_utc_s": 360,
+  "members": [
+    "SYNTHETIC_B",
+    "SYNTHETIC_C",
+    "SYNTHETIC_A"
+  ]
+}

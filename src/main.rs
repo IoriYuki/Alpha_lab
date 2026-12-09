@@ -1,0 +1,294 @@
+use alpha_lab::{
+    bridge, hooks, policy,
+    store::{key_file, secure_read, Store},
+    worker,
+};
+use anyhow::{ensure, Result};
+use clap::{Parser, Subcommand};
+use serde_json::{json, Value};
+use std::{
+    io::{self, Read},
+    path::PathBuf,
+};
+
+#[derive(Parser)]
+#[command(about = "Rust control plane: synthetic tasks and an opt-in native Site workspace.")]
+struct Cli {
+    #[arg(long, default_value = ".ral/rust-responsibility-v2", global = true)]
+    state: PathBuf,
+    #[command(subcommand)]
+    command: Action,
+}
+#[derive(Subcommand)]
+enum Action {
+    /// Check one synthetic research draft from stdin; never opens a state database.
+    ResearchEvaluate,
+    /// Compute Qlib cross-sectional IC and Rank IC for a synthetic JSON panel on stdin.
+    ResearchIc,
+    /// Rebalance a synthetic portfolio using dated PIT rosters and verify the full Qlib ledger.
+    ResearchPortfolioReplay {
+        #[arg(long, required = true)]
+        roster: Vec<PathBuf>,
+        #[arg(long)]
+        scores: PathBuf,
+        #[arg(long)]
+        quotes: PathBuf,
+    },
+    /// Reconcile a synthetic, fee-adjusted round trip against Qlib's position ledger.
+    ResearchCostReplay {
+        #[arg(long)]
+        roster: PathBuf,
+        #[arg(long)]
+        scores: PathBuf,
+        #[arg(long)]
+        quotes: PathBuf,
+    },
+    /// Evaluate Qlib IC using a pinned decision roster, PIT scores and equal-horizon index returns.
+    ResearchPitIc {
+        #[arg(long)]
+        roster: PathBuf,
+        #[arg(long)]
+        scores: PathBuf,
+        #[arg(long)]
+        prices: PathBuf,
+    },
+    /// Select the synthetic observations available at a decision time. Reads a query from stdin.
+    ResearchAsof {
+        #[arg(long)]
+        snapshot: PathBuf,
+    },
+    /// Select synthetic universe membership and observations at a decision time. Reads a query from stdin.
+    ResearchUniverseAsof {
+        #[arg(long)]
+        roster: PathBuf,
+        #[arg(long)]
+        snapshot: PathBuf,
+    },
+    Init,
+    Status,
+    Demo,
+    Checkpoint,
+    SiteExport,
+    Thread {
+        label: String,
+    },
+    History {
+        thread: String,
+    },
+    Message {
+        thread: String,
+        key: String,
+        body: String,
+    },
+    Submit {
+        thread: String,
+        role: String,
+        key: String,
+        #[arg(long)]
+        values: String,
+    },
+    Task {
+        id: String,
+    },
+    Run {
+        id: String,
+    },
+    VerifyCheckpoint {
+        id: String,
+    },
+    Approve {
+        id: String,
+        #[arg(long)]
+        operator_key_file: PathBuf,
+        #[arg(long, default_value_t = 300.0)]
+        ttl: f64,
+    },
+    Revoke {
+        id: String,
+        #[arg(long)]
+        operator_key_file: PathBuf,
+    },
+    Recover {
+        id: String,
+        #[arg(long)]
+        operator_key_file: PathBuf,
+    },
+    Bridge {
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+    },
+    Hook,
+    /// Serve the separate Site workspace; native execution requires explicit opt-in.
+    Workspace {
+        #[arg(long)]
+        directory: PathBuf,
+        #[arg(long)]
+        cwd: PathBuf,
+        #[arg(long, default_value_t = 8766)]
+        port: u16,
+        #[arg(long)]
+        enable_execution: bool,
+    },
+    #[command(hide = true)]
+    Worker,
+}
+fn stdin_bytes() -> Result<Vec<u8>> {
+    let mut input = Vec::new();
+    io::stdin().take(65_537).read_to_end(&mut input)?;
+    ensure!(input.len() <= 65_536, "input too large");
+    Ok(input)
+}
+fn stdin_json() -> Result<Value> {
+    Ok(serde_json::from_slice(&stdin_bytes()?)?)
+}
+fn execute(cli: Cli) -> Result<Option<Value>> {
+    match cli.command {
+        Action::ResearchIc => return Ok(Some(alpha_lab::qlib_ic::evaluate(&stdin_bytes()?)?)),
+        Action::ResearchPortfolioReplay {
+            ref roster,
+            ref scores,
+            ref quotes,
+        } => {
+            ensure!(roster.len() <= 8, "expected at most eight decision rosters");
+            let query = stdin_bytes()?;
+            let rosters = roster
+                .iter()
+                .map(|path| secure_read(path))
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(Some(alpha_lab::asof::portfolio::evaluate(
+                &query,
+                &rosters,
+                &secure_read(scores)?,
+                &secure_read(quotes)?,
+            )?));
+        }
+        Action::ResearchCostReplay {
+            ref roster,
+            ref scores,
+            ref quotes,
+        } => {
+            let query = stdin_bytes()?;
+            return Ok(Some(alpha_lab::asof::cost_replay::evaluate(
+                &query,
+                &secure_read(roster)?,
+                &secure_read(scores)?,
+                &secure_read(quotes)?,
+            )?));
+        }
+        Action::ResearchPitIc {
+            ref roster,
+            ref scores,
+            ref prices,
+        } => {
+            let query = stdin_bytes()?;
+            return Ok(Some(alpha_lab::asof::pit_ic::evaluate(
+                &query,
+                &secure_read(roster)?,
+                &secure_read(scores)?,
+                &secure_read(prices)?,
+            )?));
+        }
+        Action::ResearchAsof { ref snapshot } => {
+            let query = stdin_bytes()?;
+            let data = secure_read(snapshot)?;
+            return Ok(Some(alpha_lab::asof::evaluate(&query, &data)?));
+        }
+        Action::ResearchUniverseAsof {
+            ref roster,
+            ref snapshot,
+        } => {
+            let query = stdin_bytes()?;
+            let roster = secure_read(roster)?;
+            let snapshot = secure_read(snapshot)?;
+            return Ok(Some(alpha_lab::asof::universe::evaluate(
+                &query, &roster, &snapshot,
+            )?));
+        }
+        Action::ResearchEvaluate => {
+            return Ok(Some(alpha_lab::research::evaluate(&stdin_json()?)?))
+        }
+        Action::Workspace {
+            ref directory,
+            ref cwd,
+            port,
+            enable_execution,
+        } => {
+            alpha_lab::workspace::serve(directory, cwd, port, enable_execution)?;
+            return Ok(None);
+        }
+        Action::Worker => return Ok(Some(worker::execute(&stdin_json()?)?)),
+        Action::Hook => return Ok(Some(hooks::handle(&stdin_json()?, &cli.state)?)),
+        Action::Bridge { port } => {
+            bridge::serve(&cli.state, port)?;
+            return Ok(None);
+        }
+        _ => {}
+    }
+    let create = matches!(cli.command, Action::Init | Action::Demo);
+    let s = Store::open(&cli.state, create)?;
+    let result = match cli.command {
+        Action::Init | Action::Status => s.status()?,
+        Action::Demo => s.demo(&std::env::current_exe()?)?,
+        Action::Thread { label } => json!({"thread":s.thread(&label)?}),
+        Action::History { thread } => s.history(&thread)?,
+        Action::Message { thread, key, body } => {
+            s.message(&thread, &key, &body)?;
+            json!({"ok":true})
+        }
+        Action::Submit {
+            thread,
+            role,
+            key,
+            values,
+        } => {
+            let payload =
+                json!({"synthetic":true,"values":serde_json::from_str::<Value>(&values)?});
+            json!({"task":s.submit(&thread,&role,policy::operation(&role)?,payload,&key)?})
+        }
+        Action::Task { id } => s.task(&id)?,
+        Action::Run { id } => s.run(&id, &std::env::current_exe()?)?,
+        Action::Approve {
+            id,
+            operator_key_file,
+            ttl,
+        } => {
+            s.approve(&id, &key_file(&operator_key_file)?, ttl)?;
+            json!({"ok":true})
+        }
+        Action::Revoke {
+            id,
+            operator_key_file,
+        } => {
+            s.revoke(&id, &key_file(&operator_key_file)?)?;
+            json!({"ok":true})
+        }
+        Action::Recover {
+            id,
+            operator_key_file,
+        } => {
+            s.recover(&id, &key_file(&operator_key_file)?)?;
+            json!({"ok":true})
+        }
+        Action::Checkpoint => json!({"checkpoint":s.checkpoint()?}),
+        Action::VerifyCheckpoint { id } => s.verify_checkpoint(&id)?,
+        Action::SiteExport => s.snapshot()?,
+        _ => unreachable!(),
+    };
+    Ok(Some(result))
+}
+fn main() {
+    let cli = Cli::parse();
+    let hook = matches!(cli.command, Action::Hook);
+    match execute(cli) {
+        Ok(Some(v)) => println!("{}", serde_json::to_string_pretty(&v).unwrap()),
+        Ok(None) => {}
+        Err(e) => {
+            if hook {
+                eprintln!("Retail Alpha lifecycle integrity check failed")
+            } else {
+                eprintln!("{}", json!({"error":e.to_string()}))
+            }
+            std::process::exit(2)
+        }
+    }
+}

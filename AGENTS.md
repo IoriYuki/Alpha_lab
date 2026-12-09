@@ -1,0 +1,75 @@
+# Alpha_lab Rust control plane
+
+RECONSTRUCTED_FROM_CHAT. Ordinary control-plane commands remain SYNTHETIC ONLY.
+This is a Rust implementation of the supplied reconstruction, not recovered history.
+Read MISSING_STATE.md, docs/SECURITY.md, and .agents/skills/control-plane/SKILL.md.
+
+- Preserve both uploaded source archives, their receipts, the original Cloud, Site and databases.
+- Use fresh isolated Rust state. Never automatically migrate Python or historical databases.
+- The six Lab roles are researcher, architect, reviewer, implementer, validator and quant.
+  They describe responsibilities and are not model IDs.
+- The user has authorized sol, astra and terra as native development collaborators in the
+  current conversation. They implement, review and verify this project under the main
+  Agent's orchestration; they are not Lab task roles or runtime model selections.
+- Validate the Lab runtime with local deterministic subprocess workers only. Runtime native
+  model turns, paid APIs, research, formal Register writes and publication remain disabled.
+- Use `cargo test --locked`, `cargo build --release --locked` and the local Site contract test.
+- Keep runtime evidence labeled RECONSTRUCTED_FROM_CHAT / SYNTHETIC ONLY. Record actual native
+  development collaboration separately; do not describe it as synthetic worker execution.
+- Capabilities, .ral/, private keys and target/ must not be committed or packaged as source.
+- Do not bypass project/Hook trust. Command tests do not prove native Hook dispatch.
+- A logical SQLite thread is not a native Codex thread and cannot be used with codex resume.
+- Hooks and worker env isolation are not an OS sandbox or a multi-tenant security boundary.
+
+## Explicitly requested native reviewer trial
+
+The user's subsequent request to try an Agent working authorizes one bounded, source-only
+reviewer trial through `examples/native-review-trial.rs`. This exception uses the existing
+ChatGPT-authenticated Codex CLI with read-only sandbox, never approvals and an ephemeral
+session. It must not open the synthetic Store, access production data, invoke paid API
+credentials, execute research, change trust, deploy, or enable background scheduling.
+Record actual native events and output separately as `native_read_only_trial`, not SYNTHETIC.
+This is a one-shot integration example; normal Lab tasks and the bridge remain synthetic-only.
+
+## Site workspace authorization (2026-12-08)
+
+The user subsequently requested Site as the operational entry point and explicitly selected
+the current Cloud for local acceptance, without publication. The opt-in `workspace` service
+is a separate native text-analysis runtime: the Site user creates and approves work, and the
+Rust service owns scheduling and persistence. The current Codex chat is not a runtime gateway.
+Six responsibility prompts are implemented in workspace_runner.rs, with one concurrent native
+execution, read-only sandbox and ChatGPT login. The default service does not execute until
+started with --enable-execution; each task additionally requires user-bound approval.
+Use a separate workspace-format directory; never migrate or open synthetic/Python state as
+workspace state. Keep native evidence distinct from synthetic tests and injected Site identity.
+No production D1 access, research execution, deployment, external messaging, automatic file
+changes or financial/scientific adoption is authorized. Existing Hook/platform protections stay.
+
+## Evidence-driven research architecture increment (2026-12-09)
+
+AlphaLab is an Evidence-driven Autonomous Quantitative Research System. Preserve the existing
+Site entry point, Rust services, six responsibility roles, approvals, databases and accepted
+work. This increment permits engineering and synthetic validation of a read-only research-
+contract preflight and configuration/evidence panel; it does not authorize actual research,
+model calls, paid APIs, data acquisition, formal Register writes or deployment.
+
+- Read docs/ARCHITECTURE_INCREMENT.md, docs/REUSE_ASSESSMENT.md, docs/ROADMAP.md and
+  docs/BASELINE_PROTOCOL.md.
+- Investigate reusable factor, backtest, optimization and statistics implementations before
+  rebuilding them. Pin source/dependencies, verify license text and retain required notices.
+- Separate task completion, input admission, research validation, deployment permission and
+  actual execution. Synthetic checks, hashes and backtest metrics do not establish adoption.
+- For multi-period synthetic replays, bind each decision roster independently. Carry holdings
+  and cash between decisions, and reconcile every fill to Qlib before reporting performance.
+  Document the valuation times used for any drawdown statistic.
+- Required unknown evidence fails closed; missing measurements/costs stay null, never zero.
+  Bind results to data vintage, universe, code, split, costs, search history and policy.
+- Preserve failures/revisions and source namespaces. Never backfill historical PIT clocks
+  with current fetch/validation time. F1 is draft/unadopted; F2 original rules are not directly
+  verified; F4 source rules retain their bounded scope. Do not invent or adopt missing rules.
+- Keep long-only/unlevered constraints and recheck final optimizer output; reject silently
+  relaxed hard constraints. Generated-code isolation and budget enforcement require their
+  own implementation and tests; the existing text-agent sandbox is not that worker boundary.
+- Do not claim originality or superiority without a controlled baseline and independent
+  holdout. Record attempts, failures, retries and costs. Prior receipts remain historical;
+  report this increment's actual checks separately from implementation and delivery.

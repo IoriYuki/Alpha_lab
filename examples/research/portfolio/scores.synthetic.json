@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "SYNTHETIC_PORTFOLIO_SCORE_SOURCE",
+  "records": [
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "synthetic_score",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 3
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "synthetic_score",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 2
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C",
+        "field": "synthetic_score",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "synthetic_score",
+        "period_end_utc_s": 200
+      },
+      "revision": 1,
+      "published_at_utc_s": 350,
+      "received_at_utc_s": 360,
+      "state": "value",
+      "value": 3
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "synthetic_score",
+        "period_end_utc_s": 200
+      },
+      "revision": 1,
+      "published_at_utc_s": 350,
+      "received_at_utc_s": 360,
+      "state": "value",
+      "value": 2
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C",
+        "field": "synthetic_score",
+        "period_end_utc_s": 200
+      },
+      "revision": 1,
+      "published_at_utc_s": 350,
+      "received_at_utc_s": 360,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "synthetic_score",
+        "period_end_utc_s": 300
+      },
+      "revision": 1,
+      "published_at_utc_s": 450,
+      "received_at_utc_s": 460,
+      "state": "value",
+      "value": 3
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C",
+        "field": "synthetic_score",
+        "period_end_utc_s": 300
+      },
+      "revision": 1,
+      "published_at_utc_s": 450,
+      "received_at_utc_s": 460,
+      "state": "value",
+      "value": 2
+    }
+  ]
+}

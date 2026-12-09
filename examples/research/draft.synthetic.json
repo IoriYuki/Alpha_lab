@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_contract",
+  "profile": {
+    "market": "CN_A",
+    "universe": "CSI1000 — synthetic draft, membership not loaded",
+    "strategy": "factor_long_only",
+    "capital": 100000,
+    "currency": "CNY",
+    "long_only": true,
+    "leverage": 1,
+    "budget": {"max_experiments": 10, "max_compute_seconds": 3600, "max_cost_units": 0}
+  },
+  "candidate": {"id": "synthetic-candidate-001", "hypothesis": "Unverified synthetic research hypothesis for admission-contract testing only."},
+  "planned": {"experiments": 1, "compute_seconds": 60, "cost_units": 0},
+  "bindings": {"code_sha256": null, "data_sha256": null, "protocol_sha256": null},
+  "assertions": {
+    "license": "unknown", "pit": "unknown", "delisted_coverage": "unknown",
+    "lineage": "unknown", "lookahead": "unknown", "cost_model": "unknown",
+    "liquidity": "unknown", "capacity": "unknown", "market_rules": "unknown",
+    "independent_recompute": "unknown", "out_of_sample": "unknown", "multiple_testing": "unknown",
+    "parameter_stability": "unknown", "marginal_alpha": "unknown", "failed_trials_retained": "unknown"
+  },
+  "f1_adv60": null
+}

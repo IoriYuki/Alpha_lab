@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "RECONSTRUCTED_FROM_CHAT_SYNTHETIC_ONLY",
+  "records": [
+    {
+      "key": {"instrument": "SYNTHETIC_ACTIVE", "field": "net_income", "period_end_utc_s": 100},
+      "revision": 1,
+      "published_at_utc_s": 150,
+      "received_at_utc_s": 160,
+      "state": "value",
+      "value": 100
+    },
+    {
+      "key": {"instrument": "SYNTHETIC_ACTIVE", "field": "net_income", "period_end_utc_s": 100},
+      "revision": 2,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 350,
+      "state": "value",
+      "value": 120
+    },
+    {
+      "key": {"instrument": "SYNTHETIC_DELISTED_200", "field": "net_income", "period_end_utc_s": 100},
+      "revision": 1,
+      "published_at_utc_s": 140,
+      "received_at_utc_s": 170,
+      "state": "value",
+      "value": -50
+    }
+  ]
+}

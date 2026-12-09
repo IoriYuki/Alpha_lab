@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_universe_asof",
+  "source_id": "RECONSTRUCTED_FROM_CHAT_SYNTHETIC_ONLY",
+  "snapshot_sha256": "f295dc69300528622695d46425afbd1b630572d371cbdd35e9489f13c8b9ef86",
+  "universe_id": "CSI1000_SYNTHETIC_TINY",
+  "roster_source_id": "SYNTHETIC_ROSTER_SOURCE",
+  "roster_sha256": "15d2c7f8ed68a6af406de8b3e505ecd2eab907cba7b30a59914abe6415d8078e",
+  "cutoff_utc_s": 300,
+  "observations": [
+    {
+      "field": "net_income",
+      "period_end_utc_s": 100
+    }
+  ]
+}

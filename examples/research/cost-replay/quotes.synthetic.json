@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "SYNTHETIC_COST_QUOTE_SOURCE",
+  "records": [
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "ask_minor",
+        "period_end_utc_s": 310
+      },
+      "revision": 1,
+      "published_at_utc_s": 310,
+      "received_at_utc_s": 310,
+      "state": "value",
+      "value": 1000
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "bid_minor",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 400,
+      "received_at_utc_s": 400,
+      "state": "value",
+      "value": 1100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "ask_minor",
+        "period_end_utc_s": 310
+      },
+      "revision": 1,
+      "published_at_utc_s": 310,
+      "received_at_utc_s": 310,
+      "state": "value",
+      "value": 1000
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "bid_minor",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 400,
+      "received_at_utc_s": 400,
+      "state": "value",
+      "value": 1100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "ask_minor",
+        "period_end_utc_s": 310
+      },
+      "revision": 1,
+      "published_at_utc_s": 310,
+      "received_at_utc_s": 310,
+      "state": "value",
+      "value": 1000
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "bid_minor",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 400,
+      "received_at_utc_s": 400,
+      "state": "value",
+      "value": 1100
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "ask_lots",
+        "period_end_utc_s": 310
+      },
+      "revision": 1,
+      "published_at_utc_s": 310,
+      "received_at_utc_s": 310,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "bid_lots",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 400,
+      "received_at_utc_s": 400,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "ask_lots",
+        "period_end_utc_s": 310
+      },
+      "revision": 1,
+      "published_at_utc_s": 310,
+      "received_at_utc_s": 310,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "bid_lots",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 400,
+      "received_at_utc_s": 400,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "ask_lots",
+        "period_end_utc_s": 310
+      },
+      "revision": 1,
+      "published_at_utc_s": 310,
+      "received_at_utc_s": 310,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "bid_lots",
+        "period_end_utc_s": 400
+      },
+      "revision": 1,
+      "published_at_utc_s": 400,
+      "received_at_utc_s": 400,
+      "state": "value",
+      "value": 1
+    }
+  ]
+}

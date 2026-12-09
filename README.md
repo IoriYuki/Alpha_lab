@@ -1,0 +1,17 @@
+# AlphaLab
+
+Rust control plane and synthetic quantitative research tools. The portfolio replay binds dated rosters and scores, applies fixed-lot trades, and checks every cash and share balance against the pinned Qlib position ledger.
+
+## Run the synthetic portfolio example
+
+Use Linux with GNU timeout, Rust 1.85 or later and the Python dependencies in workers/qlib_ic/requirements.txt.
+
+```sh
+cargo build --release --locked
+p=examples/research/portfolio
+target/release/alpha-lab research-portfolio-replay --roster "$p/roster1.synthetic.json" --roster "$p/roster2.synthetic.json" --roster "$p/roster3.synthetic.json" --scores "$p/scores.synthetic.json" --quotes "$p/quotes.synthetic.json" < "$p/query.synthetic.json"
+```
+
+[Portfolio contract](docs/PORTFOLIO_REPLAY.md) | [Cost replay](docs/COST_REPLAY.md) | [Point-in-time IC](docs/PIT_IC.md) | [Project instructions](AGENTS.md) | [Qlib license](third_party/qlib/LICENSE)
+
+The research fixtures and receipts in this snapshot cover synthetic engineering checks. Store private runtime data and credentials separately.

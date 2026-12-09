@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_pit_ic",
+  "universe_id": "SYNTHETIC_PIT_IC_UNIVERSE",
+  "roster_source_id": "SYNTHETIC_PIT_ROSTER_SOURCE",
+  "roster_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+  "score_source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+  "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+  "price_source_id": "SYNTHETIC_PIT_PRICE_SOURCE",
+  "price_snapshot_sha256": "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e",
+  "score_field": "synthetic_score",
+  "score_period_end_utc_s": 100,
+  "decision_utc_s": 300,
+  "label_end_utc_s": 400,
+  "evaluation_utc_s": 500
+}

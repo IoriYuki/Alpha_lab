@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+  "records": [
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "synthetic_score",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 1
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "synthetic_score",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 2
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "synthetic_score",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 3
+    }
+  ]
+}

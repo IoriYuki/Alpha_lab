@@ -1,0 +1,92 @@
+{
+  "verified_utc": "2026-12-09T15:22:50+00:00",
+  "scope": "RECONSTRUCTED_FROM_CHAT / SYNTHETIC ONLY",
+  "release_cli_receipt": {
+    "deployment_permitted": false,
+    "engine": "qlib.calc_ic",
+    "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+    "observation_count": 6,
+    "periods": [
+      {
+        "decision_utc_s": 1704153600,
+        "label_end_utc_s": 1704157200,
+        "pearson_ic": 0.9607689228305228,
+        "pearson_reason": null,
+        "rank_ic": 1.0,
+        "rank_reason": null,
+        "sample_size": 3
+      },
+      {
+        "decision_utc_s": 1704240000,
+        "label_end_utc_s": 1704243600,
+        "pearson_ic": -1.0,
+        "pearson_reason": null,
+        "rank_ic": -1.0,
+        "rank_reason": null,
+        "sample_size": 3
+      }
+    ],
+    "provenance": "RECONSTRUCTED_FROM_CHAT",
+    "research_validated": false,
+    "runtime": {
+      "numpy": "2.3.5",
+      "pandas": "2.2.3",
+      "python": "3.12.14",
+      "scipy": "1.17.0"
+    },
+    "schema_version": 1,
+    "synthetic_only": true,
+    "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+  },
+  "independent_expected_values": [
+    [
+      0.9607689228305228,
+      1
+    ],
+    [
+      -1,
+      -1
+    ]
+  ],
+  "source_check": "Upstream Git blob verified; extracted function text compared verbatim.",
+  "checks": {
+    "cargo test --locked --offline": 102,
+    "python3 -I -B tests/test_qlib_ic.py": 16,
+    "cargo fmt --all -- --check": "passed",
+    "cargo build --locked --offline --release": "passed",
+    "loopback_contract": {
+      "provenance": "RECONSTRUCTED_FROM_CHAT",
+      "scope": "LOCAL_SYNTHETIC_RUST_TLS_CONTRACT",
+      "passed": true,
+      "checks": [
+        "repeat-demo-six-workers",
+        "actual-rust-http",
+        "reader-operator-separation",
+        "write405",
+        "site-anonymous401-no-upstream",
+        "site-unconfigured503-no-upstream",
+        "trusted-local-tls-fetch",
+        "responsibility-role-v2-snapshot",
+        "legacy-v1-rejected",
+        "development-aliases-rejected",
+        "quant-result",
+        "wrong-reader502",
+        "read-keeps-db-bytes-and-state",
+        "artifact-corruption502",
+        "no-capability-disclosure"
+      ],
+      "hosted_worker_verified": false,
+      "platform_identity_verified": false,
+      "production_D1_accessed": false,
+      "site_deployed": false
+    },
+    "universe_fixture": {
+      "status": "ready",
+      "member_count": 2,
+      "panel_sha256": "a44b0b94386abc86a029e13e00ddd341dfd5d83633d05b39117d9c37a6c8ecd1"
+    }
+  },
+  "cli_created_state_directory": false,
+  "integration_scope": "Qlib calc_ic only; scores and future labels supplied by the caller. No full Qlib/RD-Agent pipeline or market-data evaluation."
+}

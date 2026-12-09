@@ -1,0 +1,169 @@
+{
+  "verified_utc": "2026-12-09T15:32:09+00:00",
+  "scope": "RECONSTRUCTED_FROM_CHAT / SYNTHETIC ONLY",
+  "tests": {
+    "cargo test --locked --offline": 118,
+    "new_pit_ic_cli_cases": 15,
+    "new_numeric_encoding_test": 1,
+    "cargo build --release --locked --offline": "passed",
+    "cargo fmt --all -- --check": "passed",
+    "local_loopback_contract_checks": 15,
+    "protected_files_rechecked": 37
+  },
+  "release_checks": {
+    "release_example": {
+      "bindings": {
+        "decision_utc_s": 300,
+        "evaluation_utc_s": 500,
+        "label_end_utc_s": 400,
+        "mode": "synthetic_pit_ic",
+        "price_snapshot_sha256": "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e",
+        "price_source_id": "SYNTHETIC_PIT_PRICE_SOURCE",
+        "roster_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+        "roster_source_id": "SYNTHETIC_PIT_ROSTER_SOURCE",
+        "schema_version": 1,
+        "score_field": "synthetic_score",
+        "score_period_end_utc_s": 100,
+        "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+        "score_source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+        "universe_id": "SYNTHETIC_PIT_IC_UNIVERSE"
+      },
+      "block": null,
+      "calculation": {
+        "deployment_permitted": false,
+        "engine": "qlib.calc_ic",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "input_sha256": "ee7ab653f760f23b7d9a58bcdedd44a0bfc2f9f2574893ebbe07deb7c795d0da",
+        "observation_count": 3,
+        "periods": [
+          {
+            "decision_utc_s": 300,
+            "label_end_utc_s": 400,
+            "pearson_ic": 0.9607689228305228,
+            "pearson_reason": null,
+            "rank_ic": 1.0,
+            "rank_reason": null,
+            "sample_size": 3
+          }
+        ],
+        "provenance": "RECONSTRUCTED_FROM_CHAT",
+        "research_validated": false,
+        "runtime": {
+          "numpy": "2.3.5",
+          "pandas": "2.2.3",
+          "python": "3.12.14",
+          "scipy": "1.17.0"
+        },
+        "schema_version": 1,
+        "synthetic_only": true,
+        "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+      },
+      "deployment_permitted": false,
+      "member_count": 3,
+      "policy_version": "pit-ic-total-return-index-v1",
+      "provenance": "RECONSTRUCTED_FROM_CHAT",
+      "query_sha256": "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b",
+      "research_validated": false,
+      "schema_version": 1,
+      "scope": "synthetic_pit_ic",
+      "selection_sha256": {
+        "entry": "dc1a6e4ba48ffb8e76c6f7722d4f13171dc701e260dd8e3c6131626d3fce49d1",
+        "exit": "cfa2645c1b725f997fcec10f11ca274bde30692fcb605b3759f490a7f7943d9f",
+        "score": "061cb52e819ab74b4915ea3c3647ae229790eb1490fc1ee5d9bae7ba07b79702"
+      },
+      "status": "computed",
+      "synthetic_only": true,
+      "worker_input": {
+        "mode": "synthetic_qlib_ic",
+        "observations": [
+          {
+            "decision_utc_s": 300,
+            "forward_return": 0.0,
+            "instrument": "SYNTHETIC_A",
+            "label_end_utc_s": 400,
+            "score": 1.0,
+            "score_available_utc_s": 210
+          },
+          {
+            "decision_utc_s": 300,
+            "forward_return": 0.01,
+            "instrument": "SYNTHETIC_B",
+            "label_end_utc_s": 400,
+            "score": 2.0,
+            "score_available_utc_s": 210
+          },
+          {
+            "decision_utc_s": 300,
+            "forward_return": 0.04,
+            "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+            "label_end_utc_s": 400,
+            "score": 3.0,
+            "score_available_utc_s": 210
+          }
+        ],
+        "schema_version": 1
+      }
+    },
+    "missing_delisted": {
+      "stage": "exit",
+      "reason": "incomplete_panel",
+      "cells": [
+        {
+          "key": {
+            "field": "total_return_index",
+            "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+            "period_end_utc_s": 400
+          },
+          "reason": "no_visible_revision"
+        }
+      ]
+    },
+    "late_score": {
+      "stage": "score",
+      "reason": "incomplete_panel",
+      "cells": [
+        {
+          "key": {
+            "field": "synthetic_score",
+            "instrument": "SYNTHETIC_A",
+            "period_end_utc_s": 100
+          },
+          "reason": "no_visible_revision"
+        }
+      ]
+    },
+    "wrong_exit_instant": {
+      "stage": "exit",
+      "reason": "incomplete_panel",
+      "cells": [
+        {
+          "key": {
+            "field": "total_return_index",
+            "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+            "period_end_utc_s": 400
+          },
+          "reason": "no_visible_revision"
+        }
+      ]
+    },
+    "row_limit": {
+      "stage": "worker_input",
+      "reason": "worker_row_limit",
+      "cells": []
+    },
+    "byte_limit": {
+      "stage": "worker_input",
+      "reason": "worker_byte_limit",
+      "cells": []
+    },
+    "underflow_diagnostic": {
+      "exit": 2,
+      "error": "price snapshot: nonzero input underflows binary64"
+    }
+  },
+  "limitations": [
+    "one decision per job",
+    "512 rows and 65536 compiled input bytes",
+    "synthetic fixed-base index assumption; no transaction-cost model or vendor authentication"
+  ]
+}
