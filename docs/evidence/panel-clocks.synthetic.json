@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "scope": "fixed_synthetic_pit_clock_and_planner_acceptance",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "recorded_utc": "2026-12-10T12:54:26.009877+00:00",
+  "implementation_commit": "db945335ca595dde48d7cf506fdb92814a639ce4",
+  "executable_sha256": "d95fe786e73b8273bd5a74174a19802e162ef3a0b5ee6979c259ef12a5b72551",
+  "runtime": {
+    "python": "3.12.14",
+    "mcp_sdk": "1.29.0"
+  },
+  "receipts": {
+    "pit_ic_v1": {
+      "status": "ready",
+      "source_inputs": {
+        "fixture_inputs_sha256": "e3d8cd1d2e7f2a73ff7f31d0a752dbd27bb5b32b70be0cb5ee53a21b645729fc",
+        "query": {
+          "embedded_source_sha256": "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b",
+          "sha256": "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b",
+          "source": "examples/research/pit-ic/query.synthetic.json"
+        },
+        "roster": {
+          "embedded_source_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+          "sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+          "source": "examples/research/pit-ic/roster.synthetic.json"
+        },
+        "scores": {
+          "embedded_source_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+          "sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+          "source": "examples/research/pit-ic/scores.synthetic.json"
+        }
+      },
+      "counts": {
+        "blocked_rows": 0,
+        "claim_rows": 3,
+        "ready_rows": 3,
+        "required_members": 3
+      },
+      "clock_claims_sha256": "f0a678d06e23a8841cb51dcda60b4889d4320d7c4e34c03dc69bfe5a729e067e",
+      "decision_utc_s": 300,
+      "blocked_rows": []
+    },
+    "pit_ic_late_v1": {
+      "status": "blocked",
+      "source_inputs": {
+        "fixture_inputs_sha256": "e19d3359b047769c2a0eaa79be4808fe673832879e9fbff3fe0b246940dafe0b",
+        "query": {
+          "embedded_source_sha256": "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b",
+          "sha256": "237bf891f559ef9a61dc0429dea1bc6d51483d44b04b48186e02505d72066d65",
+          "source": "examples/research/pit-ic/query.synthetic.json"
+        },
+        "roster": {
+          "embedded_source_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+          "sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+          "source": "examples/research/pit-ic/roster.synthetic.json"
+        },
+        "scores": {
+          "embedded_source_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+          "sha256": "8f9f7f5778e4d241db6fd5eda850fc8eb9f34cef31aa9e06759e8f03c44f49d6",
+          "source": "examples/research/pit-ic/scores.synthetic.json"
+        }
+      },
+      "counts": {
+        "blocked_rows": 1,
+        "claim_rows": 3,
+        "ready_rows": 2,
+        "required_members": 3
+      },
+      "clock_claims_sha256": "f0a678d06e23a8841cb51dcda60b4889d4320d7c4e34c03dc69bfe5a729e067e",
+      "decision_utc_s": 300,
+      "blocked_rows": [
+        {
+          "claimed_available_utc_s": 210,
+          "claimed_revision": 1,
+          "clock_relation": "early",
+          "field": "synthetic_score",
+          "instrument": "SYNTHETIC_A",
+          "period_end_utc_s": 100,
+          "pit_selection": "no_visible_revision",
+          "reason": "source_received_after_decision",
+          "selected_revision": null,
+          "source_available_utc_s": 301,
+          "source_published_utc_s": 200,
+          "source_received_utc_s": 301,
+          "status": "blocked"
+        }
+      ]
+    }
+  },
+  "planning": {
+    "policy": "bounded-fixed-research-plan-v2",
+    "eligible_candidate_ids": [
+      "timely"
+    ],
+    "budget": {
+      "owner_limit_units": 10,
+      "reserved_units": 0,
+      "spent_units": 0,
+      "owner_remaining_units": 10,
+      "requested_units": 1,
+      "available_units": 1
+    },
+    "late_action": "known_late_evidence_block",
+    "effective_input_bound": true,
+    "foreign_history_excluded": true,
+    "duplicate_citation_omitted": true,
+    "numeric_workers_in_clock_checks": 0,
+    "model_calls_in_clock_checks": 0,
+    "private_workspace_and_research_files_unchanged_across_read_requests": true
+  },
+  "legacy_comparison": {
+    "previous_executable_sha256": "51568d784d95b59c5769c079e9a112d8f5e8f8a18d9c9d3416c818b09a3401f3",
+    "fixtures": [
+      "pit_ic_v1",
+      "pit_ic_late_v1",
+      "portfolio_v1"
+    ],
+    "old_source_admission_http_bytes_sha256": "b19a84df569d5dd072637fbc9a0757a4abdd4e76459207da5717b7cd5053cbef",
+    "v1_plan_equal_after_omitting": "detail.candidates[].fixed_recipe_identity.code",
+    "normalized_plan_sha256": "ea3815729774b9bdfe79ec14d1f06f22e2b4fbf39e29bc9756980dae47a0d35d",
+    "research_database_bytes_equal_across_restart": true,
+    "workspace_restart_events": [
+      1,
+      2
+    ]
+  },
+  "verification": {
+    "rust_passed": 368,
+    "python_passed": {
+      "acceptance.log": 3,
+      "research-plan-mcp.log": 5,
+      "research-read-tools.log": 11
+    },
+    "local_proxy_checks": [
+      "repeat-demo-six-workers",
+      "actual-rust-http",
+      "reader-operator-separation",
+      "write405",
+      "site-anonymous401-no-upstream",
+      "site-unconfigured503-no-upstream",
+      "trusted-local-tls-fetch",
+      "responsibility-role-v2-snapshot",
+      "legacy-v1-rejected",
+      "development-aliases-rejected",
+      "quant-result",
+      "wrong-reader502",
+      "read-keeps-db-bytes-and-state",
+      "artifact-corruption502",
+      "no-capability-disclosure"
+    ],
+    "release_build": "cargo build --release --locked --offline -j 2",
+    "rust_test": "cargo test --locked --offline -j 2 -- --test-threads=2",
+    "formatting": "cargo fmt --all --check",
+    "python_scripts": [
+      "tests/test_panel_clock_admission.py",
+      "tests/test_research_plan_mcp.py",
+      "tests/test_research_read_tools.py"
+    ],
+    "isolated_log_sha256": {
+      "cargo-test.log": "3e1a59775c08c285a07d709e85f8beb23a85c20c7ed94d13b68402ac358f505d",
+      "build.log": "63ab00aa8ea1925ae16c4416f0221ded0eb02328e85027a062150158e6509188",
+      "acceptance.log": "cf0b2713605d105a38431d9fa2917bba631a7250bfa70e021acf9cdbeaa8e772",
+      "research-plan-mcp.log": "39587f310b1e8713d277cb29e32f66d8031d391346d779db201eface52346031",
+      "research-read-tools.log": "2741807347eaead6f7d272338bffdebd9b769745dbb9e3fe4de133e6bd6862e3",
+      "local-proxy.json": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3",
+      "compat.json": "fe10277c7ff069df415e832f6597c558fa1ca828ede0741384a61178004d523a"
+    },
+    "isolated_log_directory": "/tmp/alphalab-panel-clocks.0P1vEgoE"
+  },
+  "limits": [
+    "Two fixed synthetic PIT recipes and their declared panel. Source-clock diagnostics concern score metadata, without future returns.",
+    "Legacy source admission retains its four separate rights, coverage and PIT checks.",
+    "Planner advice grants no budget, market access, research validation, deployment permission or financial adoption."
+  ]
+}
