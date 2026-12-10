@@ -25,6 +25,11 @@ enum Action {
     ResearchEvaluate,
     /// Check a proposed two-arm synthetic comparison from stdin before execution.
     ResearchBaselinePlan,
+    /// Check frozen panel availability claims against a synthetic PIT recipe's original records.
+    ResearchPanelClocks {
+        #[arg(long, value_parser = ["pit_ic_v1", "pit_ic_late_v1"])]
+        fixture: String,
+    },
     /// Evaluate the two fixed IC components on three preregistered synthetic controls.
     ResearchSignalControls {
         /// Print the frozen design and executable identities without starting workers.
@@ -189,6 +194,9 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
     match cli.command {
         Action::ResearchSignalControls { plan_only } => {
             return Ok(Some(alpha_lab::signal_controls::evaluate(plan_only)?));
+        }
+        Action::ResearchPanelClocks { ref fixture } => {
+            return Ok(Some(alpha_lab::asof::panel_clocks::evaluate(fixture)?));
         }
         Action::ResearchBaselinePlan => {
             return Ok(Some(alpha_lab::baseline_plan::evaluate(&stdin_bytes()?)?))

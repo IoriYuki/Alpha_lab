@@ -107,6 +107,10 @@ Older and interrupted attempts retain their original manifests.
 
 `alpha-lab research-datasets` lists exactly the same registry used by the Rust worker, including the distinct derived score and query digests for the late fixture. The catalog supplies metadata only. A preflight receipt reports the status of its declarations; real data rights and research adoption require separate evidence.
 
+For a reported availability time, pass `{"mode":"synthetic_panel_clock_check","fixture":"pit_ic_late_v1"}`
+under `input` to `check_data_admission`. A researcher can request the same row-level
+evidence by setting `include_source_clocks` on `plan_research`. [PIT source-clock contract](RESEARCH_ASOF.md#compare-a-panels-reported-availability-with-the-source-clocks)
+
 ## Search prior runs
 
 For an owner with an existing run grant, setting `ALPHALAB_RESEARCH_HISTORY_TOOLS=1`

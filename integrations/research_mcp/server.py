@@ -1419,7 +1419,9 @@ class ResearchServer(FastMCP):
             if arguments.keys() != {"campaign_key"} or type(arguments.get("campaign_key")) is not str:
                 return tool_error("Supply exactly one component campaign key.")
         elif plan_tool:
-            if (arguments.keys() != PLANNING_FIELDS or type(arguments.get("budget_units")) is not int
+            if (arguments.keys() - {"include_source_clocks"} != PLANNING_FIELDS
+                    or ("include_source_clocks" in arguments and type(arguments["include_source_clocks"]) is not bool)
+                    or type(arguments.get("budget_units")) is not int
                     or type(arguments.get("candidates")) is not list):
                 return tool_error("Supply exactly the declared research planning arguments.")
         elif cancel_tool:
@@ -2213,7 +2215,7 @@ def matches_run_manifest(
 
 
 def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan",
-                                     "component_study", "component_campaign"]) -> Any:
+                                     "component_study", "component_campaign", "panel_clocks"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -2995,9 +2997,40 @@ async def check_baseline_plan_contract(binary: Path, supplied: dict[str, Any] | 
         return tool_error("The baseline plan input or receipt is invalid; no execution or approval was granted.")
 
 
+async def check_panel_clock_admission(binary: Path, supplied: dict[str, Any]) -> CallToolResult:
+    try:
+        adapter = load_local_adapter("panel_clocks")
+        request = adapter.PanelClockInput.model_validate(supplied)
+        with TemporaryDirectory(prefix="alphalab-panel-clock-mcp-") as directory:
+            work = Path(directory)
+            with open(os.devnull, "rb") as stdin:
+                code, stdout, stderr = await run_process([
+                    str(binary), "research-panel-clocks", "--fixture", request.fixture,
+                ], work, stdin)
+            if any(work.iterdir()):
+                raise ReplayError("Panel clock inspection unexpectedly created runtime files.")
+        if code != 0:
+            if b"unrecognized subcommand" in stderr and b"research-panel-clocks" in stderr:
+                raise ReplayError("Panel clock inspection is unavailable in the configured Rust executable.")
+            raise ReplayError("The Rust panel clock command rejected the built-in synthetic fixture.")
+        if len(stdout) > MAX_QUERY_BYTES:
+            raise ReplayError("The panel clock receipt exceeded its bound.")
+        projection = adapter.project_receipt(archive_json(stdout.decode("utf-8")), request.fixture)
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+            structuredContent=projection,
+        )
+    except ReplayError as error:
+        return tool_error(str(error))
+    except (OSError, UnicodeError, ValueError, RecursionError, KeyError, TypeError):
+        return tool_error("The synthetic panel clock input or receipt is invalid.")
+
+
 async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
     if isinstance(supplied, dict) and supplied.get("mode") == "synthetic_source_admission":
         return await check_source_admission(binary,supplied)
+    if isinstance(supplied, dict) and supplied.get("mode") == "synthetic_panel_clock_check":
+        return await check_panel_clock_admission(binary, supplied)
     try:
         if supplied is None:
             raw = read_registered_source("examples/research/draft.synthetic.json", MAX_QUERY_BYTES)
@@ -3333,7 +3366,8 @@ def build_server(
             """Check a synthetic contract; omit input for the bundled draft.
 
             For the fixed source fixture, supply exactly mode='synthetic_source_admission',
-            use_at_utc_s and cutoff_utc_s. Neither mode grants real data admission.
+            use_at_utc_s and cutoff_utc_s. For source clocks, supply exactly
+            mode='synthetic_panel_clock_check' and a fixed PIT fixture.
             """
             return await check_admission(binary, input)
 
@@ -3358,7 +3392,10 @@ def build_server(
         load_local_adapter("cancellation").register_cancel_tool(server, cancellation, loopback_error=LoopbackError, tool_error=tool_error)
 
     if planning_enabled and runs is not None:
-        load_local_adapter("planning").register_plan_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
+        load_local_adapter("planning").register_plan_tool(
+            server, runs, loopback_error=LoopbackError, tool_error=tool_error,
+            project_clocks=load_local_adapter("panel_clocks").project_receipt,
+        )
     if grid_enabled and runs is not None:
         load_local_adapter("grid").register_grid_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
     if component_study_enabled and runs is not None:

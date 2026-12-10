@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_pit_score_clock_claims",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "purpose": "retrospective_synthetic_metadata_only",
+  "universe_id": "SYNTHETIC_PIT_IC_UNIVERSE",
+  "score_source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+  "score_source_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+  "decision_utc_s": 300,
+  "claims": [
+    {
+      "instrument": "SYNTHETIC_A",
+      "field": "synthetic_score",
+      "period_end_utc_s": 100,
+      "revision": 1,
+      "value": 1,
+      "available_utc_s": 210
+    },
+    {
+      "instrument": "SYNTHETIC_B",
+      "field": "synthetic_score",
+      "period_end_utc_s": 100,
+      "revision": 1,
+      "value": 2,
+      "available_utc_s": 210
+    },
+    {
+      "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+      "field": "synthetic_score",
+      "period_end_utc_s": 100,
+      "revision": 1,
+      "value": 3,
+      "available_utc_s": 210
+    }
+  ],
+  "synthetic_only": true,
+  "real_data_admitted": false,
+  "research_validated": false,
+  "deployment_permitted": false
+}

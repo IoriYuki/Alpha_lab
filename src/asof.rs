@@ -1,6 +1,7 @@
 //! Point-in-time selection for a single, digest-bound synthetic source.
 pub mod cost_replay;
 mod execution;
+pub mod panel_clocks;
 pub mod pit_ic;
 pub mod portfolio;
 pub mod source_admission;

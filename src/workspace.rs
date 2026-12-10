@@ -363,6 +363,20 @@ struct SourceAdmissionRequest {
     use_at_utc_s: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "mode", deny_unknown_fields)]
+enum PanelClockRequest {
+    #[serde(rename = "synthetic_panel_clock_check")]
+    PanelClocks { fixture: String },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AdmissionRequest {
+    Panel(PanelClockRequest),
+    Source(SourceAdmissionRequest),
+}
+
 fn read_asof_request<'a, T: Deserialize<'a>>(method: &str, body: &'a [u8]) -> Result<T> {
     ensure!(method == "POST", "method_not_allowed");
     // serde also accepts positional sequences for structs by default.
@@ -548,13 +562,17 @@ fn dispatch_scoped(
                 .map_err(|_| anyhow::anyhow!("invalid_input"));
         }
         if path == "/v1/workspace/research/source-admission" {
-            let payload: SourceAdmissionRequest = read_asof_request(method, body)?;
-            return crate::asof::source_admission::evaluate(
-                payload.query_json.as_bytes(),
-                payload.roster_json.as_bytes(),
-                payload.snapshot_json.as_bytes(),
-                payload.use_at_utc_s,
-            )
+            return match read_asof_request(method, body)? {
+                AdmissionRequest::Panel(PanelClockRequest::PanelClocks { fixture }) => {
+                    crate::asof::panel_clocks::evaluate(&fixture)
+                }
+                AdmissionRequest::Source(payload) => crate::asof::source_admission::evaluate(
+                    payload.query_json.as_bytes(),
+                    payload.roster_json.as_bytes(),
+                    payload.snapshot_json.as_bytes(),
+                    payload.use_at_utc_s,
+                ),
+            }
             .map_err(|_| anyhow::anyhow!("invalid_input"));
         }
         if path == "/v1/workspace/research/universe-asof" {
@@ -1424,6 +1442,15 @@ mod tests {
         assert_eq!(full.body["status"], "ready");
         assert_eq!(send("POST", &[], &body).status, 401);
         assert_eq!(send("GET", &headers, b"").status, 405);
+        for invalid in [
+            r#"{"mode":"synthetic_panel_clock_check","fixture":"pit_ic_v1","fixture":"pit_ic_late_v1"}"#,
+            r#"{"mode":"synthetic_panel_clock_check","mode":"synthetic_panel_clock_check","fixture":"pit_ic_v1"}"#,
+            r#"{"mode":"synthetic_panel_clock_check","fixture":"pit_ic_v1","use_at_utc_s":300}"#,
+            r#"{"mode":"synthetic_panel_clock_check","fixture":"portfolio_v1"}"#,
+            r#"{"mode":"unknown","fixture":"pit_ic_v1"}"#,
+        ] {
+            assert_eq!(send("POST", &headers, invalid.as_bytes()).status, 400);
+        }
         request["use_at_utc_s"] = json!(500);
         let expired = send("POST", &headers, &serde_json::to_vec(&request).unwrap());
         assert_eq!(expired.status, 200);

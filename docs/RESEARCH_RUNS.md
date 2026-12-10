@@ -317,6 +317,14 @@ The authenticated `POST /v1/workspace/research/runs/plan` reads the owner's exis
 
 The advice identifies relevant prior attempts, version changes, duplicate proposals, active work, known late data and remaining budget. The mechanism and falsifier are supplied by the researcher. Matching a fixture does not verify that it tests the proposed mechanism. Equally eligible proposals go back to the researcher for selection. Above the 64-run per-owner planning scan limit, incomplete history blocks a new recommendation. The ledger can still retain additional runs. The planning call neither reserves units nor changes execution state. [Verification receipt](evidence/research-workflow.synthetic.json)
 
+For either registered PIT IC fixture, add `"include_source_clocks": true` to
+the top-level plan request to receive policy `bounded-fixed-research-plan-v2`.
+The first proposal for each such fixture includes the same `source_clocks`
+receipt as the [standalone check](RESEARCH_ASOF.md#compare-a-panels-reported-availability-with-the-source-clocks).
+Match its input digest to `fixed_recipe_identity.inputs` before citing the row.
+A blocked clock excludes that proposal from the eligible list. Omitted or
+false selects the v1 response shape. Both forms check the same source records.
+
 ## Verification
 
 ```sh

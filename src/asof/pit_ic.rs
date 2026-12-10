@@ -12,25 +12,25 @@ const INDEX_FIELD: &str = "total_return_index";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Query {
+pub(super) struct Query {
     schema_version: u8,
     mode: String,
-    universe_id: String,
-    roster_source_id: String,
-    roster_sha256: String,
-    score_source_id: String,
-    score_snapshot_sha256: String,
+    pub(super) universe_id: String,
+    pub(super) roster_source_id: String,
+    pub(super) roster_sha256: String,
+    pub(super) score_source_id: String,
+    pub(super) score_snapshot_sha256: String,
     price_source_id: String,
-    price_snapshot_sha256: String,
-    score_field: String,
-    score_period_end_utc_s: u64,
-    decision_utc_s: u64,
+    pub(super) price_snapshot_sha256: String,
+    pub(super) score_field: String,
+    pub(super) score_period_end_utc_s: u64,
+    pub(super) decision_utc_s: u64,
     label_end_utc_s: u64,
     evaluation_utc_s: u64,
 }
 
 impl Query {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         ensure!(
             self.schema_version == 1 && self.mode == "synthetic_pit_ic",
             "invalid PIT IC schema version or mode"

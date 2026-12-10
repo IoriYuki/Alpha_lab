@@ -16,6 +16,8 @@ const MAX_REVIEWED_RUNS: usize = 64;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(default)]
+    include_source_clocks: bool,
     budget_units: u64,
     candidates: Vec<Box<RawValue>>,
 }
@@ -33,7 +35,7 @@ fn statement(value: &str) -> bool {
     !value.trim().is_empty() && value.chars().count() <= 500 && !value.chars().any(char::is_control)
 }
 
-fn request(body: &[u8]) -> Result<(u64, Vec<Candidate>)> {
+fn request(body: &[u8]) -> Result<(u64, Vec<Candidate>, bool)> {
     ensure!(body.len() <= MAX_BODY_BYTES, "invalid_input");
     let request: Request = research_service::request_object(body)?;
     ensure!(
@@ -59,7 +61,11 @@ fn request(body: &[u8]) -> Result<(u64, Vec<Candidate>)> {
         );
         candidates.push(candidate);
     }
-    Ok((request.budget_units, candidates))
+    Ok((
+        request.budget_units,
+        candidates,
+        request.include_source_clocks,
+    ))
 }
 
 fn recipe_identity(definition: &Value) -> Result<Value> {
@@ -138,10 +144,7 @@ impl ExistingRun {
     }
 }
 
-fn candidate_action(fixture: &str, existing: &[ExistingRun], available: u64) -> &'static str {
-    if fixture == "pit_ic_late_v1" {
-        return "known_late_evidence_block";
-    }
+fn candidate_action(existing: &[ExistingRun], available: u64) -> &'static str {
     let matching = || existing.iter().filter(|run| run.same_recipe_version);
     if matching().any(|run| {
         run.attempts
@@ -184,6 +187,7 @@ fn budget_limitation(candidates: &[Candidate]) -> &'static str {
 }
 
 fn receipt(
+    policy_version: &str,
     request_sha256: &str,
     status: &str,
     action: &str,
@@ -191,7 +195,7 @@ fn receipt(
     budget_limitation: &str,
 ) -> Value {
     json!({
-        "schema_version":1,"scope":"synthetic_research_planning","policy_version":"bounded-fixed-research-plan-v1",
+        "schema_version":1,"scope":"synthetic_research_planning","policy_version":policy_version,
         "request_sha256":request_sha256,"status":status,"action":action,"detail":detail,
         "synthetic_only":true,"research_validated":false,"deployment_permitted":false,
         "execution_authorized":false,"data_or_factor_adopted":false,"model_calls":0,"paid_api_cost_usd":0,
@@ -206,7 +210,12 @@ fn receipt(
 /// The host supplies the authenticated owner and its read-only, query-only ledger connection.
 pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     ensure!(workspace::owner_valid(owner), "invalid_input");
-    let (budget, candidates) = request(body)?;
+    let (budget, candidates, include_source_clocks) = request(body)?;
+    let policy_version = if include_source_clocks {
+        "bounded-fixed-research-plan-v2"
+    } else {
+        "bounded-fixed-research-plan-v1"
+    };
     let budget_limitation = budget_limitation(&candidates);
     let request_sha256 = policy::hash(body);
     let snapshot = db.unchecked_transaction()?;
@@ -220,6 +229,7 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     };
     if run_ids.len() > MAX_REVIEWED_RUNS {
         return Ok(receipt(
+            policy_version,
             &request_sha256,
             "blocked",
             "history_scan_limit",
@@ -282,14 +292,50 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
             .get(candidate.fixture.as_str())
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let action = candidate_action(&candidate.fixture, existing, available);
+        let identity = &identities[candidate.fixture.as_str()];
+        let clocks = match candidate.fixture.as_str() {
+            "pit_ic_v1" | "pit_ic_late_v1" => {
+                let checked = crate::asof::panel_clocks::evaluate(&candidate.fixture)
+                    .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+                ensure!(
+                    checked["inputs"]["fixture_inputs_sha256"] == identity["inputs"]
+                        && matches!(checked["status"].as_str(), Some("ready" | "blocked")),
+                    "integrity_failed"
+                );
+                Some(checked)
+            }
+            _ => None,
+        };
+        let (action, known_block) =
+            if let Some(check) = clocks.as_ref().filter(|c| c["status"] == "blocked") {
+                let rows = check["rows"].as_array().context("integrity_failed")?;
+                if rows
+                    .iter()
+                    .any(|row| row["reason"] == "source_received_after_decision")
+                {
+                    (
+                        "known_late_evidence_block",
+                        Some("score_received_after_decision"),
+                    )
+                } else {
+                    (
+                        "source_clock_evidence_block",
+                        Some("source_clock_evidence_block"),
+                    )
+                }
+            } else {
+                (candidate_action(existing, available), None)
+            };
         if action == "propose_submission" {
             possible.push(candidate.candidate_id.as_str());
         }
-        suggestions.push(json!({"candidate":candidate,"action":action,
-            "fixed_recipe_identity":identities[candidate.fixture.as_str()],
-            "known_block":(candidate.fixture=="pit_ic_late_v1").then_some("score_received_after_decision"),
-            "existing_runs":existing,"invocation_units_if_approved":(action=="propose_submission").then_some(1)}));
+        let mut suggestion = json!({"candidate":candidate,"action":action,
+            "fixed_recipe_identity":identity,"known_block":known_block,
+            "existing_runs":existing,"invocation_units_if_approved":(action=="propose_submission").then_some(1)});
+        if let Some(clocks) = clocks.filter(|_| include_source_clocks) {
+            suggestion["source_clocks"] = clocks;
+        }
+        suggestions.push(suggestion);
     }
     snapshot.commit()?;
     let action = match possible.len() {
@@ -298,6 +344,7 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
         _ => "human_choose_one_candidate",
     };
     Ok(receipt(
+        policy_version,
         &request_sha256,
         "planned",
         action,
@@ -477,6 +524,51 @@ mod tests {
         assert_eq!(value["detail"]["budget"]["spent_units"], 0);
         assert_eq!(value["execution_authorized"], false);
         assert_eq!(value["data_or_factor_adopted"], false);
+        assert_eq!(db.total_changes(), 0);
+    }
+
+    #[test]
+    fn source_clock_citations_preserve_v1_advice_and_owner_budget() {
+        let db = database();
+        db.execute_batch("PRAGMA query_only=ON;").unwrap();
+        let mut body = json!({"budget_units":1,"candidates":[
+            proposal("late", "pit_ic_late_v1"), proposal("repeat", "pit_ic_late_v1"),
+            proposal("timely", "pit_ic_v1")
+        ]});
+        let read = |body: &Value| plan(&db, "owner", &serde_json::to_vec(body).unwrap()).unwrap();
+        let old = read(&body);
+        assert_eq!(old["policy_version"], "bounded-fixed-research-plan-v1");
+        body["include_source_clocks"] = json!(false);
+        assert_eq!(old["detail"], read(&body)["detail"]);
+        body["include_source_clocks"] = json!(true);
+        let new = read(&body);
+        assert_eq!(new["policy_version"], "bounded-fixed-research-plan-v2");
+        assert_eq!(new["detail"]["eligible_candidate_ids"], json!(["timely"]));
+        assert_eq!(new["detail"]["budget"], old["detail"]["budget"]);
+        for (index, suggestion) in new["detail"]["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let mut v1 = suggestion.clone();
+            let clocks = v1.as_object_mut().unwrap().remove("source_clocks");
+            assert_eq!(v1, old["detail"]["candidates"][index]);
+            if index == 1 {
+                assert!(clocks.is_none());
+            } else {
+                let clocks = clocks.unwrap();
+                assert_eq!(
+                    clocks["inputs"]["fixture_inputs_sha256"],
+                    v1["fixed_recipe_identity"]["inputs"]
+                );
+                let fixture = v1["candidate"]["fixture"].as_str().unwrap();
+                assert_eq!(
+                    clocks,
+                    crate::asof::panel_clocks::evaluate(fixture).unwrap()
+                );
+            }
+        }
         assert_eq!(db.total_changes(), 0);
     }
 

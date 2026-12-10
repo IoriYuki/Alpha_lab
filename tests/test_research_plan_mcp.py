@@ -5,6 +5,7 @@ ALPHALAB_TEST_BINARY may select another current build.
 """
 
 from contextlib import asynccontextmanager, closing
+from copy import deepcopy
 from datetime import timedelta
 import hashlib
 import http.client
@@ -156,6 +157,74 @@ class ResearchPlanningMcpTests(unittest.IsolatedAsyncioTestCase):
                 for _ in range(4):
                     self.assert_error(await session.call_tool("plan_research", submission))
             self.assertEqual(requests, [(PLAN, submission, True, None, None)] * 5)
+
+    async def test_source_clock_opt_in_binds_policy_and_preserves_legacy_request_bytes(self):
+        old = {"budget_units": 1, "candidates": [candidate("first", "pit_ic_v1")]}
+        opted_in = {**old, "include_source_clocks": True}
+        common = {"schema_version": 1, "scope": "synthetic_research_planning",
+                  "status": "blocked", "action": "history_scan_limit",
+                  "detail": {"history_complete": False, "history_run_limit": 64, "budget": None, "candidates": []},
+                  "synthetic_only": True, "research_validated": False, "deployment_permitted": False,
+                  "execution_authorized": False, "data_or_factor_adopted": False, "model_calls": 0,
+                  "paid_api_cost_usd": 0, "limitations": ADAPTER["LIMITATIONS"]}
+        legacy = {**common, "policy_version": "bounded-fixed-research-plan-v1",
+                  "request_sha256": hashlib.sha256(body_bytes(old)).hexdigest()}
+        modern = {**common, "policy_version": "bounded-fixed-research-plan-v2",
+                  "request_sha256": hashlib.sha256(body_bytes(opted_in)).hexdigest()}
+        replies = iter([(200, legacy), (200, legacy), (200, modern),
+                        (200, {**modern, "policy_version": legacy["policy_version"]}),
+                        (200, {**modern, "request_sha256": legacy["request_sha256"]})])
+        with HISTORY["mock_history"](lambda *_: next(replies)) as (origin, requests):
+            async with client(origin, TOKEN) as session:
+                for invalid in (None, 0, "true"):
+                    result = await session.call_tool("plan_research", {**old, "include_source_clocks": invalid})
+                    self.assert_error(result)
+                self.assertEqual(requests, [])
+                for request, expected in ((old, legacy), ({**old, "include_source_clocks": False}, legacy),
+                                          (opted_in, modern)):
+                    self.assertEqual(self.unwrap(await session.call_tool("plan_research", request)), expected)
+                for _ in range(2):
+                    self.assert_error(await session.call_tool("plan_research", opted_in))
+            self.assertEqual([item[1] for item in requests], [old, old, opted_in, opted_in, opted_in])
+
+    async def test_opted_in_receipt_rejects_forged_clock_evidence_and_candidate_placement(self):
+        payload = {"budget_units": 2, "candidates": [candidate("pit", "pit_ic_v1"),
+                   candidate("duplicate", "pit_ic_v1"), candidate("portfolio", "portfolio_v1")],
+                   "include_source_clocks": True}
+        with HISTORY["temporary_history"]() as (port, _, grant, _):
+            status, reference = direct_plan(port, grant, body_bytes(payload))
+        self.assertEqual(status, 200)
+        bad = []
+        for change in ("claims_sha", "recipe_sha", "fake_clock", "foreign_field", "missing",
+                       "duplicate", "portfolio", "fake_block"):
+            forged = deepcopy(reference)
+            first, duplicate, portfolio = forged["detail"]["candidates"]
+            clocks = first["source_clocks"]
+            if change == "claims_sha":
+                clocks["claims_sha256"] = "0" * 64
+            elif change == "recipe_sha":
+                first["fixed_recipe_identity"]["inputs"] = "0" * 64
+            elif change == "fake_clock":
+                clocks["rows"][0]["source_available_utc_s"] = 209
+            elif change == "foreign_field":
+                clocks["rows"][0]["original_value"] = TOKEN
+            elif change == "missing":
+                del first["source_clocks"]
+            elif change == "fake_block":
+                first.update(action="known_late_evidence_block", known_block="score_received_after_decision",
+                             invocation_units_if_approved=None)
+                forged["detail"]["eligible_candidate_ids"] = ["portfolio"]
+                forged["action"] = "consider_one_submission"
+            else:
+                (duplicate if change == "duplicate" else portfolio)["source_clocks"] = clocks
+            bad.append(forged)
+        responses = iter([(200, value) for value in [reference, *bad]])
+        with HISTORY["mock_history"](lambda *_: next(responses)) as (origin, requests):
+            async with client(origin, TOKEN) as session:
+                self.assertEqual(self.unwrap(await session.call_tool("plan_research", payload)), reference)
+                for _ in bad:
+                    self.assert_error(await session.call_tool("plan_research", payload))
+            self.assertEqual([item[1] for item in requests], [payload] * (len(bad) + 1))
 
     async def test_real_owner_ledger_empty_then_review_order_and_original_digests(self):
         with HISTORY["temporary_history"]() as (port, owner_token, grant, research):

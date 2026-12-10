@@ -112,3 +112,35 @@ with this tool input:
 The MCP adapter selects the bundled files. The Rust CLI and authenticated
 gateway can additionally check supplied synthetic originals against the same
 built-in evidence. All three use the Rust evaluator.
+
+## Compare a panel's reported availability with the source clocks
+
+For the two registered PIT IC recipes, the clock check reads the frozen
+[panel claims](../examples/research/source-admission/pit-score-clock-claims.synthetic.json)
+and independently resolves the vintage visible for each decision-time roster member.
+Use the CLI or the existing source-admission HTTP route. The MCP tool
+`check_data_admission` accepts the same object under `input`.
+
+```sh
+target/release/alpha-lab research-panel-clocks --fixture pit_ic_late_v1
+```
+
+```json
+{"mode":"synthetic_panel_clock_check","fixture":"pit_ic_late_v1"}
+```
+
+The receipt identifies the instrument, reporting period, claimed revision,
+decision cutoff, publication time and receipt time. Availability requires both
+source clocks. In the timely fixture all three claims match. In the late fixture
+the panel still claims 210 for `SYNTHETIC_A`; the source revision was published
+at 200 and received at 301, after decision 300. Its visible revision is null.
+These times diagnose the conflict retrospectively. Rows omit score values
+and future returns.
+
+For each query, roster and score source, `embedded_source_sha256` identifies
+the repository bytes and `sha256` identifies the bytes actually used by the
+registered recipe. The late fixture's transformation changes the first receipt
+time and rebinds the query's score digest. `fixture_inputs_sha256` identifies
+the full recipe input and `claims_sha256` identifies the reported panel. Only
+these two fixed synthetic recipes are supported. Source rights and historical
+coverage have a separate admission check above.

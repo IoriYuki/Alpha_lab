@@ -91,3 +91,8 @@ For the six-row IC component study, submit `<key>.ic_baseline` and
 missing arm as recorded. [Component contract](../../../docs/RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
 
 For a source-admission question, record both the decision cutoff and the proposed use time. Use the dedicated mode of `check_data_admission` for the bundled synthetic input. Cite both evidence hashes and any blocked gate. Real source use requires proof for the intended dataset, consumer, processing and period. [Source contract](../../../docs/RESEARCH_ASOF.md#source-admission)
+
+When proposing a PIT IC fixture with `plan_research`, request
+`include_source_clocks: true`. For a conflict cite the instrument, decision
+cutoff, claimed availability, source receipt time, row reason and effective
+score-input digest. Treat the plan as read-only advice. [Clock evidence](../../../docs/RESEARCH_ASOF.md#compare-a-panels-reported-availability-with-the-source-clocks)

@@ -71,6 +71,7 @@ Candidates = Annotated[list[Candidate], Field(min_length=1, max_length=3)]
 class PlanRequest(ClosedModel):
     budget_units: BudgetUnits
     candidates: Candidates
+    include_source_clocks: bool = False
 
     @model_validator(mode="after")
     def unique_candidate_ids(self):
@@ -120,14 +121,15 @@ class DuplicateCandidate(ClosedModel):
 class CandidateAdvice(ClosedModel):
     candidate: Candidate
     action: Literal[
-        "known_late_evidence_block", "review_existing_result", "wait_for_existing_attempt",
+        "known_late_evidence_block", "source_clock_evidence_block", "review_existing_result", "wait_for_existing_attempt",
         "review_existing_submission", "review_existing_attempts", "review_recipe_version_change",
         "insufficient_budget", "propose_submission",
     ]
     fixed_recipe_identity: RecipeIdentity
-    known_block: Literal["score_received_after_decision"] | None
+    known_block: Literal["score_received_after_decision", "source_clock_evidence_block"] | None
     existing_runs: Annotated[list[ExistingRun], Field(max_length=64)]
     invocation_units_if_approved: Annotated[int, Field(ge=1, le=1)] | None
+    source_clocks: dict[str, Any] | None = None
 
 
 Suggestion = Annotated[CandidateAdvice | DuplicateCandidate, Field(discriminator="action")]
@@ -152,7 +154,7 @@ class BlockedDetail(ClosedModel):
 class PlanEnvelope(ClosedModel):
     schema_version: Literal[1]
     scope: Literal["synthetic_research_planning"]
-    policy_version: Literal["bounded-fixed-research-plan-v1"]
+    policy_version: Literal["bounded-fixed-research-plan-v1", "bounded-fixed-research-plan-v2"]
     request_sha256: Digest
     synthetic_only: Literal[True]
     research_validated: Literal[False]
@@ -212,7 +214,10 @@ def check_history(run: ExistingRun) -> bool:
     )
 
 
-def project_receipt(value: Any, request: PlanRequest, raw_request: bytes) -> dict[str, Any]:
+def project_receipt(
+    value: Any, request: PlanRequest, raw_request: bytes,
+    project_clocks: Callable[[Any, str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     model = BlockedReceipt if isinstance(value, dict) and value.get("status") == "blocked" else PlannedReceipt
     receipt = model.model_validate(value)
     limitations = list(LIMITATIONS)
@@ -227,8 +232,10 @@ def project_receipt(value: Any, request: PlanRequest, raw_request: bytes) -> dic
         "The nine registered factor/replay recipes are this planner's entire inventory; "
         "component experiments are excluded. A proposal cannot submit, approve, spend, or retry."
     )
+    expected_policy = "bounded-fixed-research-plan-v2" if request.include_source_clocks else "bounded-fixed-research-plan-v1"
     if (
         receipt.request_sha256 != hashlib.sha256(raw_request).hexdigest()
+        or receipt.policy_version != expected_policy
         or receipt.limitations not in (limitations, component_limitations)
         or type(value["detail"]["history_complete"]) is not bool
         or type(value["detail"]["history_run_limit"]) is not int
@@ -258,12 +265,30 @@ def project_receipt(value: Any, request: PlanRequest, raw_request: bytes) -> dic
         if not isinstance(row, CandidateAdvice):
             raise ValueError("Invalid candidate advice.")
         first_by_fixture[fixture] = row.candidate.candidate_id
-        known_late = fixture == "pit_ic_late_v1"
+        expected_clocks = request.include_source_clocks and fixture in ("pit_ic_v1", "pit_ic_late_v1")
+        if ("source_clocks" in row.model_fields_set) != expected_clocks:
+            raise ValueError("Unexpected or missing candidate source clocks.")
+        if expected_clocks:
+            if project_clocks is None:
+                raise ValueError("Source clock validation is unavailable.")
+            row.source_clocks = project_clocks(row.source_clocks, fixture)
+            if row.source_clocks["inputs"]["fixture_inputs_sha256"] != row.fixed_recipe_identity.inputs:
+                raise ValueError("Source clocks do not bind the selected recipe inputs.")
+        block_action = None
+        if expected_clocks:
+            if row.source_clocks["status"] == "blocked":
+                late_score = any(item["reason"] == "source_received_after_decision"
+                                 for item in row.source_clocks["rows"])
+                block_action = "known_late_evidence_block" if late_score else "source_clock_evidence_block"
+        elif not request.include_source_clocks and fixture == "pit_ic_late_v1":
+            block_action = "known_late_evidence_block"
+        block_reasons = {"known_late_evidence_block": "score_received_after_decision",
+                         "source_clock_evidence_block": "source_clock_evidence_block"}
+        observed_block = row.action if row.action in block_reasons else None
         proposes = row.action == "propose_submission"
         ids = [run.run_id for run in row.existing_runs]
         if (
-            (row.known_block is not None) != known_late
-            or (row.action == "known_late_evidence_block") != known_late
+            observed_block != block_action or row.known_block != block_reasons.get(block_action)
             or (row.invocation_units_if_approved is not None) != proposes
             or (proposes and (row.existing_runs or budget.available_units == 0))
             or ids != sorted(set(ids)) or observed_run_ids.intersection(ids)
@@ -283,25 +308,29 @@ def project_receipt(value: Any, request: PlanRequest, raw_request: bytes) -> dic
         or receipt.detail.eligible_candidate_ids != eligible or receipt.action != action
     ):
         raise ValueError("Invalid eligible-candidate binding.")
-    return receipt.model_dump()
+    return receipt.model_dump(exclude_unset=True)
 
 
 def register_plan_tool(
     server: Any, transport: Any, *, loopback_error: type[Exception],
     tool_error: Callable[[str], CallToolResult],
+    project_clocks: Callable[[Any, str], dict[str, Any]],
 ) -> None:
     """Reuse the host's bounded loopback transport and restricted research grant."""
 
     @server.tool(annotations=READ_ONLY)
-    async def plan_research(budget_units: BudgetUnits, candidates: Candidates) -> CallToolResult:
+    async def plan_research(
+        budget_units: BudgetUnits, candidates: Candidates, include_source_clocks: bool = False,
+    ) -> CallToolResult:
         """Review owner history and budget for up to three fixed synthetic proposals.
 
         Each candidate gives a unique ID, fixed fixture, mechanism and falsifying
         observation. Advice carries no execution authority or budget reservation.
         """
         try:
-            request = PlanRequest(budget_units=budget_units, candidates=candidates)
-            submission = request.model_dump()
+            request = PlanRequest(budget_units=budget_units, candidates=candidates,
+                                  include_source_clocks=include_source_clocks)
+            submission = request.model_dump(exclude_defaults=True)
             raw = request_bytes(submission)
             if len(raw) > MAX_REQUEST_BYTES:
                 return tool_error("Synthetic planning request exceeds 8,192 UTF-8 bytes.")
@@ -311,7 +340,7 @@ def register_plan_tool(
             _, receipt = await transport.receive(
                 "POST", PLAN_PATH, "Synthetic planning", PLAN_ERRORS, submission=submission, success_status=200,
             )
-            projection = project_receipt(receipt, request, raw)
+            projection = project_receipt(receipt, request, raw, project_clocks)
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
                 structuredContent=projection,
