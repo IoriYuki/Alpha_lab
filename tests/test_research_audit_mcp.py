@@ -292,6 +292,12 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(arm=arm):
                 await self.check_rust_assignment("portfolio_study_"+arm+"_v1", "succeeded")
 
+    @unittest.skipUnless(os.environ.get("ALPHALAB_REAL_AUDIT_TEST") == "1", "run explicitly with the built Rust backend")
+    async def test_grid_parameters_and_v2_audit_over_stdio(self):
+        for point in ("11","22","12"):
+            with self.subTest(point=point):
+                await self.check_rust_assignment("factor_grid_"+point+"_v1", "succeeded")
+
     async def check_rust_assignment(self, fixture, expected):
         with rust_audit() as (port, token, audit_token, research):
             def owner_call(method, path, body=None):
@@ -302,6 +308,8 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
             key = "stdio-audited"
             if is_study:
                 key += "." + ("baseline" if fixture == "portfolio_study_baseline_v1" else "candidate")
+            if fixture.startswith("factor_grid_"):
+                key += ".w" + fixture.split("_")[2]
             status, run = owner_call("POST", runs, {
                 "idempotency_key": key, "question": "Verify archived synthetic evidence",
                 "fixture": fixture, "budget_units": 1,
@@ -343,7 +351,11 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual([doc["slot"] for doc in docs],
                                      ["query","roster","scores","prices","raw_signals","base_query","formula","lineage"])
-                    self.assertEqual(json.loads(docs[6]["content"])["parameters"],{"left_weight":1,"right_weight":1})
+                    parameters = {"left_weight":1,"right_weight":1}
+                    if fixture.startswith("factor_grid_"):
+                        point = fixture.split("_")[2]
+                        parameters = {"left_weight":int(point[0]),"right_weight":int(point[1])}
+                    self.assertEqual(json.loads(docs[6]["content"])["parameters"],parameters)
                     self.assertIsInstance(json.loads(docs[7]["content"]),list)
                 wrong = await session.call_tool("verify_research_attempt", {**args, **binding, "manifest_sha256": "0" * 64})
                 self.assertTrue(wrong.isError)

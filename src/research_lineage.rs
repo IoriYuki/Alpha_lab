@@ -150,6 +150,62 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_lineage_matches_11_to_standalone_without_merging_other_weights() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&research_runs::cancellation_schema())
+            .unwrap();
+        let standalone = cancelled(&mut db, "weighted_difference_v1");
+        let w11 = cancelled(&mut db, "factor_grid_11_v1");
+        let w22 = cancelled(&mut db, "factor_grid_22_v1");
+        let w12 = cancelled(&mut db, "factor_grid_12_v1");
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let before = db.total_changes();
+        let get = |anchor: Value| {
+            let body = json!({"anchor":anchor,"match_on":"factor_and_data","status":"cancelled"});
+            search(&db, "owner", policy::canonical(&body).as_bytes()).unwrap()
+        };
+        let original = get(json!({"fixture":"weighted_difference_v1"}));
+        let same = get(json!({"run_id":w11}));
+        let other_22 = get(json!({"fixture":"factor_grid_22_v1"}));
+        let other_12 = get(json!({"fixture":"factor_grid_12_v1"}));
+        assert_eq!(original["identity"], same["identity"]);
+        for receipt in [&original, &same] {
+            let ids = receipt["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["run_id"].as_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(ids, vec![w11.as_str(), standalone.as_str()]);
+            for item in receipt["matches"].as_array().unwrap() {
+                assert_eq!(item["same_data_version"], true);
+                assert_eq!(
+                    item["reason"][0],
+                    "same_source_qualified_formula_and_parameters"
+                );
+            }
+        }
+        for (receipt, id) in [(&other_22, w22), (&other_12, w12)] {
+            assert_eq!(receipt["matches"].as_array().unwrap().len(), 1);
+            assert_eq!(receipt["matches"][0]["run_id"], id);
+            assert_eq!(
+                receipt["identity"]["data_version"],
+                original["identity"]["data_version"]
+            );
+            assert_ne!(
+                receipt["identity"]["factor_sha256"],
+                original["identity"]["factor_sha256"]
+            );
+        }
+        assert_ne!(
+            other_22["identity"]["factor_sha256"],
+            other_12["identity"]["factor_sha256"]
+        );
+        assert_eq!(db.total_changes(), before);
+    }
+
     #[test]
     fn study_anchors_preserve_each_score_field_and_the_shared_data_version() {
         let mut db = Connection::open_in_memory().unwrap();
@@ -203,7 +259,8 @@ mod tests {
 
     fn cancelled(db: &mut Connection, fixture: &str) -> String {
         let key = crate::research_portfolio_study::arm_name(fixture)
-            .map(|arm| format!("lineage-study.{arm}"))
+            .or_else(|| crate::research_weighted_difference::grid_member(fixture))
+            .map(|member| format!("lineage-study.{member}"))
             .unwrap_or_else(|| fixture.to_owned());
         let run=research_runs::submit(db,"owner",&json!({"idempotency_key":key,"question":"Same display name","fixture":fixture,"budget_units":1})).unwrap();
         let id = run["run_id"].as_str().unwrap();

@@ -1,5 +1,5 @@
 //! Durable synthetic research runs. The caller owns format validation and the service lock.
-use crate::{policy, research_fixtures, research_portfolio_study};
+use crate::{policy, research_fixtures, research_portfolio_study, research_weighted_difference};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
@@ -99,29 +99,47 @@ fn identifier(value: &str, maximum: usize) -> bool {
 
 struct StudyRegistration {
     instance_sha256: String,
-    sibling_key: String,
-    sibling_arm: &'static str,
+    sibling_keys: Vec<String>,
 }
 
-/// The existing owner/idem unique constraint allows at most one row per arm
-/// in an instance. Both suffixes must fit the same 120-byte request key.
+const GRID_INSTANCE_VERSION: &str = "factor-grid-instance-v1";
+
+fn instance_digest(version: &str, owner: &str, prefix: &str) -> Result<String> {
+    ensure!(identifier(prefix, 110), "invalid_input");
+    Ok(policy::digest(
+        &json!({"version":version, "owner":owner, "study_key":prefix}),
+    ))
+}
+
+pub(crate) fn grid_instance_digest(owner: &str, study_key: &str) -> Result<String> {
+    instance_digest(GRID_INSTANCE_VERSION, owner, study_key)
+}
+
+/// The owner/idem index permits one row per declared member. The two study
+/// families use different digest namespaces even when the keys share a prefix.
 fn study_registration(owner: &str, fixture: &str, key: &str) -> Result<Option<StudyRegistration>> {
-    let Some(arm) = research_portfolio_study::arm_name(fixture) else {
-        return Ok(None);
-    };
+    let grid_suffixes = research_weighted_difference::GRID_MEMBERS.map(|(_, key)| key);
+    let (member, version, suffixes): (&str, &str, &[&str]) =
+        if let Some(member) = research_portfolio_study::arm_name(fixture) {
+            (
+                member,
+                "portfolio-study-instance-v1",
+                &["baseline", "candidate"],
+            )
+        } else if let Some(member) = research_weighted_difference::grid_member(fixture) {
+            (member, GRID_INSTANCE_VERSION, &grid_suffixes)
+        } else {
+            return Ok(None);
+        };
     let (prefix, suffix) = key.rsplit_once('.').context("invalid_input")?;
-    ensure!(identifier(prefix, 110) && suffix == arm, "invalid_input");
-    let sibling_arm = if arm == "baseline" {
-        "candidate"
-    } else {
-        "baseline"
-    };
+    ensure!(suffix == member, "invalid_input");
     Ok(Some(StudyRegistration {
-        instance_sha256: policy::digest(&json!({
-            "version":"portfolio-study-instance-v1", "owner":owner, "study_key":prefix
-        })),
-        sibling_key: format!("{prefix}.{sibling_arm}"),
-        sibling_arm,
+        instance_sha256: instance_digest(version, owner, prefix)?,
+        sibling_keys: suffixes
+            .iter()
+            .filter(|&&name| name != member)
+            .map(|name| format!("{prefix}.{name}"))
+            .collect(),
     }))
 }
 fn run_id(value: &str) -> bool {
@@ -156,6 +174,13 @@ fn load(db: &Connection, owner: &str, id: &str) -> Result<Run> {
         ensure!(
             definition["execution_admission"]["study_instance_sha256"] == study.instance_sha256
                 && row.2 == 1,
+            "integrity_failed"
+        );
+    } else {
+        ensure!(
+            definition["execution_admission"]
+                .get("study_instance_sha256")
+                .is_none(),
             "integrity_failed"
         );
     }
@@ -430,6 +455,45 @@ pub fn status(db: &Connection, owner: &str, id: &str) -> Result<Value> {
     Ok(value)
 }
 
+fn bind_registered_study(
+    db: &Connection,
+    owner: &str,
+    fixture: &str,
+    key: &str,
+    definition: &mut Value,
+) -> Result<()> {
+    let Some(study) = study_registration(owner, fixture, key)? else {
+        return Ok(());
+    };
+    research_fixtures::bind_study_instance(definition, &study.instance_sha256)?;
+    for sibling_key in study.sibling_keys {
+        let sibling_id: Option<String> = db
+            .query_row(
+                "SELECT id FROM runs WHERE owner=? AND idem=?",
+                params![owner, sibling_key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(sibling_id) = sibling_id else {
+            continue;
+        };
+        let sibling = load(db, owner, &sibling_id)?.definition;
+        ensure!(
+            sibling["execution_admission"]["study_instance_sha256"] == study.instance_sha256
+                && sibling["question"] == definition["question"],
+            "idempotency_conflict"
+        );
+        ensure!(
+            sibling["code"]["manifest"]["executable"]
+                == definition["code"]["manifest"]["executable"]
+                && sibling["execution_admission"]["grid_plan_sha256"]
+                    == definition["execution_admission"]["grid_plan_sha256"],
+            "version_conflict"
+        );
+    }
+    Ok(())
+}
+
 pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
     ensure!(identifier(owner, 200), "invalid_input");
     let object = body.as_object().context("invalid_input")?;
@@ -472,34 +536,7 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
         ensure!(count < MAX_RUNS_PER_OWNER, "owner_record_limit");
         let mut definition = research_fixtures::definition(question, fixture, budget)
             .map_err(|_| anyhow::anyhow!("invalid_input"))?;
-        if let Some(study) = study_registration(owner, fixture, key)? {
-            research_fixtures::bind_study_instance(&mut definition, &study.instance_sha256)?;
-            let sibling_id: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM runs WHERE owner=? AND idem=?",
-                    params![owner, study.sibling_key],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(sibling_id) = sibling_id {
-                let sibling = load(&tx, owner, &sibling_id)?.definition;
-                ensure!(
-                    sibling["fixture"]
-                        .as_str()
-                        .and_then(research_portfolio_study::arm_name)
-                        == Some(study.sibling_arm)
-                        && sibling["execution_admission"]["study_instance_sha256"]
-                            == study.instance_sha256
-                        && sibling["question"] == question,
-                    "idempotency_conflict"
-                );
-                ensure!(
-                    sibling["code"]["manifest"]["executable"]
-                        == definition["code"]["manifest"]["executable"],
-                    "version_conflict"
-                );
-            }
-        }
+        bind_registered_study(&tx, owner, fixture, key, &mut definition)?;
         let raw = policy::canonical(&definition);
         ensure!(
             raw.len() <= MAX_DOCUMENT && definition["budget_units"] == budget,
@@ -1214,6 +1251,72 @@ mod tests {
             "state_conflict"
         );
         assert_eq!(status(&db, "owner", id).unwrap(), before);
+    }
+
+    #[test]
+    fn factor_grid_checks_all_siblings_and_keeps_portfolio_keys_in_a_separate_namespace() {
+        let mut db = database();
+        let request = |fixture: &str, suffix: &str, question: &str| {
+            json!({
+                "idempotency_key":format!("trial.{suffix}"), "fixture":fixture,
+                "question":question, "budget_units":1
+            })
+        };
+        let members = research_weighted_difference::GRID_MEMBERS;
+        let (last, suffix) = members[2];
+        let first = submit(&mut db, "owner", &request(last, suffix, "Grid question")).unwrap();
+        let (middle, suffix) = members[1];
+        assert_eq!(
+            submit(
+                &mut db,
+                "owner",
+                &request(middle, suffix, "Different question")
+            )
+            .unwrap_err()
+            .to_string(),
+            "idempotency_conflict"
+        );
+        let grid = &first["definition"]["execution_admission"];
+        assert_eq!(
+            grid["study_instance_sha256"],
+            grid_instance_digest("owner", "trial").unwrap()
+        );
+        for (fixture, suffix) in members {
+            let row = submit(&mut db, "owner", &request(fixture, suffix, "Grid question")).unwrap();
+            let frozen = &row["definition"]["execution_admission"];
+            assert_eq!(
+                grid["study_instance_sha256"],
+                frozen["study_instance_sha256"]
+            );
+            assert_eq!(grid["grid_plan_sha256"], frozen["grid_plan_sha256"]);
+        }
+        let pair = submit(
+            &mut db,
+            "owner",
+            &request("portfolio_study_baseline_v1", "baseline", "Pair question"),
+        )
+        .unwrap();
+        assert_ne!(
+            grid["study_instance_sha256"],
+            pair["definition"]["execution_admission"]["study_instance_sha256"]
+        );
+        submit(
+            &mut db,
+            "another",
+            &request("pit_ic_v1", "w12", "Legacy key"),
+        )
+        .unwrap();
+        let (fixture, suffix) = members[0];
+        assert_eq!(
+            submit(
+                &mut db,
+                "another",
+                &request(fixture, suffix, "Grid question")
+            )
+            .unwrap_err()
+            .to_string(),
+            "idempotency_conflict"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! Comparability covers named synthetic software outputs, never investment performance.
 mod paired;
 
-use crate::{policy, research_fixtures, research_runs};
+use crate::{policy, research_factor_identity, research_fixtures, research_runs};
 use anyhow::{ensure, Context, Result};
 use rusqlite::Connection;
 use serde::{Deserialize, Deserializer};
@@ -258,10 +258,11 @@ fn budget(attempt: &Attempt) -> Option<String> {
 }
 
 fn generating_expression(attempt: &Attempt) -> Option<String> {
-    if !attempt.inputs_known || attempt.fixture() != Some("weighted_difference_v1") {
+    if !attempt.inputs_known {
         return None;
     }
-    let identity = crate::research_factor_identity::identity(&attempt.definition).ok()?;
+    research_factor_identity::fixed_expression_weights(attempt.fixture()?)?;
+    let identity = research_factor_identity::identity(&attempt.definition).ok()?;
     (identity["formula_status"] == "known_fixed_expression").then(|| {
         policy::canonical(&json!({
             "version":identity["canonicalization_version"],"ast":identity["factor_ast"],
@@ -409,8 +410,10 @@ fn project(left: Attempt, right: Attempt) -> Value {
             .then(|| right.fixture().unwrap().to_owned()),
         "same_fixed_recipe",
     )];
-    if left.fixture() == Some("weighted_difference_v1")
-        || right.fixture() == Some("weighted_difference_v1")
+    if [left.fixture(), right.fixture()]
+        .into_iter()
+        .flatten()
+        .any(|fixture| research_factor_identity::fixed_expression_weights(fixture).is_some())
     {
         dimensions.push(dimension(
             "generating_expression",
@@ -597,6 +600,61 @@ pub(crate) fn compare(db: &Connection, owner: &str, body: &[u8]) -> Result<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_comparison_reports_archived_formula_weights_and_preserves_comparability_checks() {
+        let mut db = database();
+        let original = completed(
+            &mut db,
+            "standalone",
+            "Reference",
+            "weighted_difference_v1",
+            1,
+        );
+        let [w11, w22, w12] =
+            crate::research_weighted_difference::GRID_MEMBERS.map(|(fixture, key)| {
+                completed(
+                    &mut db,
+                    &format!("comparison-grid.{key}"),
+                    "Synthetic grid comparison",
+                    fixture,
+                    1,
+                )
+            });
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let before = db.total_changes();
+        for (right, relation, left_weight, right_weight) in [
+            (&original, "same", 1, 1),
+            (&w22, "different", 2, 2),
+            (&w12, "different", 1, 2),
+        ] {
+            let receipt = compare(&db, "owner", &body(&w11, 1, right, 1)).unwrap();
+            assert_eq!(receipt["status"], "not_comparable");
+            assert_eq!(receipt["left"]["attempt_status"], "succeeded");
+            assert_eq!(receipt["right"]["attempt_status"], "succeeded");
+            assert!(receipt["ranking"].is_null());
+            assert_eq!(receipt["research_validated"], false);
+            let expression = receipt["dimensions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|dimension| dimension["id"] == "generating_expression")
+                .unwrap();
+            assert_eq!(expression["relation"], relation);
+            let left: Value = serde_json::from_str(expression["left"].as_str().unwrap()).unwrap();
+            let right: Value = serde_json::from_str(expression["right"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                left["parameters"],
+                json!({"left_weight":1,"right_weight":1})
+            );
+            assert_eq!(
+                right["parameters"],
+                json!({"left_weight":left_weight,"right_weight":right_weight})
+            );
+        }
+        assert_eq!(db.total_changes(), before);
+    }
+
     #[test]
     fn weighted_comparison_binds_known_expression_and_does_not_invent_legacy_formula() {
         let mut db = database();

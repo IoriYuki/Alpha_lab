@@ -179,6 +179,14 @@ class ResearchPlanningMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(planned["detail"]["eligible_candidate_ids"],["study-base","study-overlay"])
                 self.assertEqual(planned["limitations"][2],ADAPTER["STUDY_BUDGET_LIMITATION"])
                 self.assertEqual(ledger_contents(research),before)
+                grid = {"budget_units":3,"candidates":[candidate(point,"factor_grid_"+point+"_v1") for point in ("11","22","12")]}
+                advice = self.unwrap(await session.call_tool("plan_research",grid))
+                self.assertEqual(advice["detail"]["eligible_candidate_ids"],["11","22","12"])
+                self.assertEqual(advice["limitations"][2],ADAPTER["GRID_BUDGET_LIMITATION"])
+                mixed = {"budget_units":2,"candidates":[candidate("grid","factor_grid_22_v1"),candidate("study","portfolio_study_baseline_v1")]}
+                mixed_advice = self.unwrap(await session.call_tool("plan_research",mixed))
+                self.assertEqual(mixed_advice["limitations"][2],ADAPTER["MIXED_BUDGET_LIMITATION"])
+                self.assertEqual(ledger_contents(research),before)
                 initial = self.unwrap(await session.call_tool("plan_research", empty))
                 self.assertEqual(initial["action"], "human_choose_one_candidate")
                 self.assertEqual(initial["detail"]["eligible_candidate_ids"], ["portfolio", "ic"])

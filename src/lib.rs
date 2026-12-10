@@ -13,6 +13,7 @@ pub mod research_audit_metrics;
 mod research_compare;
 mod research_factor_identity;
 pub mod research_fixtures;
+mod research_grid;
 mod research_history;
 mod research_lineage;
 mod research_planning;

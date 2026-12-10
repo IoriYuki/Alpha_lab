@@ -8,13 +8,16 @@ use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, sync::OnceLock};
 
 const POLICY_VERSION: &str = "synthetic-research-recipes-v1";
-pub(crate) const FIXTURES: [&str; 6] = [
+pub(crate) const FIXTURES: [&str; 9] = [
     "pit_ic_v1",
     "pit_ic_late_v1",
     "portfolio_v1",
     "weighted_difference_v1",
     "portfolio_study_baseline_v1",
     "portfolio_study_candidate_v1",
+    "factor_grid_11_v1",
+    "factor_grid_22_v1",
+    "factor_grid_12_v1",
 ];
 
 pub fn is_portfolio(fixture: &str) -> bool {
@@ -142,6 +145,18 @@ fn recipe(fixture: &str) -> Result<Recipe> {
                 transformation: research_portfolio_study::transformation(arm)?,
             }
         }
+        "factor_grid_11_v1" | "factor_grid_22_v1" | "factor_grid_12_v1" => {
+            let member =
+                research_weighted_difference::grid(fixture).context("unknown grid member")?;
+            Recipe {
+                calculator: "research_weighted_difference::evaluate_grid",
+                documents: research_weighted_difference::grid_documents(member)
+                    .into_iter()
+                    .map(|(slot, source, content)| Document::new(slot, source, content))
+                    .collect(),
+                transformation: research_weighted_difference::grid_transformation(member)?,
+            }
+        }
         _ => anyhow::bail!("unsupported synthetic research fixture"),
     };
     if fixture == "pit_ic_late_v1" {
@@ -195,7 +210,8 @@ pub fn dataset_catalog() -> Result<Value> {
             .documents
             .iter()
             .map(|document| {
-                let generated_reference = (fixture == "weighted_difference_v1"
+                let generated_reference = ((fixture == "weighted_difference_v1"
+                    || research_weighted_difference::grid_member(fixture).is_some())
                     && ["query", "scores", "formula", "lineage"].contains(&document.slot))
                     || (research_portfolio_study::arm(fixture).is_some()
                         && ["query", "roster1", "roster2", "roster3", "scores", "quotes"]
@@ -313,12 +329,22 @@ fn source_manifest(fixture: &str) -> Value {
         .into_iter()
         .map(|(path, bytes)| json!({"path":path, "sha256":policy::hash(bytes)}))
         .collect::<Vec<_>>();
-    if fixture == "weighted_difference_v1" {
+    if fixture == "weighted_difference_v1"
+        || research_weighted_difference::grid_member(fixture).is_some()
+    {
         manifest.extend([
             json!({"path":"src/research_weighted_difference.rs",
                 "sha256":policy::hash(include_bytes!("research_weighted_difference.rs"))}),
             json!({"path":"integrations/factor_recipe/cli.py",
                 "sha256":policy::hash(include_bytes!("../integrations/factor_recipe/cli.py"))}),
+        ]);
+    }
+    if research_weighted_difference::grid_member(fixture).is_some() {
+        manifest.extend([
+            json!({"path":"integrations/factor_recipe/sensitivity.py",
+                "sha256":policy::hash(include_bytes!("../integrations/factor_recipe/sensitivity.py"))}),
+            json!({"path":"examples/research/factor-recipe/grid-plan.template.generated.json",
+                "sha256":policy::hash(include_bytes!("../examples/research/factor-recipe/grid-plan.template.generated.json"))}),
         ]);
     }
     if research_portfolio_study::arm(fixture).is_some() {
@@ -383,7 +409,9 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
         "invalid synthetic invocation budget"
     );
     ensure!(
-        research_portfolio_study::arm(fixture).is_none() || budget_units == 1,
+        (research_portfolio_study::arm(fixture).is_none()
+            && research_weighted_difference::grid_member(fixture).is_none())
+            || budget_units == 1,
         "fixed study arm permits exactly one invocation unit"
     );
     let recipe = recipe(fixture)?;
@@ -420,8 +448,7 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
         request["assertions"][assertion] = json!("unknown");
     }
     let preflight = json!({"request":request, "receipt":research::evaluate(&request)?});
-    Ok(
-        json!({"schema_version":1, "scope":"synthetic_research_recipe", "provenance":PROVENANCE,
+    let mut definition = json!({"schema_version":1, "scope":"synthetic_research_recipe", "provenance":PROVENANCE,
         "question":question, "fixture":fixture, "budget_units":budget_units,
         "recipe":recipe, "inputs":inputs, "code":code, "environment":environment,
         "policy":policy, "preflight":preflight,
@@ -430,8 +457,16 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
             "question_role":"provenance_only_does_not_change_embedded_calculation",
             "scientific_execution_permitted":false,
             "reason":"A fixed engineering regression can exercise blocked cases; scientific preflight remains unchanged."},
-        "synthetic_only":true, "research_validated":false, "deployment_permitted":false}),
-    )
+        "synthetic_only":true, "research_validated":false, "deployment_permitted":false});
+    if research_weighted_difference::grid_member(fixture).is_some() {
+        let binary = definition["code"]["manifest"]["executable"]["sha256"]
+            .as_str()
+            .context("missing executable hash")?;
+        let plan = research_weighted_difference::grid_plan(binary)?;
+        definition["execution_admission"]["grid_plan_sha256"] = json!(policy::digest(&plan));
+        definition["execution_admission"]["grid_plan"] = plan;
+    }
+    Ok(definition)
 }
 
 /// Attach an owner-scoped study context already authenticated by the caller.
@@ -439,7 +474,8 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
 pub(crate) fn bind_study_instance(definition: &mut Value, digest: &str) -> Result<()> {
     let fixture = definition["fixture"].as_str().context("invalid_input")?;
     ensure!(
-        research_portfolio_study::arm(fixture).is_some()
+        (research_portfolio_study::arm(fixture).is_some()
+            || research_weighted_difference::grid_member(fixture).is_some())
             && digest.len() == 64
             && digest
                 .bytes()
@@ -476,7 +512,9 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         .as_u64()
         .context("missing research budget")?;
     let mut current = definition(question, fixture, budget)?;
-    if research_portfolio_study::arm(fixture).is_some() {
+    if research_portfolio_study::arm(fixture).is_some()
+        || research_weighted_difference::grid_member(fixture).is_some()
+    {
         let digest = frozen["execution_admission"]["study_instance_sha256"]
             .as_str()
             .context("study instance binding required")?;
@@ -494,6 +532,8 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         .collect();
     let receipt = if let Some(arm) = research_portfolio_study::arm(fixture) {
         research_portfolio_study::evaluate(arm)?
+    } else if let Some(member) = research_weighted_difference::grid(fixture) {
+        research_weighted_difference::evaluate_grid(member)?
     } else if fixture == "weighted_difference_v1" {
         research_weighted_difference::evaluate()?
     } else if fixture == "portfolio_v1" {
@@ -583,6 +623,21 @@ mod tests {
             .map(|doc| doc["slot"].as_str().unwrap())
             .collect();
         assert_eq!(generated, ["query", "scores", "formula", "lineage"]);
+        for (fixture, member) in research_weighted_difference::GRID_MEMBERS {
+            let entry = entries
+                .iter()
+                .find(|entry| entry["fixture"] == fixture)
+                .unwrap();
+            let generated: Vec<_> = entry["documents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|doc| doc["materialization"] == "embedded_generated_reference")
+                .map(|doc| doc["slot"].as_str().unwrap())
+                .collect();
+            assert_eq!(generated, ["query", "scores", "formula", "lineage"]);
+            assert_eq!(entry["derivation"]["grid_member"], member);
+        }
         for fixture in [
             "portfolio_study_baseline_v1",
             "portfolio_study_candidate_v1",

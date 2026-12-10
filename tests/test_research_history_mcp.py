@@ -282,6 +282,8 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
             study = {arm:seed_run(port,token,OWNER,"history-study."+arm,"Fixed paired portfolio study",
                                   "portfolio_study_"+arm+"_v1",approve=True) for arm in ("baseline","candidate")}
             self.assertTrue(all(run["status"] == "succeeded" for run in study.values()))
+            grid = seed_run(port,token,OWNER,"history-grid.w22","Frozen grid point","factor_grid_22_v1",approve=True)
+            self.assertEqual(grid["status"],"succeeded")
             self.assertEqual((first["status"], second["status"], blocked["status"], foreign["status"], pending["status"]),
                              ("succeeded", "succeeded", "blocked", "succeeded", "awaiting_approval"))
             database = research / "runs.sqlite3"
@@ -291,6 +293,15 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                 return {"run_id": run["run_id"], "attempt": 1}
 
             async with client(origin, grant, True) as session:
+                grid_page = await session.call_tool("search_factor_history",{"anchor":{"fixture":"factor_grid_22_v1"}})
+                self.assertFalse(grid_page.isError,grid_page.content)
+                self.assertEqual(grid_page.structuredContent["identity"]["parameters"],{"left_weight":2,"right_weight":2})
+                self.assertEqual([row["run_id"] for row in grid_page.structuredContent["matches"]],[grid["run_id"]])
+                scaled = await session.call_tool("compare_factors",{"left":selection(weighted),"right":selection(grid)})
+                self.assertFalse(scaled.isError,scaled.content)
+                self.assertEqual(scaled.structuredContent["status"],"not_comparable")
+                expression = next(item for item in scaled.structuredContent["dimensions"] if item["id"] == "generating_expression")
+                self.assertEqual(expression["relation"],"different")
                 study_identities = []
                 for arm in ("baseline","candidate"):
                     page = await session.call_tool("search_factor_history",{"anchor":{"fixture":"portfolio_study_"+arm+"_v1"}})

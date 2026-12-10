@@ -164,7 +164,8 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(value["deployment_permitted"],False)
             datasets = {dataset["fixture"]:dataset for dataset in value["datasets"]}
             self.assertEqual(set(datasets),{"pit_ic_v1","pit_ic_late_v1","portfolio_v1","weighted_difference_v1",
-                                           "portfolio_study_baseline_v1","portfolio_study_candidate_v1"})
+                                           "portfolio_study_baseline_v1","portfolio_study_candidate_v1",
+                                           "factor_grid_11_v1","factor_grid_22_v1","factor_grid_12_v1"})
             for dataset in datasets.values():
                 self.assertEqual(dataset["real_data_rights"],"not_assessed")
                 self.assertIsNone(dataset["real_data_coverage"])
@@ -211,6 +212,16 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
                 for doc in study["documents"]:
                     expected = "embedded_original" if doc["slot"] in ("plan","observations") else "embedded_generated_reference"
                     self.assertEqual(doc["materialization"],expected)
+                    self.assertEqual(doc["source_sha256"],doc["fixture_document_sha256"])
+            for fixture,member,parameters in (("factor_grid_11_v1","w11",{"left_weight":1,"right_weight":1}),
+                                              ("factor_grid_22_v1","w22",{"left_weight":2,"right_weight":2}),
+                                              ("factor_grid_12_v1","w12",{"left_weight":1,"right_weight":2})):
+                entry = datasets[fixture]
+                self.assertEqual(entry["derivation"]["grid_member"],member)
+                self.assertEqual(entry["derivation"]["parameters"],parameters)
+                self.assertEqual(entry["derivation"]["kind"],"fixed_grid_weighted_difference")
+                for doc in entry["documents"]:
+                    self.assertEqual(doc["materialization"],"embedded_generated_reference" if doc["slot"] in ("query","scores","formula","lineage") else "embedded_original")
                     self.assertEqual(doc["source_sha256"],doc["fixture_document_sha256"])
             for args in ({"path":"/etc/passwd"},{"fixture":"pit_ic_v1"},{"input":{}},{"limit":1}):
                 await self.rejected(session,"list_datasets",args)

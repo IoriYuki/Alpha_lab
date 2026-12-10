@@ -1,5 +1,5 @@
 //! Source-qualified score identity, with a generating expression only when archived.
-use crate::{policy, research_fixtures};
+use crate::{policy, research_fixtures, research_weighted_difference};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +18,14 @@ const STUDY_SLOTS: [&str; 8] = [
     "roster3",
     "scores",
 ];
+
+pub(crate) fn fixed_expression_weights(fixture: &str) -> Option<(i64, i64)> {
+    if fixture == "weighted_difference_v1" {
+        Some((1, 1))
+    } else {
+        research_weighted_difference::grid(fixture).map(|member| member.weights())
+    }
+}
 
 fn name(value: &Value) -> Result<&str> {
     let text = value.as_str().context("integrity_failed")?;
@@ -127,7 +135,7 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
             "integrity_failed"
         );
     }
-    if fixture == "weighted_difference_v1" {
+    if let Some((left_weight, right_weight)) = fixed_expression_weights(fixture) {
         let formula: Value =
             serde_json::from_str(documents.get("formula").context("integrity_failed")?.0)?;
         let raw: Value =
@@ -136,7 +144,7 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
         let ast = json!({"op":"subtract",
             "left":{"op":"multiply","parameter":"left_weight","input":{"op":"input_field","source_id":raw_source,"field":"raw_a"}},
             "right":{"op":"multiply","parameter":"right_weight","input":{"op":"input_field","source_id":raw_source,"field":"raw_b"}}});
-        let parameters = json!({"left_weight":1,"right_weight":1});
+        let parameters = json!({"left_weight":left_weight,"right_weight":right_weight});
         let factor_sha =
             policy::digest(&json!({"version":FORMULA_VERSION,"ast":ast,"parameters":parameters}));
         ensure!(
@@ -221,6 +229,43 @@ pub(crate) fn for_fixture(fixture: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_formulas_bind_their_exact_weights_on_one_shared_data_version() {
+        let standalone = for_fixture("weighted_difference_v1").unwrap();
+        let w11 = for_fixture("factor_grid_11_v1").unwrap();
+        let w22 = for_fixture("factor_grid_22_v1").unwrap();
+        let w12 = for_fixture("factor_grid_12_v1").unwrap();
+        assert_eq!(w11, standalone);
+        let alternatives = [
+            ("factor_grid_11_v1", (1, 1), &w11),
+            ("factor_grid_22_v1", (2, 2), &w22),
+            ("factor_grid_12_v1", (1, 2), &w12),
+        ];
+        for (fixture, (left_weight, right_weight), identity) in alternatives {
+            assert_eq!(identity["formula_status"], "known_fixed_expression");
+            assert_eq!(
+                identity["parameters"],
+                json!({"left_weight":left_weight,"right_weight":right_weight})
+            );
+            assert_eq!(identity["data_version"], standalone["data_version"]);
+            assert_eq!(
+                identity["factor_sha256"],
+                policy::digest(&json!({"version":FORMULA_VERSION,
+                    "ast":identity["factor_ast"],"parameters":identity["parameters"]}))
+            );
+            assert_eq!(super::identity(&definition(fixture)).unwrap(), *identity);
+        }
+        assert_ne!(w11["factor_sha256"], w22["factor_sha256"]);
+        assert_ne!(w11["factor_sha256"], w12["factor_sha256"]);
+        assert_ne!(w22["factor_sha256"], w12["factor_sha256"]);
+
+        let mut swapped = definition("factor_grid_11_v1");
+        swapped["fixture"] = json!("factor_grid_22_v1");
+        assert!(from_checked_inputs(&swapped).is_err());
+        assert!(super::identity(&swapped).is_err());
+    }
+
     #[test]
     fn study_arms_distinguish_score_fields_with_all_shared_originals_bound() {
         let baseline = for_fixture("portfolio_study_baseline_v1").unwrap();

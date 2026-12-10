@@ -1,5 +1,8 @@
 //! Owner-scoped retrieval over immutable terminal attempts, never semantic search.
-use crate::{policy, research_portfolio_study, research_runs, research_service, workspace};
+use crate::{
+    policy, research_portfolio_study, research_runs, research_service,
+    research_weighted_difference, workspace,
+};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
@@ -184,6 +187,7 @@ pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value
             Some("lease_expired")=>"The execution lease expired; no successful result was published.",
             Some("worker_build_mismatch")=>"The frozen worker build differs from the running service; this queued attempt was closed before execution without spending its reserved unit.",
             _ if research_portfolio_study::arm_name(fixture).is_some()=>"The fixed synthetic study arm failed. Its sole attempt remains available for review.",
+            _ if research_weighted_difference::grid_member(fixture).is_some()=>"The fixed synthetic grid point failed. Its sole attempt remains available for review.",
             _=>"The fixed synthetic worker failed; this attempt remains visible even after a later retry.",
         }
     };
@@ -457,11 +461,11 @@ pub(super) fn scan_page(
 mod tests {
     use super::*;
     #[test]
-    fn study_arm_filters_preserve_the_four_existing_recipe_histories() {
+    fn fixed_group_filters_keep_all_registered_recipe_histories_readable() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(&research_runs::cancellation_schema())
             .unwrap();
-        let question = "Common portfolio-study context";
+        let question = "Common registered recipe context";
         let fixtures = [
             "pit_ic_v1",
             "pit_ic_late_v1",
@@ -469,11 +473,16 @@ mod tests {
             "weighted_difference_v1",
             "portfolio_study_baseline_v1",
             "portfolio_study_candidate_v1",
+            "factor_grid_11_v1",
+            "factor_grid_22_v1",
+            "factor_grid_12_v1",
         ];
         for fixture in fixtures {
-            let (id, status) = if let Some(arm) = research_portfolio_study::arm_name(fixture) {
+            let member = research_portfolio_study::arm_name(fixture)
+                .or_else(|| research_weighted_difference::grid_member(fixture));
+            let (id, status) = if let Some(member) = member {
                 (
-                    cancelled_arm(&mut db, "owner", question, fixture, arm),
+                    cancelled_member(&mut db, "owner", question, fixture, member),
                     "cancelled",
                 )
             } else {
@@ -484,20 +493,17 @@ mod tests {
             assert_eq!(filtered["matches"][0]["run_id"], id);
             assert_eq!(filtered["matches"][0]["fixture"], fixture);
         }
-        cancelled_arm(
+        cancelled_member(
             &mut db,
             "other",
             question,
             "portfolio_study_candidate_v1",
             "candidate",
         );
+        cancelled_member(&mut db, "other", question, "factor_grid_11_v1", "w11");
         db.execute_batch("PRAGMA query_only=ON").unwrap();
         let previous = db.total_changes();
-        let all = find(
-            &db,
-            "owner",
-            json!({"query":"Common portfolio-study context"}),
-        );
+        let all = find(&db, "owner", json!({"query":question}));
         assert_eq!(
             all["matches"]
                 .as_array()
@@ -510,17 +516,17 @@ mod tests {
         assert_eq!(db.total_changes(), previous);
     }
 
-    fn cancelled_arm(
+    fn cancelled_member(
         db: &mut Connection,
         owner: &str,
         question: &str,
         fixture: &str,
-        arm: &str,
+        member: &str,
     ) -> String {
         let run = research_runs::submit(
             db,
             owner,
-            &json!({"idempotency_key":format!("history-study.{arm}"),
+            &json!({"idempotency_key":format!("history-study.{member}"),
                 "question":question,"fixture":fixture,"budget_units":1}),
         )
         .unwrap();

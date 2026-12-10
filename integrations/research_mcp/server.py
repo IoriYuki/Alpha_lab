@@ -47,6 +47,21 @@ PORTFOLIO_STUDY_ARMS = {
     "portfolio_study_candidate_v1": "candidate",
 }
 PORTFOLIO_FIXTURES = {"portfolio_v1", *PORTFOLIO_STUDY_ARMS}
+GRID_POINTS = {
+    "factor_grid_11_v1": ("w11", {"left_weight": 1, "right_weight": 1}),
+    "factor_grid_22_v1": ("w22", {"left_weight": 2, "right_weight": 2}),
+    "factor_grid_12_v1": ("w12", {"left_weight": 1, "right_weight": 2}),
+}
+GENERATED_FACTOR_FIXTURES = {"weighted_difference_v1", *GRID_POINTS}
+
+
+def weighted_source_paths(fixture: str) -> dict[str, str]:
+    paths = dict(WEIGHTED_SOURCE_PATHS)
+    if fixture in GRID_POINTS and GRID_POINTS[fixture][0] != "w11":
+        point = GRID_POINTS[fixture][0]
+        for slot in ("query", "scores", "formula", "lineage"):
+            paths[slot] = f"examples/research/factor-recipe/{slot}.{point}.generated.json"
+    return paths
 
 
 def portfolio_study_source_paths(fixture: str) -> dict[str, str]:
@@ -164,7 +179,8 @@ CatalogTimestamp = Annotated[str, Field(max_length=64)]
 RunId = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{32}$")]
 AuditDigest = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{64}$")]
 RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1",
-                     "portfolio_study_baseline_v1", "portfolio_study_candidate_v1"]
+                     "portfolio_study_baseline_v1", "portfolio_study_candidate_v1",
+                     "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"]
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
 ReadAttempt = Annotated[int, Strict(), Field(ge=1, le=30)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
@@ -257,8 +273,8 @@ class AdmissionReceipt(CatalogProjection):
 
 
 class WeightedParameters(CatalogProjection):
-    left_weight: Annotated[int, Strict(), Field(ge=1, le=1)]
-    right_weight: Annotated[int, Strict(), Field(ge=1, le=1)]
+    left_weight: Annotated[int, Strict(), Field(ge=1, le=2)]
+    right_weight: Annotated[int, Strict(), Field(ge=1, le=2)]
 
 
 class StudyBudget(CatalogProjection):
@@ -276,7 +292,7 @@ class StudySplitEvidence(CatalogProjection):
 
 class DatasetDocument(CatalogProjection):
     slot: Literal["query", "roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals", "base_query", "formula", "lineage", "plan", "observations"]
-    source: Annotated[str, Field(pattern=r"^examples/research/(?:(?:pit-ic|portfolio)/(?:query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic|factor-recipe/(?:raw-signals\.synthetic|(?:query|scores|formula|lineage)\.generated)|portfolio-study/(?:(?:plan|observations)\.synthetic|(?:query\.(?:baseline|candidate)|roster[123]|scores|quotes)\.generated))\.json$")]
+    source: Annotated[str, Field(pattern=r"^examples/research/(?:(?:pit-ic|portfolio)/(?:query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic|factor-recipe/(?:raw-signals\.synthetic|(?:query|scores|formula|lineage)(?:\.w(?:22|12))?\.generated)|portfolio-study/(?:(?:plan|observations)\.synthetic|(?:query\.(?:baseline|candidate)|roster[123]|scores|quotes)\.generated))\.json$")]
     source_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
     source_sha256: CatalogHash
     fixture_document_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
@@ -315,6 +331,12 @@ class WeightedDatasetDerivation(CatalogProjection):
     budget_units_per_attempt: Annotated[int, Strict(), Field(ge=1, le=1)]
 
 
+class GridDatasetDerivation(WeightedDatasetDerivation):
+    kind: Literal["fixed_grid_weighted_difference"]
+    grid_member: Literal["w11", "w22", "w12"]
+    grid_policy_version: Literal["fixed-weighted-difference-grid-v1"]
+
+
 class StudyDatasetDerivation(CatalogProjection):
     version: Annotated[int, Strict(), Field(ge=1, le=1)]
     kind: Literal["fixed_portfolio_study_arm"]
@@ -340,7 +362,7 @@ class DatasetMetadata(CatalogProjection):
     fixture: RunFixture
     kind: Literal["registered_synthetic_fixture"]
     documents: Annotated[list[DatasetDocument], Field(min_length=4, max_length=8)]
-    derivation: DatasetDerivation | WeightedDatasetDerivation | StudyDatasetDerivation | None
+    derivation: DatasetDerivation | WeightedDatasetDerivation | GridDatasetDerivation | StudyDatasetDerivation | None
     coverage: Annotated[str, Field(min_length=1, max_length=1024)]
     real_data_rights: Literal["not_assessed"]
     real_data_coverage: None
@@ -349,7 +371,7 @@ class DatasetMetadata(CatalogProjection):
 class DatasetCatalog(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["registered_synthetic_dataset_metadata"]
-    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=6)]
+    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=9)]
     real_data_catalog: Literal[False]
     synthetic_only: Literal[True]
     research_validated: Literal[False]
@@ -1143,7 +1165,7 @@ class ResearchServer(FastMCP):
     def __init__(
         self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
         baseline_enabled: bool = False, history_enabled: bool = False, read_tools_enabled: bool = False,
-        cancel_enabled: bool = False, planning_enabled: bool = False,
+        cancel_enabled: bool = False, planning_enabled: bool = False, grid_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
@@ -1164,6 +1186,8 @@ class ResearchServer(FastMCP):
             instructions += " Cancel a digest-bound run only through the separate cancellation grant."
         if planning_enabled:
             instructions += " Propose bounded synthetic work from existing evidence without submitting or approving a run."
+        if grid_enabled:
+            instructions += " Read one owner-scoped fixed parameter grid without executing or selecting a candidate."
         super().__init__(
             "alphalab-research",
             instructions=instructions,
@@ -1178,6 +1202,7 @@ class ResearchServer(FastMCP):
         self.read_tools_enabled = read_tools_enabled
         self.cancel_enabled = cancel_enabled
         self.planning_enabled = planning_enabled
+        self.grid_enabled = grid_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -1193,7 +1218,11 @@ class ResearchServer(FastMCP):
         read_fields = RESEARCH_READ_FIELDS.get(name) if self.read_tools_enabled else None
         cancel_tool = self.cancel_enabled and name == "cancel_run"
         plan_tool = self.planning_enabled and name == "plan_research"
-        if plan_tool:
+        grid_tool = self.grid_enabled and name == "get_factor_grid"
+        if grid_tool:
+            if arguments.keys() != {"study_key"} or type(arguments.get("study_key")) is not str:
+                return tool_error("Supply exactly one declared factor grid study key.")
+        elif plan_tool:
             if (arguments.keys() != PLANNING_FIELDS or type(arguments.get("budget_units")) is not int
                     or type(arguments.get("candidates")) is not list):
                 return tool_error("Supply exactly the declared research planning arguments.")
@@ -1234,6 +1263,8 @@ class ResearchServer(FastMCP):
             try:
                 return await super().call_tool(name, arguments)
             except ToolError:
+                if grid_tool:
+                    return tool_error("Invalid factor grid study key. Check the tool schema.")
                 if plan_tool:
                     return tool_error("Invalid research planning arguments. Check the tool schema.")
                 if cancel_tool:
@@ -1631,10 +1662,11 @@ def weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any]
 def _weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """Validate frozen, source-bound metadata; never regenerate or execute a formula."""
     documents = definition.inputs.get("documents")
-    if not isinstance(documents, list) or len(documents) != len(WEIGHTED_SOURCE_PATHS):
+    paths = weighted_source_paths(definition.fixture)
+    if not isinstance(documents, list) or len(documents) != len(paths):
         raise run_schema_error()
     checked, bodies, total = [], {}, 0
-    for (slot, source), item in zip(WEIGHTED_SOURCE_PATHS.items(), documents, strict=True):
+    for (slot, source), item in zip(paths.items(), documents, strict=True):
         doc = AuditDocument.model_validate(item)
         raw = doc.content.encode("utf-8")
         total += len(raw)
@@ -1647,6 +1679,9 @@ def _weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any
     if canonical_metadata_sha256(documents) != definition.inputs.get("sha256"):
         raise run_schema_error()
     formula = WeightedFormula.model_validate(bodies["formula"]).model_dump()
+    expected_parameters = GRID_POINTS[definition.fixture][1] if definition.fixture in GRID_POINTS else {"left_weight":1,"right_weight":1}
+    if formula["parameters"] != expected_parameters:
+        raise run_schema_error()
     validate_weighted_ast(formula["ast"])
     for name, payload in (("ast_sha256", formula["ast"]), ("parameters_sha256", formula["parameters"]),
                           ("factor_sha256", {key: formula[key] for key in ("version", "ast", "parameters")})):
@@ -1674,12 +1709,38 @@ def _weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any
             or type(base.get("schema_version")) is not int or base.get("schema_version") != 1
             or not isinstance(bodies["lineage"], list)):
         raise run_schema_error()
-    transformation = WeightedDatasetDerivation.model_validate(definition.recipe.get("manifest", {}).get("transformation"))
+    transformation_model = GridDatasetDerivation if definition.fixture in GRID_POINTS else WeightedDatasetDerivation
+    transformation = transformation_model.model_validate(definition.recipe.get("manifest", {}).get("transformation"))
     if (transformation.generated_slots != ["query", "scores", "formula", "lineage"]
             or transformation.parameters.model_dump() != formula["parameters"]
             or any(getattr(transformation, key) != formula[key]
                    for key in ("factor_sha256", "ast_sha256", "parameters_sha256"))):
         raise run_schema_error()
+    if definition.fixture in GRID_POINTS:
+        admission = definition.execution_admission
+        if (type(admission.get("study_instance_sha256")) is not str
+                or not HEX_DIGEST.fullmatch(admission["study_instance_sha256"])
+                or type(admission.get("grid_plan_sha256")) is not str
+                or not HEX_DIGEST.fullmatch(admission["grid_plan_sha256"])
+                or definition.budget_units != 1 or transformation.grid_member != GRID_POINTS[definition.fixture][0]):
+            raise run_schema_error()
+        plan = load_local_adapter("grid").validate_plan(admission.get("grid_plan"), admission["grid_plan_sha256"])
+        section = plan["cross_section"]
+        source_manifest = definition.code.get("manifest", {}).get("embedded_source_manifest", [])
+        analysis_sources = [item.get("sha256") for item in source_manifest
+                            if isinstance(item, dict) and item.get("path") == "integrations/factor_recipe/sensitivity.py"]
+        if (plan["engine"]["binary_sha256"] != definition.code.get("manifest", {}).get("executable", {}).get("sha256")
+                or plan["generator_sha256"] != transformation.creator_source_sha256
+                or analysis_sources != [plan["analysis_sha256"]]
+                or plan["engine"]["engine_commit"] != definition.environment.get("qlib_commit")
+                or section["members"] != sorted(bodies["roster"].get("members", []))
+                or any(section[key] != query[key] for key in
+                       ("universe_id", "score_period_end_utc_s", "decision_utc_s", "label_end_utc_s", "evaluation_utc_s"))):
+            raise run_schema_error()
+        for original, slot in (("base-query.json", "base_query"), ("prices.json", "prices"),
+                               ("raw-signals.json", "raw_signals"), ("roster.json", "roster")):
+            if section["originals_sha256"][original] != by_slot[slot]["sha256"]:
+                raise run_schema_error()
     return checked, formula, query
 
 
@@ -1771,7 +1832,7 @@ def project_run_calculation(value: Any, fixture: RunFixture, status: str,
         or result.get("deployment_permitted") is not False
     ):
         raise run_schema_error()
-    if fixture == "weighted_difference_v1":
+    if fixture in GENERATED_FACTOR_FIXTURES:
         if definition is None:
             raise run_schema_error()
         documents, _, bindings = weighted_inputs(definition)
@@ -1783,6 +1844,13 @@ def project_run_calculation(value: Any, fixture: RunFixture, status: str,
                 or value.get("query_sha256") != documents[0]["sha256"]):
             raise run_schema_error()
         result["bindings"] = bindings
+        if fixture in GRID_POINTS and status == "succeeded":
+            engine = definition.execution_admission["grid_plan"]["engine"]
+            calculation = value.get("calculation")
+            if (not isinstance(calculation, dict) or calculation.get("worker_sha256") != engine["worker_sha256"]
+                    or calculation.get("engine_commit") != engine["engine_commit"]
+                    or calculation.get("runtime") != definition.environment.get("declared_versions")):
+                raise run_schema_error()
     elif fixture in PORTFOLIO_STUDY_ARMS:
         if definition is None:
             raise run_schema_error()
@@ -1847,12 +1915,15 @@ def project_run_definition(definition: ResearchDefinition) -> dict[str, Any]:
         or output["execution_admission"].get("requires_store_approval_and_budget_reservation") is not True
     ):
         raise run_schema_error()
-    if definition.fixture == "weighted_difference_v1":
+    if definition.fixture in GENERATED_FACTOR_FIXTURES:
         documents, formula, bindings = weighted_inputs(definition)
         output["formula"] = formula
         output["input_bindings"] = bindings
         output["inputs"]["documents"] = [{key: item for key, item in doc.items() if key != "content"}
                                           for doc in documents]
+        if definition.fixture in GRID_POINTS:
+            for key in ("study_instance_sha256", "grid_plan", "grid_plan_sha256"):
+                output["execution_admission"][key] = definition.execution_admission[key]
     elif definition.fixture in PORTFOLIO_STUDY_ARMS:
         documents, plan, bindings = study_inputs(definition)
         instance = definition.execution_admission.get("study_instance_sha256")
@@ -1882,7 +1953,7 @@ def matches_run_manifest(
     )
 
 
-def load_local_adapter(name: Literal["cancellation", "planning"]) -> Any:
+def load_local_adapter(name: Literal["cancellation", "planning", "grid"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -1975,6 +2046,10 @@ def validate_factor_identity(identity: FactorHistoryIdentity, original: dict[str
     if weighted:
         validate_weighted_ast(factor["ast"])
         factor["parameters"] = identity.parameters.model_dump()
+        allowed_parameters = [point[1] for point in GRID_POINTS.values()]
+        expected = GRID_POINTS[fixture][1] if fixture in GRID_POINTS else {"left_weight":1,"right_weight":1}
+        if factor["parameters"] not in allowed_parameters or (fixture is not None and factor["parameters"] != expected):
+            raise history_schema_error()
     study_slots = ["observations", "plan", "quotes", "roster1", "roster2", "roster3", "scores"]
     study = slots == study_slots
     if study:
@@ -2026,7 +2101,7 @@ def project_factor_history(request: dict[str, Any], value: Any) -> dict[str, Any
     validate_factor_identity(page.identity, value["identity"], anchor.get("fixture"))
     if (page.matching.level != page.identity.matching_level
             or page.matching.formula_status != page.identity.formula_status
-            or ("fixture" in anchor and (anchor["fixture"] == "weighted_difference_v1")
+            or ("fixture" in anchor and (anchor["fixture"] in GENERATED_FACTOR_FIXTURES)
                 != isinstance(page.identity, WeightedFactorHistoryIdentity))):
         raise history_schema_error()
     for row, raw in zip(page.matches, value["matches"], strict=True):
@@ -2039,7 +2114,7 @@ def project_factor_history(request: dict[str, Any], value: Any) -> dict[str, Any
             reasons.append("attempt_status")
         if (
             identity.factor_sha256 != page.identity.factor_sha256
-            or (row.fixture == "weighted_difference_v1") != isinstance(identity, WeightedFactorHistoryIdentity)
+            or (row.fixture in GENERATED_FACTOR_FIXTURES) != isinstance(identity, WeightedFactorHistoryIdentity)
             or row.same_data_version != same_data or (mode == "factor_and_data" and not same_data)
             or row.reason != reasons or (status is not None and row.status != status)
             or row.result_status != {"succeeded": "computed", "blocked": "blocked"}.get(row.status)
@@ -2266,7 +2341,7 @@ def project_audit_documents(definition: AuditDefinition) -> list[dict[str, Any]]
     if definition.fixture in PORTFOLIO_STUDY_ARMS:
         documents, _, _ = study_inputs(definition)
         return [{key: item for key, item in doc.items() if key != "source"} for doc in documents]
-    if definition.fixture == "weighted_difference_v1":
+    if definition.fixture in GENERATED_FACTOR_FIXTURES:
         documents, _, _ = weighted_inputs(definition)
         return [{key: item for key, item in doc.items() if key != "source"} for doc in documents]
     if definition.fixture == "portfolio_v1":
@@ -2365,9 +2440,9 @@ def project_audit_receipt(
                 or metrics.verdict != receipt.verdict
                 or metrics.definition_sha256 != evidence.definition_sha256
                 or metrics.result_sha256 != (evidence.result_sha256 or utf8_sha256(b"null"))
-                or metrics.verifier_version != ("research-audit-metrics-v2" if definition.fixture == "weighted_difference_v1"
+                or metrics.verifier_version != ("research-audit-metrics-v2" if definition.fixture in GENERATED_FACTOR_FIXTURES
                                                 else "research-audit-metrics-v1")
-                or (definition.fixture == "weighted_difference_v1"
+                or (definition.fixture in GENERATED_FACTOR_FIXTURES
                     and metrics.method not in ("none", "independent_weighted_difference_pit_oracle"))
                 or (definition.fixture in PORTFOLIO_STUDY_ARMS
                     and metrics.method not in ("none", "controlled_recomputation_same_engine"))
@@ -2432,14 +2507,18 @@ async def registered_datasets(binary: Path) -> CallToolResult:
                 or {item.fixture for item in parsed.datasets} not in (
                     {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"},
                     {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"},
-                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1", *PORTFOLIO_STUDY_ARMS})
+                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1", *PORTFOLIO_STUDY_ARMS},
+                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1", *PORTFOLIO_STUDY_ARMS, *GRID_POINTS})
                 or len({item.fixture for item in parsed.datasets}) != len(parsed.datasets)):
             raise ReplayError("The dataset registry returned an invalid scope.")
         for item in parsed.datasets:
-            if item.fixture == "weighted_difference_v1":
-                paths = WEIGHTED_SOURCE_PATHS
+            if item.fixture in GENERATED_FACTOR_FIXTURES:
+                paths = weighted_source_paths(item.fixture)
                 if (not isinstance(item.derivation, WeightedDatasetDerivation)
-                        or item.derivation.generated_slots != ["query", "scores", "formula", "lineage"]):
+                        or item.derivation.generated_slots != ["query", "scores", "formula", "lineage"]
+                        or item.derivation.parameters.model_dump() != (GRID_POINTS[item.fixture][1] if item.fixture in GRID_POINTS else {"left_weight":1,"right_weight":1})
+                        or (isinstance(item.derivation, GridDatasetDerivation) != (item.fixture in GRID_POINTS))
+                        or (item.fixture in GRID_POINTS and item.derivation.grid_member != GRID_POINTS[item.fixture][0])):
                     raise ReplayError("The dataset registry returned inconsistent formula metadata.")
             elif item.fixture in PORTFOLIO_STUDY_ARMS:
                 paths = portfolio_study_source_paths(item.fixture)
@@ -2465,7 +2544,7 @@ async def registered_datasets(binary: Path) -> CallToolResult:
                 expected_materialization = "embedded_original"
                 if item.fixture == "pit_ic_late_v1" and doc.slot in ("query", "scores"):
                     expected_materialization = "derived_in_memory"
-                elif item.fixture == "weighted_difference_v1" and doc.slot in ("query", "scores", "formula", "lineage"):
+                elif item.fixture in GENERATED_FACTOR_FIXTURES and doc.slot in ("query", "scores", "formula", "lineage"):
                     expected_materialization = "embedded_generated_reference"
                 elif item.fixture in PORTFOLIO_STUDY_ARMS and doc.slot not in ("plan", "observations"):
                     expected_materialization = "embedded_generated_reference"
@@ -2689,13 +2768,14 @@ def build_server(
     audit: ResearchAudit | None = None, baseline_enabled: bool = False,
     history_enabled: bool = False, read_tools_enabled: bool = False,
     cancellation: LoopbackService | None = None,
-    planning_enabled: bool = False,
+    planning_enabled: bool = False, grid_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
         baseline_enabled=baseline_enabled, history_enabled=history_enabled and runs is not None,
         read_tools_enabled=read_tools_enabled, cancel_enabled=cancellation is not None,
         planning_enabled=planning_enabled and runs is not None,
+        grid_enabled=grid_enabled and runs is not None,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -2749,6 +2829,8 @@ def build_server(
 
     if planning_enabled and runs is not None:
         load_local_adapter("planning").register_plan_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
+    if grid_enabled and runs is not None:
+        load_local_adapter("grid").register_grid_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
 
     if catalog is not None:
         @server.tool(annotations=READ_ONLY)
@@ -2905,7 +2987,8 @@ def main() -> None:
         except LoopbackError as exc:
             print(str(exc), file=sys.stderr)
     planning_enabled = os.environ.get("ALPHALAB_RESEARCH_PLANNING_TOOLS") == "1"
-    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled, cancellation, planning_enabled).run(transport="stdio")
+    grid_enabled = os.environ.get("ALPHALAB_RESEARCH_GRID_TOOLS") == "1"
+    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled, cancellation, planning_enabled, grid_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

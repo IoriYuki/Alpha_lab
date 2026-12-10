@@ -31,12 +31,15 @@ LIMITATIONS = [
     "The budget is a read-only observation, not a reservation. No expected returns or candidate scores are estimated.",
 ]
 STUDY_BUDGET_LIMITATION = "The budget is a read-only observation. A paired portfolio study allows two separate one-unit invocations with individual approvals, no retries, and no shared reservation. No expected returns or candidate scores are estimated."
+GRID_BUDGET_LIMITATION = "The budget is a read-only observation. A full factor grid requires three separate one-unit invocations with individual approvals, no retries, and no shared reservation. No expected returns or candidate scores are estimated."
+MIXED_BUDGET_LIMITATION = "The budget is a read-only observation. A paired portfolio study needs two approvals, and a full factor grid needs three. Each invocation is one unit and requires its own approval, with no retries or shared reservation. No expected returns or candidate scores are estimated."
 
 BudgetUnits = Annotated[int, Strict(), Field(ge=0, le=10)]
 CandidateId = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")]
 Declaration = Annotated[str, Strict(), Field(min_length=1, max_length=500)]
 Fixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1",
-                  "portfolio_study_baseline_v1", "portfolio_study_candidate_v1"]
+                  "portfolio_study_baseline_v1", "portfolio_study_candidate_v1",
+                  "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 RunId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 AttemptNumber = Annotated[int, Field(ge=1, le=30)]
@@ -213,7 +216,11 @@ def project_receipt(value: Any, request: PlanRequest, raw_request: bytes) -> dic
     model = BlockedReceipt if isinstance(value, dict) and value.get("status") == "blocked" else PlannedReceipt
     receipt = model.model_validate(value)
     limitations = list(LIMITATIONS)
-    if any(candidate.fixture in ("portfolio_study_baseline_v1", "portfolio_study_candidate_v1") for candidate in request.candidates):
+    study = any(candidate.fixture in ("portfolio_study_baseline_v1", "portfolio_study_candidate_v1") for candidate in request.candidates)
+    grid = any(candidate.fixture in ("factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1") for candidate in request.candidates)
+    if grid:
+        limitations[2] = MIXED_BUDGET_LIMITATION if study else GRID_BUDGET_LIMITATION
+    elif study:
         limitations[2] = STUDY_BUDGET_LIMITATION
     if (
         receipt.request_sha256 != hashlib.sha256(raw_request).hexdigest()

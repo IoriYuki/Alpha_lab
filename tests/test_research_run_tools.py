@@ -254,7 +254,8 @@ if __name__ == "__main__":
         mode.add_argument("--live-status", metavar="RUN_ID")
         parser.add_argument("--expect")
         parser.add_argument("--fixture", choices=("pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1",
-                                                  "portfolio_study_baseline_v1", "portfolio_study_candidate_v1"), default="portfolio_v1")
+                                                  "portfolio_study_baseline_v1", "portfolio_study_candidate_v1",
+                                                  "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"), default="portfolio_v1")
         asyncio.run(live_smoke(parser.parse_args()))
     else:
         unittest.main(verbosity=2)

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = {"research_pit_ic", "research_portfolio_replay"}
 CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
 STUDY_FIXTURES = {"portfolio_study_baseline_v1", "portfolio_study_candidate_v1"}
+GRID_FIXTURES = {"factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"}
 
 
 async def verify(profile, project, options):
@@ -21,7 +22,7 @@ async def verify(profile, project, options):
     audit_fixture, baseline = options.audit_fixture, options.baseline
     history_fixture, reads_fixture = options.history_fixture, options.reads_fixture
     use_history = bool(history_fixture or options.study_pair)
-    use_runs = bool(run_key or use_history or reads_fixture or options.plan)
+    use_runs = bool(run_key or use_history or reads_fixture or options.plan or options.factor_grid)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if catalog_fixture:
         for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
@@ -36,6 +37,8 @@ async def verify(profile, project, options):
         env["ALPHALAB_BASELINE_TOOLS"] = "1"
     if use_history:
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
+    if options.factor_grid:
+        env["ALPHALAB_RESEARCH_GRID_TOOLS"] = "1"
     if reads_fixture:
         env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
     if options.plan:
@@ -89,6 +92,8 @@ async def verify(profile, project, options):
         expected = TOOLS | (CATALOG_TOOLS if catalog_fixture else set())
         if use_runs:
             expected = expected | {"submit_research", "get_run_status"}
+        if options.factor_grid:
+            expected.add("get_factor_grid")
         if options.plan:
             expected.add("plan_research")
         if options.cancel_draft:
@@ -111,6 +116,13 @@ async def verify(profile, project, options):
             if response.get("isError"):
                 raise RuntimeError(f"{tool} returned an MCP error")
             return response["structuredContent"]
+
+        if options.factor_grid:
+            grid = await call("get_factor_grid", {"study_key": options.factor_grid})
+            assert grid["synthetic_only"] is True
+            assert grid["research_validated"] is False and grid["deployment_permitted"] is False
+            print(json.dumps({"tools": sorted(expected), "factor_grid": grid}))
+            return
 
         if options.study_pair:
             base_id, candidate_id = options.study_pair
@@ -189,7 +201,7 @@ async def verify(profile, project, options):
             attempt = int(attempt_text)
             catalog = await call("list_datasets", {})
             datasets = {item["fixture"]: item for item in catalog["datasets"]}
-            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"} | STUDY_FIXTURES
+            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"} | STUDY_FIXTURES | GRID_FIXTURES
             assert catalog["real_data_catalog"] is False
             admission = await call("check_data_admission", {})
             assert admission["contract_status"] == "blocked" and admission["validated"] is False
@@ -281,15 +293,19 @@ def main():
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
     parser.add_argument("--study-pair", nargs=2, metavar=("BASELINE_RUN_ID","CANDIDATE_RUN_ID"),
                         help="Compare the two archived attempts from one synthetic portfolio study")
+    parser.add_argument("--factor-grid", metavar="STUDY_KEY",
+                        help="Read the three declared weight settings from one owner's grid")
     parser.add_argument("--reads-fixture", nargs=2, metavar=("RUN_ID", "ATTEMPT"),
                         help="Check bundled dataset metadata, admission, and an existing owned result for --recipe")
     parser.add_argument("--plan", action="store_true", help="Ask for advice on the known late fixture using the owner grant")
     parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
                         help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")
     args = parser.parse_args()
-    if args.study_pair and any((args.catalog_fixture, args.run_fixture, args.audit_fixture, args.baseline,
-                                args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
-        parser.error("--study-pair checks the stored comparison in a separate read-only session")
+    if args.study_pair and args.factor_grid:
+        parser.error("Select one stored study per read-only session")
+    if (args.study_pair or args.factor_grid) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,
+            args.baseline, args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
+        parser.error("Stored studies are checked in a separate read-only session")
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
         profile, project = Path(tmp) / "profile", Path(tmp) / "project"

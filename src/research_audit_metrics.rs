@@ -1,6 +1,6 @@
 //! Bounded verification of archived synthetic receipts from their original input bytes.
 //! PIT uses a separate small Rust oracle; portfolio is explicitly same-engine replay.
-use crate::{policy, research_portfolio_study as study};
+use crate::{policy, research_portfolio_study as study, research_weighted_difference as weighted};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -8,7 +8,12 @@ use std::{collections::BTreeSet, fs::File, io::Read, sync::OnceLock};
 
 pub const VERIFIER_VERSION: &str = "research-audit-metrics-v2";
 pub(crate) fn version_for(definition: &Value) -> &'static str {
-    if definition["fixture"] == "weighted_difference_v1" {
+    if definition["fixture"] == "weighted_difference_v1"
+        || definition["fixture"]
+            .as_str()
+            .and_then(weighted::grid)
+            .is_some()
+    {
         VERIFIER_VERSION
     } else {
         "research-audit-metrics-v1"
@@ -97,6 +102,19 @@ fn sources(fixture: &str) -> Result<Vec<Source>> {
         name if study::arm(name).is_some() => {
             let arm = study::arm(name).context("missing recognized study arm")?;
             study::documents(arm)
+                .into_iter()
+                .map(|(slot, path, original)| Source {
+                    slot,
+                    path,
+                    original,
+                    pin: policy::hash(original.as_bytes()),
+                    content: original.to_owned(),
+                })
+                .collect()
+        }
+        name if weighted::grid(name).is_some() => {
+            let member = weighted::grid(name).context("missing recognized grid point")?;
+            weighted::grid_documents(member)
                 .into_iter()
                 .map(|(slot, path, original)| Source {
                     slot,
@@ -236,6 +254,23 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
             "unsupported portfolio study binding"
         );
         study::transformation(arm)?
+    } else if let Some(member) = weighted::grid(fixture) {
+        let admission = &definition["execution_admission"];
+        let executable = &definition["code"]["manifest"]["executable"]["sha256"];
+        ensure!(
+            sha(executable)
+                && definition["budget_units"] == 1
+                && sha(&admission["study_instance_sha256"]),
+            "missing registered grid instance or executable binding"
+        );
+        let grid_plan =
+            weighted::grid_plan(executable.as_str().context("missing grid executable")?)?;
+        ensure!(
+            admission["grid_plan"] == grid_plan
+                && admission["grid_plan_sha256"] == policy::digest(&grid_plan),
+            "frozen grid plan binding mismatch"
+        );
+        weighted::grid_transformation(member)?
     } else if fixture == "weighted_difference_v1" {
         // Metadata only: arithmetic below does not call this generator or its worker.
         crate::research_weighted_difference::transformation()?
@@ -248,6 +283,7 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
     };
     let calculator = match fixture {
         "weighted_difference_v1" => "research_weighted_difference::evaluate",
+        name if weighted::grid(name).is_some() => "research_weighted_difference::evaluate_grid",
         "portfolio_v1" => "asof::portfolio::evaluate",
         name if study::arm(name).is_some() => "research_portfolio_study::evaluate",
         _ => "asof::pit_ic::evaluate",
@@ -466,7 +502,12 @@ fn ranks(values: &[f64]) -> Vec<f64> {
 
 /// Separate integer oracle for the one archived expression. It never invokes the
 /// author Python generator or consumes reported scores as calculation inputs.
-fn verify_weighted(sources: &[Source], result: &Value, audit: &mut Audit) -> Result<()> {
+fn verify_weighted(
+    sources: &[Source],
+    result: &Value,
+    audit: &mut Audit,
+    weights: (i64, i64),
+) -> Result<Vec<(String, i64)>> {
     audit.method = "independent_weighted_difference_pit_oracle";
     ensure!(sources.len() == 8, "incomplete fixed formula originals");
     let values = sources
@@ -478,13 +519,24 @@ fn verify_weighted(sources: &[Source], result: &Value, audit: &mut Audit) -> Res
     let ast = json!({"op":"subtract",
         "left":{"op":"multiply","parameter":"left_weight","input":{"op":"input_field","source_id":source,"field":"raw_a"}},
         "right":{"op":"multiply","parameter":"right_weight","input":{"op":"input_field","source_id":source,"field":"raw_b"}}});
-    let parameters = json!({"left_weight":1,"right_weight":1});
+    let parameters = json!({"left_weight":weights.0,"right_weight":weights.1});
     let factor = policy::digest(
         &json!({"version":"weighted-raw-difference-v1","ast":ast,"parameters":parameters}),
     );
     let expected_formula = json!({"version":"weighted-raw-difference-v1","ast":ast,"parameters":parameters,
         "ast_sha256":policy::digest(&ast),"parameters_sha256":policy::digest(&parameters),"factor_sha256":factor});
-    audit.check("fixed_generating_expression",expected_formula,formula.clone(),false,"The archived expression is the recognized source-qualified raw_a minus raw_b, with both fixed weights equal to one.");
+    let expression_message = if weights == (1, 1) {
+        "The archived expression is the recognized source-qualified raw_a minus raw_b, with both fixed weights equal to one."
+    } else {
+        "The archived expression applies this fixed grid point's exact source-qualified weights."
+    };
+    audit.check(
+        "fixed_generating_expression",
+        expected_formula,
+        formula.clone(),
+        false,
+        expression_message,
+    );
     ensure!(
         raw["schema_version"] == 1 && raw["mode"] == "synthetic_asof" && raw["source_id"] == source,
         "unknown original raw namespace"
@@ -503,6 +555,7 @@ fn verify_weighted(sources: &[Source], result: &Value, audit: &mut Audit) -> Res
     );
     let mut scores = Vec::new();
     let mut lineage = Vec::new();
+    let mut exposure = Vec::new();
     for member in members {
         let mut operands = Vec::new();
         for field in ["raw_a", "raw_b"] {
@@ -534,13 +587,20 @@ fn verify_weighted(sources: &[Source], result: &Value, audit: &mut Audit) -> Res
         }
         let score = operands[0]
             .0
-            .checked_sub(operands[1].0)
+            .checked_mul(weights.0)
+            .and_then(|left| {
+                operands[1]
+                    .0
+                    .checked_mul(weights.1)
+                    .and_then(|right| left.checked_sub(right))
+            })
             .context("independent integer overflow")?;
         let published = operands[0].1.max(operands[1].1);
         let received = operands[0].2.max(operands[1].2);
         scores.push(json!({"key":{"instrument":member,"field":"generated_weighted_difference","period_end_utc_s":period},
             "revision":1,"published_at_utc_s":published,"received_at_utc_s":received,"state":"value","value":score}));
         lineage.push(json!({"instrument":member,"raw_fields":["raw_a","raw_b"],"raw_revisions":[1,1],"published_at_utc_s":published,"received_at_utc_s":received}));
+        exposure.push((member.to_owned(), score));
     }
     let score_source = format!("SYNTHETIC_FACTOR_RECIPE_SCORE_{factor}");
     let expected_scores = json!({"schema_version":1,"mode":"synthetic_asof","source_id":score_source,"records":scores});
@@ -554,13 +614,121 @@ fn verify_weighted(sources: &[Source], result: &Value, audit: &mut Audit) -> Res
     audit.check("generated_score_lineage",json!(lineage),values[7].clone(),true,"Both raw fields and revisions, and their separate publication and receipt maxima, remain bound per member.");
     audit.check("generated_query",expected_query,values[0].clone(),false,"Only the generated score namespace, field and digest replace the original PIT template bindings.");
     if audit.mismatch {
-        return Ok(());
+        return Ok(exposure);
     }
     // This existing separate PIT oracle is fed frozen score originals only after
     // exact equality to the independently reconstructed raw-field scores above.
     verify_pit(&sources[..4], result, audit)?;
     audit.method = "independent_weighted_difference_pit_oracle";
+    Ok(exposure)
+}
+
+/// Descriptive same-cross-section exposure coefficients. Exact integer scores
+/// are in this oracle's bounded range. Undefined variance is an error.
+pub(crate) fn grid_exposure_correlations(left: &[i64], right: &[i64]) -> Result<(f64, f64)> {
+    ensure!(
+        left.len() == 3
+            && right.len() == 3
+            && left
+                .iter()
+                .chain(right)
+                .all(|n| (-20_000_000..=20_000_000).contains(n)),
+        "grid exposures require exactly three matching bounded scores"
+    );
+    let left: Vec<_> = left.iter().map(|n| *n as f64).collect();
+    let right: Vec<_> = right.iter().map(|n| *n as f64).collect();
+    Ok((
+        correlation(&left, &right)?,
+        correlation(&ranks(&left), &ranks(&right))?,
+    ))
+}
+
+pub(crate) struct VerifiedGridPoint {
+    pub(crate) scores: Vec<(String, i64)>,
+    pub(crate) pearson_ic: f64,
+    pub(crate) rank_ic: f64,
+    pub(crate) runtime: Value,
+}
+
+fn verify_grid_point(
+    member: weighted::GridMember,
+    definition: &Value,
+    sources: &[Source],
+    result: &Value,
+    audit: &mut Audit,
+) -> Result<Vec<(String, i64)>> {
+    let scores = verify_weighted(sources, result, audit, member.weights())?;
+    let worker = &definition["execution_admission"]["grid_plan"]["engine"]["worker_sha256"];
+    let runtime = &definition["environment"]["declared_versions"];
+    ensure!(
+        sha(worker) && runtime.is_object(),
+        "missing grid worker identity"
+    );
+    audit.check(
+        "grid_worker_sha256",
+        worker.clone(),
+        result["calculation"]["worker_sha256"].clone(),
+        false,
+        "The archived worker matches the predeclared grid plan.",
+    );
+    audit.check(
+        "grid_worker_runtime",
+        runtime.clone(),
+        result["calculation"]["runtime"].clone(),
+        false,
+        "The archived runtime matches the frozen environment declaration.",
+    );
+    Ok(scores)
+}
+
+/// A read-only projection of a checked grid point. No worker or audit ledger is opened.
+fn grid_definition_sources(definition: &Value) -> Result<(weighted::GridMember, Vec<Source>)> {
+    ensure!(
+        serde_json::to_vec(definition)?.len() <= 256 * 1024,
+        "grid definition too large"
+    );
+    let member = definition["fixture"]
+        .as_str()
+        .and_then(weighted::grid)
+        .context("missing recognized grid point")?;
+    Ok((member, frozen_sources(definition)?))
+}
+
+pub(crate) fn check_grid_definition(definition: &Value) -> Result<()> {
+    grid_definition_sources(definition)?;
     Ok(())
+}
+
+pub(crate) fn grid_archived_metrics(
+    definition: &Value,
+    result: &Value,
+) -> Result<VerifiedGridPoint> {
+    ensure!(
+        serde_json::to_vec(result)?.len() <= 512 * 1024
+            && result["schema_version"] == 1
+            && result["status"] == "computed"
+            && result["synthetic_only"] == true
+            && result["research_validated"] == false
+            && result["deployment_permitted"] == false,
+        "grid calculation receipt unavailable"
+    );
+    let (member, sources) = grid_definition_sources(definition)?;
+    let mut audit = Audit::new();
+    let scores = verify_grid_point(member, definition, &sources, result, &mut audit)?;
+    ensure!(
+        !audit.mismatch && !audit.blocked,
+        "archived grid point failed independent checks"
+    );
+    let calculation = &result["calculation"];
+    let metrics = &calculation["periods"][0];
+    Ok(VerifiedGridPoint {
+        scores,
+        pearson_ic: metrics["pearson_ic"]
+            .as_f64()
+            .context("Pearson IC unavailable")?,
+        rank_ic: metrics["rank_ic"].as_f64().context("rank IC unavailable")?,
+        runtime: calculation["runtime"].clone(),
+    })
 }
 
 fn verify_pit(sources: &[Source], result: &Value, audit: &mut Audit) -> Result<()> {
@@ -979,8 +1147,10 @@ pub fn verify(definition: &Value, result: &Value) -> Result<Value> {
         .context("missing recognized fixture")?;
     let outcome = if fixture == "portfolio_v1" || study::arm(fixture).is_some() {
         verify_portfolio(definition, &sources, result, &mut audit)
-    } else if definition["fixture"] == "weighted_difference_v1" {
-        verify_weighted(&sources, result, &mut audit)
+    } else if fixture == "weighted_difference_v1" {
+        verify_weighted(&sources, result, &mut audit, (1, 1)).map(|_| ())
+    } else if let Some(member) = weighted::grid(fixture) {
+        verify_grid_point(member, definition, &sources, result, &mut audit).map(|_| ())
     } else {
         verify_pit(&sources, result, &mut audit)
     };
@@ -1025,7 +1195,7 @@ mod tests {
         raw["records"][0]["value"] = json!(5);
         originals[4].content = policy::canonical(&raw);
         let mut independent = Audit::new();
-        verify_weighted(&originals, &result, &mut independent).unwrap();
+        verify_weighted(&originals, &result, &mut independent, (1, 1)).unwrap();
         assert!(independent.mismatch);
         let score_check = independent
             .checks
@@ -1036,7 +1206,7 @@ mod tests {
         assert!(!independent.metrics.contains(&"pearson_ic".to_owned()));
         raw["records"][0]["received_at_utc_s"] = json!(301);
         originals[4].content = policy::canonical(&raw);
-        assert!(verify_weighted(&originals, &result, &mut Audit::new()).is_err());
+        assert!(verify_weighted(&originals, &result, &mut Audit::new(), (1, 1)).is_err());
     }
     #[test]
     fn changed_weighted_originals_block_and_legacy_verifier_versions_remain_v1() {
@@ -1067,6 +1237,126 @@ mod tests {
             crate::research_fixtures::definition("Independent audit test", fixture, 2).unwrap();
         let result = crate::research_fixtures::execute(&definition).unwrap();
         (definition, result)
+    }
+
+    fn grid_example(fixture: &str) -> (Value, Value) {
+        let mut definition =
+            crate::research_fixtures::definition("Audit a frozen factor grid point", fixture, 1)
+                .unwrap();
+        crate::research_fixtures::bind_study_instance(&mut definition, &"a".repeat(64)).unwrap();
+        let result = crate::research_fixtures::execute(&definition).unwrap();
+        (definition, result)
+    }
+
+    #[test]
+    fn fixed_grid_points_rebuild_exposures_and_ic_independently() {
+        let mut exposures = Vec::new();
+        for (fixture, scores, rank_ic) in [
+            ("factor_grid_11_v1", [1, 2, 4], 1.0),
+            ("factor_grid_22_v1", [2, 4, 8], 1.0),
+            ("factor_grid_12_v1", [-2, -3, -2], 0.0),
+        ] {
+            let (definition, result) = grid_example(fixture);
+            let audit = verify(&definition, &result).unwrap();
+            assert_eq!(audit["verdict"], "matched", "{audit:#}");
+            assert_eq!(audit["verifier_version"], VERIFIER_VERSION);
+            assert_eq!(
+                audit["method"],
+                "independent_weighted_difference_pit_oracle"
+            );
+            let checked = grid_archived_metrics(&definition, &result).unwrap();
+            assert_eq!(
+                checked
+                    .scores
+                    .iter()
+                    .map(|(_, score)| *score)
+                    .collect::<Vec<_>>(),
+                scores
+            );
+            assert_eq!(checked.scores[2].0, "SYNTHETIC_C_DELISTED_AFTER_300");
+            assert!((checked.rank_ic - rank_ic).abs() <= TOLERANCE);
+            assert_eq!(checked.runtime, result["calculation"]["runtime"]);
+            assert_eq!(
+                checked.pearson_ic,
+                result["calculation"]["periods"][0]["pearson_ic"]
+                    .as_f64()
+                    .unwrap()
+            );
+            exposures.push(scores);
+        }
+        let (pearson, rank) = grid_exposure_correlations(&exposures[0], &exposures[1]).unwrap();
+        assert!((pearson - 1.0).abs() <= TOLERANCE && (rank - 1.0).abs() <= TOLERANCE);
+        let (pearson, rank) = grid_exposure_correlations(&exposures[0], &exposures[2]).unwrap();
+        assert!((pearson - 0.188_982_236_504_613_6).abs() <= TOLERANCE && rank.abs() <= TOLERANCE);
+        assert!(grid_exposure_correlations(&[1, 1, 1], &exposures[0]).is_err());
+    }
+
+    #[test]
+    fn forged_grid_data_parameters_plan_and_result_never_match() {
+        let (definition, result) = grid_example("factor_grid_12_v1");
+        let mut forged_plan = definition.clone();
+        forged_plan["execution_admission"]["grid_plan"]["grid"][2]["parameters"]["left_weight"] =
+            json!(2);
+        forged_plan["execution_admission"]["grid_plan_sha256"] = json!(policy::digest(
+            &forged_plan["execution_admission"]["grid_plan"]
+        ));
+        let mut wrong_plan_sha = definition.clone();
+        wrong_plan_sha["execution_admission"]["grid_plan_sha256"] = json!("b".repeat(64));
+        let mut missing_instance = definition.clone();
+        missing_instance["execution_admission"]
+            .as_object_mut()
+            .unwrap()
+            .remove("study_instance_sha256");
+        let mut wrong_point = definition.clone();
+        wrong_point["fixture"] = json!("factor_grid_22_v1");
+        let mut wrong_parameters = definition.clone();
+        let formula = &mut wrong_parameters["inputs"]["documents"][6];
+        let mut raw_formula: Value =
+            serde_json::from_str(formula["content"].as_str().unwrap()).unwrap();
+        raw_formula["parameters"]["right_weight"] = json!(1);
+        let raw_formula = policy::canonical(&raw_formula);
+        formula["sha256"] = json!(policy::hash(raw_formula.as_bytes()));
+        formula["embedded_source_sha256"] = formula["sha256"].clone();
+        formula["bytes"] = json!(raw_formula.len());
+        formula["content"] = json!(raw_formula);
+        wrong_parameters["inputs"]["sha256"] =
+            json!(policy::digest(&wrong_parameters["inputs"]["documents"]));
+        let mut altered_inputs = definition.clone();
+        let document = &mut altered_inputs["inputs"]["documents"][4];
+        let mut raw: Value = serde_json::from_str(document["content"].as_str().unwrap()).unwrap();
+        raw["records"][0]["value"] = json!(999);
+        let raw = policy::canonical(&raw);
+        document["sha256"] = json!(policy::hash(raw.as_bytes()));
+        document["embedded_source_sha256"] = document["sha256"].clone();
+        document["bytes"] = json!(raw.len());
+        document["content"] = json!(raw);
+        altered_inputs["inputs"]["sha256"] =
+            json!(policy::digest(&altered_inputs["inputs"]["documents"]));
+        for forged in [
+            forged_plan,
+            wrong_plan_sha,
+            missing_instance,
+            wrong_point,
+            wrong_parameters,
+            altered_inputs,
+        ] {
+            assert_eq!(verify(&forged, &result).unwrap()["verdict"], "blocked");
+            assert!(grid_archived_metrics(&forged, &result).is_err());
+        }
+        for (pointer, value) in [
+            ("/calculation/periods/0/rank_ic", json!(1.0)),
+            ("/calculation/worker_sha256", json!("c".repeat(64))),
+            ("/calculation/runtime/python", json!("0.0.0")),
+        ] {
+            let mut forged_result = result.clone();
+            *forged_result.pointer_mut(pointer).unwrap() = value;
+            assert_eq!(
+                verify(&definition, &forged_result).unwrap()["verdict"],
+                "mismatch",
+                "{pointer}"
+            );
+            assert!(grid_archived_metrics(&definition, &forged_result).is_err());
+        }
     }
 
     fn study_example(arm: study::Arm) -> (Value, Value) {

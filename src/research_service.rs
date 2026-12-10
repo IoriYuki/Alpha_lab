@@ -419,6 +419,10 @@ impl ResearchService {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_planning::plan(&self.history, owner, body);
             }
+            "factor-grid" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::research_grid::read(&self.history, owner, body);
+            }
             "factor-history" => {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_lineage::search(&self.history, owner, body);
