@@ -69,3 +69,46 @@ curl --silent --show-error --fail-with-body \
 ```
 
 The 65,536-byte HTTP limit applies to the entire encoded envelope. Unknown or duplicate fields, positional arrays and path fields produce `400 invalid_input`, as do malformed inner inputs or binding mismatches. The route uses the existing authentication, server-only Origin, method and media-type checks. It returns the same receipt as the CLI for the same inner bytes before opening SQLite for the request. Use the CLI when the envelope would exceed the limit.
+
+
+## Source admission
+
+The synthetic evidence check asks whether this specific snapshot and roster
+can be used at a stated **use time**, and whether the submitted roster and
+observations cover the **decision time**. Those times can differ when inspecting
+an earlier decision. Both times are explicit scenario inputs. The command
+opens no research store and returns digests and coverage counts.
+
+```sh
+target/release/alpha-lab research-source-admission \
+  --roster examples/research/universe/roster.synthetic.json \
+  --snapshot examples/research/asof/snapshot.synthetic.json \
+  --use-at-utc-s 300 < examples/research/universe/query.synthetic.json
+```
+
+| Gate | Evidence and check |
+| --- | --- |
+| `source_rights`, `roster_rights` | The bundled [use record](../examples/research/source-admission/rights.synthetic.json) names each source and original-byte SHA-256, the local synthetic purpose and the allowed use interval `[250,500)`. A submitted claim cannot change those bindings. |
+| `historical_membership` | The [fixed membership reference](../examples/research/source-admission/historical-membership.synthetic.json) supplies an independent denominator for this fixture during `[250,400)`. All historical members count, including one that subsequently delists. The future outcome is withheld from the receipt and from decision-time selection. |
+| `pit_inputs` | The existing universe evaluator checks the dated roster and requires each requested observation to have a visible published and received revision. |
+
+At decision and use time 300, the eligible result binds the existing panel
+by its digest. With the same decision and use time 500, use permission has
+expired and the overall result is blocked. Any blocked gate withholds the
+panel digest. An invalid query digest or a use time earlier than the decision
+is an input error. The returned flags keep actual market-data admission,
+research validation and deployment disabled.
+
+The authenticated workspace route accepts `POST /v1/workspace/research/source-admission`.
+Pass the same original `query_json`, `roster_json` and `snapshot_json` strings as
+the historical universe route, plus the integer `use_at_utc_s`. In a trusted local
+MCP session with research read tools enabled, use `check_data_admission`
+with this tool input:
+
+```json
+{"input":{"mode":"synthetic_source_admission","cutoff_utc_s":300,"use_at_utc_s":300}}
+```
+
+The MCP adapter selects the bundled files. The Rust CLI and authenticated
+gateway can additionally check supplied synthetic originals against the same
+built-in evidence. All three use the Rust evaluator.

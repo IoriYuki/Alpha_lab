@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "scope": "bundled_synthetic_source_admission",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T10:14:49+00:00",
+  "implementation_commit": "22759e3cf33434425c7d20e6c7d41beca6027973",
+  "base_commit": "5ad851235df3616df59834c96d503f7cd5aaefbe",
+  "build": {
+    "command": "cargo build --release --locked --offline",
+    "release_sha256": "0faaa6b0553c1fd176cfa1893e65ec2999fbda6e619927523f40e7331437e670",
+    "previous_release_sha256": "04226a7e47bab935af292269be92985a11e4cca22f866bfc8fd01ab8e5406396",
+    "mcp_sdk": "1.29.0",
+    "log": {
+      "file": "logs/release.log",
+      "sha256": "a50f4a953f17e887d3844be51c0df233623b83d4462c96d5392c2671458d7fef"
+    },
+    "compile_log": {
+      "file": "logs/dev-release.log",
+      "sha256": "9a721d0d9d9fda328cfc786f0e3aee3e3a200d81a9c202ca32d2001c55c67c2e"
+    },
+    "format": {
+      "command": "cargo fmt --all -- --check",
+      "passed": true,
+      "file": "logs/fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 289,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/cargo.log",
+    "sha256": "f430799234559964cdd5007226627764c210bf0f90e304c98a4b4b8a992746d5"
+  },
+  "python": {
+    "passed": 28,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "command": "ALPHALAB_PRIOR_SOURCE_ADMISSION_BINARY=<grid-release> python3 -I -B tests/test_research_read_tools.py",
+        "passed": 10,
+        "file": "logs/read-tools.log",
+        "sha256": "1baeab467823e4befd7dbf8c75b0fa846b3c28b5f8699b5cf165566a018021f9"
+      },
+      {
+        "command": "python3 -I -B tests/test_durable_factor_grid.py",
+        "passed": 3,
+        "file": "logs/durable-grid.log",
+        "sha256": "fa1f77c502063bbf85fe858863f0715883ff5287b07bb95a24f1b2539572d58c"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_mcp.py",
+        "passed": 7,
+        "file": "logs/mcp.log",
+        "sha256": "d39ea8a00caee442283876484b97d5c90295b69bdbd0029454ef9c7e06451bfe"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<grid-release> python3 -I -B tests/research_runs_http.py",
+        "passed": 8,
+        "file": "logs/runs-http.log",
+        "sha256": "60a9aca5caa20ffd738803ddb65b35726a73f293880c145d9429aa7b263085e0"
+      }
+    ]
+  },
+  "local_bridge": {
+    "checks_passed": 15,
+    "file": "logs/bridge.json",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "interfaces": {
+    "matched": [
+      "in_window",
+      "expired"
+    ],
+    "native_host": "Codex App Server with ephemeral project profile and zero model turns",
+    "workspace_research_files_unchanged": true,
+    "unauthenticated_http": 401,
+    "injected_rights_http": 400,
+    "outcomes": {
+      "in_window": {
+        "status": "ready",
+        "gates": [
+          {
+            "id": "source_rights",
+            "reason": null,
+            "status": "pass"
+          },
+          {
+            "id": "roster_rights",
+            "reason": null,
+            "status": "pass"
+          },
+          {
+            "id": "historical_membership",
+            "reason": null,
+            "status": "pass"
+          },
+          {
+            "id": "pit_inputs",
+            "reason": null,
+            "status": "pass"
+          }
+        ],
+        "counts": {
+          "expected_members": 2,
+          "provided_members": 2,
+          "required_observations": 2,
+          "selected_observations": 2
+        },
+        "panel_sha256": "a44b0b94386abc86a029e13e00ddd341dfd5d83633d05b39117d9c37a6c8ecd1"
+      },
+      "expired": {
+        "status": "blocked",
+        "gates": [
+          {
+            "id": "source_rights",
+            "reason": "use_outside_licensed_window",
+            "status": "blocked"
+          },
+          {
+            "id": "roster_rights",
+            "reason": "use_outside_licensed_window",
+            "status": "blocked"
+          },
+          {
+            "id": "historical_membership",
+            "reason": null,
+            "status": "pass"
+          },
+          {
+            "id": "pit_inputs",
+            "reason": null,
+            "status": "pass"
+          }
+        ],
+        "counts": {
+          "expected_members": 2,
+          "provided_members": 2,
+          "required_observations": 2,
+          "selected_observations": 2
+        },
+        "panel_sha256": null
+      },
+      "rehashed_survivor_only_roster": {
+        "status": "blocked",
+        "gates": [
+          {
+            "id": "source_rights",
+            "reason": null,
+            "status": "pass"
+          },
+          {
+            "id": "roster_rights",
+            "reason": "original_bytes_not_licensed",
+            "status": "blocked"
+          },
+          {
+            "id": "historical_membership",
+            "reason": "historical_membership_mismatch",
+            "status": "blocked"
+          },
+          {
+            "id": "pit_inputs",
+            "reason": null,
+            "status": "pass"
+          }
+        ],
+        "counts": {
+          "expected_members": 2,
+          "provided_members": 1,
+          "required_observations": 1,
+          "selected_observations": 1
+        },
+        "panel_sha256": null
+      }
+    },
+    "file": "logs/interfaces.json",
+    "sha256": "721b6b70a5f38fb1988b96b3ad66cfa989cdf505b34f3d9e4b43aa68db4a3d39"
+  },
+  "fixture_inputs": {
+    "query_sha256": "6bd91e718e61d1e1723f5d369cd5442bb49431ce989524066a1af09f14989ff1",
+    "roster_sha256": "15d2c7f8ed68a6af406de8b3e505ecd2eab907cba7b30a59914abe6415d8078e",
+    "snapshot_sha256": "f295dc69300528622695d46425afbd1b630572d371cbdd35e9489f13c8b9ef86"
+  },
+  "fixture_evidence": {
+    "historical_membership_sha256": "b407b06176590f2464a38bf0c114a99f2e731a36c7c4083440d69df54311c54c",
+    "rights_sha256": "015bc8d6b21d2351e2728e398a8f2344df3e3d63fddc106c36de81ff7dfbfc01"
+  },
+  "historical_grid": {
+    "full_grid_and_three_runs_equal": true,
+    "read_after_upgrade_in_empty_worker_path": true,
+    "research_db_bytes_equal": true,
+    "spent_units": 3,
+    "workspace_start_event": "startup_recovery",
+    "file": "logs/grid-upgrade.json",
+    "sha256": "bf36bbc0c5cd1ae9d2b5d22b52192b5b5bec32dd1c72c247ec6357d269ca610e"
+  },
+  "limits": [
+    "All source-use decisions in this receipt apply to project-owned synthetic fixtures at a supplied scenario clock.",
+    "The membership reference is a separately frozen synthetic denominator. It provides no real CSI 1000 index membership or market-data rights.",
+    "F4 and F1 primary design documents constrain the proposed baseline. No vendor contract, sealed market holdout, research budget or real baseline execution was accepted in this run."
+  ],
+  "real_data_admitted": false,
+  "research_validated": false,
+  "deployment_permitted": false
+}

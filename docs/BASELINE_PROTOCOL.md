@@ -8,6 +8,24 @@ tests in the current increment cannot satisfy this protocol.
 
 The [RD-Agent/Qlib component comparison](RDAGENT_BASELINE.md) checks an overlapping IC function and a pinned factor evaluator on the same synthetic inputs. A full, budget-matched discovery study remains open.
 
+## Market data evidence checked on 2026-12-10
+
+The CSI 1000 comparison remains **blocked before acquisition and execution**.
+The following scope checks used the named Pages specifications. They describe
+the evidence available at this review; provider contracts and datasets require
+their own authenticated originals.
+
+| Decision | Evidence inspected | Still required for the proposed comparison |
+| --- | --- | --- |
+| Use of CSMAR data | The [F4 public access review r1](https://chatgpt.com/space/page_cdf6426618788191b5e66ae32b35d1d1) documents a university access path. The [F4 extraction specification r1](https://chatgpt.com/space/page_e0f0dc7bedfc8191bc78ad3cadd308c8) records a relayed 2026-12-04 decision to proceed with sourcing while carrying the permission gap. The specification is marked unexecuted. | Evidence covering the subscriber, product, dates, retained/derived outputs and the proposed Cloud/agent processing. Rights under different distribution channels have separate scopes. |
+| Historical universe | F4 proposed an all-A acquisition universe and a Shanghai main-board RMB common-share comparison. A current listings file or estimated number of securities cannot establish historical membership. | Dated **CSI 1000 constituent** history for every decision, stable identities, entries/exits and reconciliation including securities subsequently delisted. Historical listings and dated index membership are distinct inputs. |
+| Point-in-time clocks | F4 distinguishes first publication, historical receipt/validation and present-day fetch/verification. [F1 r1](https://chatgpt.com/space/page_da971acd6c308191b7f7273a8f98a2c9) describes a prospective freeze and remains a draft. | Evidence for the intended source, time zone, cutoff, revisions and contemporaneous availability. F1's 22:00 UTC and F4's next-day 09:00 design are source-specific. F2 r2 is referenced by F1; its original contract, adoption and independent QA remain unverified here. |
+| Controlled discovery | Pinned upstream components and the AlphaLab fixture checks are reproducible locally. | An independently sealed market holdout, matched resource limits, attempt counts, metrics and approved research budget for both arms. |
+
+The local [source-evidence check](RESEARCH_ASOF.md#source-admission) exercises
+these distinctions with a two-member synthetic roster. Its eligible outcome
+applies only to the bundled fixture. [Engineering receipt](evidence/source-admission.synthetic.json)
+
 ## Comparators and compatibility
 
 The primary baseline is **unmodified RD-Agent plus its compatible Qlib**, using RD-Agent

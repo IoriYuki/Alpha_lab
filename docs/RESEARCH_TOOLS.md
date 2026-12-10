@@ -127,3 +127,5 @@ and an RD-Agent coverage check. A full RD-Agent workflow and a controlled
 baseline study remain unrun.
 
 A trusted host can expose `get_factor_grid` with `ALPHALAB_RESEARCH_GRID_TOOLS=1` and the existing owner-bound `SYNTHETIC_RUN_URL` / `SYNTHETIC_RUN_TOKEN` grant. The tool reads one study key from the local backend. It returns all three settings, including missing rows, and reports which metrics can be calculated from archived attempts. [Study and approvals](RESEARCH_RUNS.md)
+
+The existing `check_data_admission` accepts the optional `synthetic_source_admission` mode for the bundled source/roster pair, with an explicit decision cutoff and use time. It returns the four source checks and exact evidence references. Omitting `input` retains the draft contract preflight. [Input and evidence](RESEARCH_ASOF.md#source-admission)
