@@ -306,29 +306,67 @@ def fixed_worker(raw: bytes) -> dict:
     }
 
 
-def capture(command: list[str], raw: bytes, name: str) -> dict:
+def new_resource_usage() -> dict:
+    def unstarted() -> dict:
+        return {"state": "not_started", "exit_code": None, "wall_ns": None,
+                "user_cpu_us": None, "system_cpu_us": None}
+
+    return {
+        "method": "linux_wait4",
+        "cpu_scope": "child_and_descendants_it_reaped",
+        "wall_scope": "monotonic_before_launch_through_observed_reap",
+        "arms": {"baseline": unstarted(), "current": unstarted()},
+    }
+
+
+def wait_measured(child: subprocess.Popen, usage: dict, start_ns: int,
+                  state: str, deadline: float | None) -> int:
+    # wait4 targets one PID, even when another thread reaps unrelated children.
+    while True:
+        pid, status, used = os.wait4(child.pid, 0 if deadline is None else os.WNOHANG)
+        if pid:
+            # We own the wait here. Keep Popen's context manager from reaping it again.
+            child.returncode = os.waitstatus_to_exitcode(status)
+            usage.update(state=state, exit_code=child.returncode, wall_ns=time.monotonic_ns() - start_ns,
+                         user_cpu_us=round(used.ru_utime * 1_000_000),
+                         system_cpu_us=round(used.ru_stime * 1_000_000))
+            return child.returncode
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(child.args, TIMEOUT_SECONDS)
+        time.sleep(min(0.005, remaining))
+
+
+def capture(command: list[str], raw: bytes, name: str, usage: dict | None = None) -> dict:
     path = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", os.defpath)
     env = {"PATH": path, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
     with tempfile.TemporaryDirectory(prefix="alphalab-ic-comparison-") as directory, tempfile.TemporaryFile() as stdin:
         stdin.write(raw)
         stdin.seek(0)
-        with subprocess.Popen(
-            command, cwd=directory, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=env, start_new_session=True,
-        ) as child, selectors.DefaultSelector() as streams:
+        start_ns = time.monotonic_ns()
+        try:
+            process = subprocess.Popen(command, cwd=directory, stdin=stdin, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, env=env, start_new_session=True)
+        except OSError:
+            if usage is not None:
+                usage.update(state="launch_failed", exit_code=None, wall_ns=None,
+                             user_cpu_us=None, system_cpu_us=None)
+            raise
+        with process as child, selectors.DefaultSelector() as streams:
             output, diagnostic = bytearray(), bytearray()
-            streams.register(child.stdout, selectors.EVENT_READ, (output, MAX_OUTPUT))
-            streams.register(child.stderr, selectors.EVENT_READ, (diagnostic, MAX_DIAGNOSTIC))
             deadline = time.monotonic() + TIMEOUT_SECONDS
             complete = False
+            stop_reason = "interrupted"
             try:
+                streams.register(child.stdout, selectors.EVENT_READ, (output, MAX_OUTPUT))
+                streams.register(child.stderr, selectors.EVENT_READ, (diagnostic, MAX_DIAGNOSTIC))
                 while streams.get_map():
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise ComparisonError(f"{name}_timed_out")
+                        raise subprocess.TimeoutExpired(child.args, TIMEOUT_SECONDS)
                     events = streams.select(remaining)
                     if not events:
-                        raise ComparisonError(f"{name}_timed_out")
+                        raise subprocess.TimeoutExpired(child.args, TIMEOUT_SECONDS)
                     for key, _ in events:
                         chunk = os.read(key.fd, 8192)
                         if not chunk:
@@ -337,10 +375,15 @@ def capture(command: list[str], raw: bytes, name: str) -> dict:
                         destination, limit = key.data
                         destination.extend(chunk)
                         if len(destination) > limit:
+                            stop_reason = "output_limit"
                             raise ComparisonError(f"{name}_output_too_large")
-                code = child.wait(timeout=max(0, deadline - time.monotonic()))
+                if usage is None:
+                    code = child.wait(timeout=max(0, deadline - time.monotonic()))
+                else:
+                    code = wait_measured(child, usage, start_ns, "exited", deadline)
                 complete = True
             except subprocess.TimeoutExpired:
+                stop_reason = "timed_out"
                 raise ComparisonError(f"{name}_timed_out") from None
             finally:
                 if not complete:
@@ -348,6 +391,8 @@ def capture(command: list[str], raw: bytes, name: str) -> dict:
                         os.killpg(child.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
+                    if usage is not None and child.returncode is None:
+                        wait_measured(child, usage, start_ns, stop_reason, None)
     if code != 0:
         if name == "baseline":
             try:
@@ -403,13 +448,15 @@ def compare_periods(baseline: list, current: list) -> tuple[list[dict], bool]:
     return detailed, matched
 
 
-def compare(raw: bytes, binary: Path) -> dict:
+def compare(raw: bytes, binary: Path, resource_usage: dict | None = None) -> dict:
     if not raw or len(raw) > MAX_INPUT:
         raise ComparisonError("invalid_panel_size")
     source = verify_source()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ComparisonError("current_binary_unavailable")
-    baseline = capture([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--baseline-worker"], raw, "baseline")
+    arms = resource_usage["arms"] if resource_usage is not None else {}
+    baseline = capture([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--baseline-worker"],
+                       raw, "baseline", arms.get("baseline"))
     check_runtime(baseline.get("runtime"))
     input_sha256 = digest(raw)
     if (
@@ -420,7 +467,7 @@ def compare(raw: bytes, binary: Path) -> dict:
         or baseline["coverage"].get("exact_unique_roster_match") is not True
     ):
         raise ComparisonError("baseline_provenance_mismatch")
-    current = capture([str(binary.resolve()), "research-ic"], raw, "current")
+    current = capture([str(binary.resolve()), "research-ic"], raw, "current", arms.get("current"))
     verify_current(current, source, input_sha256)
     periods, matched = compare_periods(baseline.get("periods"), current.get("periods"))
     return {
@@ -454,19 +501,30 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--verify-source", action="store_true", help="Verify offline provenance without calculating.")
     modes.add_argument("--baseline-worker", action="store_true", help=argparse.SUPPRESS)
+    modes.add_argument("--measure-resources", action="store_true",
+                       help="Include observed Linux process CPU and wall times for each component arm.")
     args = parser.parse_args()
+    usage = new_resource_usage() if args.measure_resources else None
+    raw = None
     try:
+        if usage is not None and (sys.platform != "linux" or not hasattr(os, "wait4")):
+            raise ComparisonError("linux_wait4_unavailable")
         if args.verify_source:
             receipt = verify_source().evidence()
         else:
             raw = sys.stdin.buffer.read(MAX_INPUT + 1)
-            receipt = fixed_worker(raw) if args.baseline_worker else compare(raw, args.binary)
+            receipt = fixed_worker(raw) if args.baseline_worker else compare(raw, args.binary, usage)
+        if usage is not None:
+            receipt["resource_usage"] = usage
         print(json.dumps(receipt, allow_nan=False, indent=2))
-    except ComparisonError as exc:
-        print(json.dumps({"error": str(exc)}), file=sys.stderr)
-        return 2
-    except (OSError, ValueError, ArithmeticError):
-        print(json.dumps({"error": "comparison_execution_failed"}), file=sys.stderr)
+    except (ComparisonError, OSError, ValueError, ArithmeticError) as exc:
+        failure = {"error": str(exc) if isinstance(exc, ComparisonError) else "comparison_execution_failed"}
+        if usage is not None:
+            failure.update(resource_usage=usage,
+                           input_sha256=digest(raw) if raw is not None and len(raw) <= MAX_INPUT else None,
+                           synthetic_only=True, controlled_baseline_study="NOT_RUN",
+                           research_validated=False, deployment_permitted=False)
+        print(json.dumps(failure), file=sys.stderr)
         return 2
     return 1 if receipt.get("status") == "mismatched" else 0
 

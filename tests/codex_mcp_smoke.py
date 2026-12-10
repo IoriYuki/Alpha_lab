@@ -318,6 +318,13 @@ async def verify(profile, project, options):
             compared = await call("compare_upstream_fixture", {})
             assert compared["status"] == "matched" and compared["research_validated"] is False
             audit_summary["component_comparison"] = compared["status"]
+            measured = await call("compare_upstream_fixture", {"measure_resources": True})
+            usage = measured.pop("resource_usage")
+            assert measured == compared
+            assert set(usage["arms"]) == {"baseline", "current"}
+            assert all(arm["state"] == "exited" and arm["exit_code"] == 0 and arm["wall_ns"] > 0
+                       for arm in usage["arms"].values())
+            audit_summary["component_resource_usage"] = usage
         if history_fixture:
             question, run_a, run_b, blocked_run = history_fixture
             found = await call("search_research", {"query": question})

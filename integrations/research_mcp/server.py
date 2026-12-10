@@ -1300,8 +1300,9 @@ class ResearchServer(FastMCP):
             if arguments.keys() != audit_fields:
                 return tool_error("Supply exactly the declared research audit arguments.")
         elif self.baseline_enabled and name == "compare_upstream_fixture":
-            if arguments:
-                return tool_error("The bundled upstream comparison takes no arguments.")
+            if (arguments.keys() - {"measure_resources"}
+                    or ("measure_resources" in arguments and type(arguments["measure_resources"]) is not bool)):
+                return tool_error("Supply only the optional boolean measure_resources flag.")
         elif run_fields is not None:
             if arguments.keys() != run_fields:
                 return tool_error("Supply exactly the declared synthetic research arguments.")
@@ -2881,7 +2882,7 @@ async def replay(
         return tool_error("Could not read the bundled fixture, prepare scratch files, or start the configured Rust binary.")
 
 
-async def compare_upstream(binary: Path) -> CallToolResult:
+async def compare_upstream(binary: Path, measure_resources: bool = False) -> CallToolResult:
     adapter = ROOT / "integrations" / "rdagent_baseline" / "compare.py"
     fixture = FIXTURES / "qlib" / "ic.synthetic.json"
     message = "The pinned upstream fixture comparison could not produce a valid receipt."
@@ -2893,18 +2894,100 @@ async def compare_upstream(binary: Path) -> CallToolResult:
             work = Path(directory)
             query = work / "fixture.json"
             write_document(query, raw)
+            command = [sys.executable, "-I", "-B", str(adapter), "--binary", str(binary)]
+            if measure_resources:
+                command.append("--measure-resources")
             with query.open("rb") as stdin:
-                code, stdout, _ = await run_process(
-                    [sys.executable, "-I", "-B", str(adapter), "--binary", str(binary)], work, stdin,
-                )
+                code, stdout, stderr = await run_process(command, work, stdin)
+        if measure_resources and code == 2:
+            if stdout:
+                raise ValueError("failed comparison emitted a competing receipt")
+            failure = project_upstream_failure(archive_json(stderr.decode("utf-8")), utf8_sha256(raw))
+            return CallToolResult(isError=True,
+                content=[TextContent(type="text", text=json.dumps(failure, ensure_ascii=False))],
+                structuredContent=failure)
         receipt = archive_json(stdout.decode("utf-8"))
         projection = project_upstream_comparison(receipt, utf8_sha256(raw), code)
+        if measure_resources:
+            projection["resource_usage"] = project_upstream_usage(receipt.get("resource_usage"), completed=True)
         return CallToolResult(
             content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
             structuredContent=projection,
         )
     except (ReplayError, OSError, UnicodeError, ValueError, RecursionError):
         return tool_error(message)
+
+
+def project_upstream_usage(value: Any, *, completed: bool = False) -> dict[str, Any]:
+    scopes = {"method": "linux_wait4", "cpu_scope": "child_and_descendants_it_reaped",
+              "wall_scope": "monotonic_before_launch_through_observed_reap"}
+    if (not isinstance(value, dict) or set(value) != {*scopes, "arms"}
+            or any(value.get(key) != expected for key, expected in scopes.items())
+            or not isinstance(value["arms"], dict) or set(value["arms"]) != {"baseline", "current"}):
+        raise ValueError("invalid resource measurement scope")
+    arms = {}
+    times = ("wall_ns", "user_cpu_us", "system_cpu_us")
+    for name, arm in value["arms"].items():
+        if not isinstance(arm, dict) or set(arm) != {"state", "exit_code", *times}:
+            raise ValueError("invalid resource arm")
+        state = arm["state"]
+        if state in ("not_started", "launch_failed"):
+            if any(arm[field] is not None for field in ("exit_code", *times)):
+                raise ValueError("unstarted arm has invented usage")
+        elif state in ("exited", "timed_out", "output_limit", "interrupted"):
+            if (type(arm["exit_code"]) is not int or not -128 <= arm["exit_code"] <= 255
+                    or any(type(arm[field]) is not int or not 0 <= arm[field] <= 9_007_199_254_740_991 for field in times)):
+                raise ValueError("invalid observed resource values")
+        else:
+            raise ValueError("unknown resource state")
+        if completed and (state != "exited" or arm["exit_code"] != 0):
+            raise ValueError("comparison did not complete both arms")
+        arms[name] = dict(arm)
+    if arms["current"]["state"] != "not_started" and (
+            arms["baseline"]["state"] != "exited" or arms["baseline"]["exit_code"] != 0):
+        raise ValueError("resource arms are out of sequence")
+    return {**scopes, "arms": arms}
+
+
+def project_upstream_failure(value: Any, input_sha256: str) -> dict[str, Any]:
+    safe_errors = {
+        "baseline_execution_failed", "current_execution_failed", "baseline_timed_out", "current_timed_out",
+        "baseline_output_too_large", "current_output_too_large", "baseline_invalid_receipt", "current_invalid_receipt",
+        "baseline_provenance_mismatch", "current_provenance_mismatch", "current_binary_unavailable",
+        "comparison_execution_failed", "comparison_period_mismatch", "comparison_metric_undefined",
+        "incompatible_factor_coverage", "unsupported_comparison_panel", "runtime_dependency_missing",
+        "runtime_version_mismatch", "linux_wait4_unavailable",
+    }
+    fields = {"error", "resource_usage", "input_sha256", "synthetic_only", "controlled_baseline_study",
+              "research_validated", "deployment_permitted"}
+    if (not isinstance(value, dict) or set(value) != fields or type(value.get("error")) is not str
+            or value["error"] not in safe_errors or value["input_sha256"] != input_sha256
+            or value["synthetic_only"] is not True or value["controlled_baseline_study"] != "NOT_RUN"
+            or value["research_validated"] is not False or value["deployment_permitted"] is not False):
+        raise ValueError("invalid metered comparison failure")
+    usage = project_upstream_usage(value["resource_usage"])
+    before_current = {"incompatible_factor_coverage", "unsupported_comparison_panel", "runtime_dependency_missing"}
+    if value["error"] in before_current:
+        baseline = usage["arms"]["baseline"]
+        if baseline["state"] != "exited" or baseline["exit_code"] == 0 or usage["arms"]["current"]["state"] != "not_started":
+            raise ValueError("inconsistent baseline worker failure")
+    if value["error"] in {"current_binary_unavailable", "linux_wait4_unavailable"}:
+        if any(row["state"] != "not_started" for row in usage["arms"].values()):
+            raise ValueError("unexpected measurements before launch")
+    for arm in ("baseline", "current"):
+        if value["error"] == arm + "_execution_failed" and (
+                usage["arms"][arm]["state"] != "exited" or usage["arms"][arm]["exit_code"] == 0):
+            raise ValueError("inconsistent failed exit")
+        for suffix, state in (("timed_out", "timed_out"), ("output_too_large", "output_limit")):
+            if value["error"] == arm + "_" + suffix and usage["arms"][arm]["state"] != state:
+                raise ValueError("inconsistent interrupted measurement")
+    return {
+        "schema_version": 1, "scope": "synthetic_rdagent_pinned_qlib_ic_comparison", "status": "failed",
+        "error": value["error"], "message": "The fixed component comparison failed. See each process's recorded state and usage.",
+        "input_sha256": input_sha256, "resource_usage": usage,
+        "full_rdagent_workflow_executed": False, "controlled_baseline_study": "NOT_RUN",
+        "synthetic_only": True, "research_validated": False, "deployment_permitted": False,
+    }
 
 
 def project_upstream_comparison(receipt: Any, input_sha256: str, code: int) -> dict[str, Any]:
@@ -3160,9 +3243,9 @@ def build_server(
 
     if baseline_enabled:
         @server.tool(annotations=READ_ONLY)
-        async def compare_upstream_fixture() -> CallToolResult:
-            """Compare one bundled synthetic fixture with pinned RD-Agent/Qlib components."""
-            return await compare_upstream(binary)
+        async def compare_upstream_fixture(measure_resources: Annotated[bool, Strict()] = False) -> CallToolResult:
+            """Compare the bundled synthetic fixture; optionally observe process CPU and wall usage."""
+            return await compare_upstream(binary, measure_resources)
 
     return server
 
