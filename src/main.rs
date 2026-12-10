@@ -35,6 +35,9 @@ enum Action {
         scores: PathBuf,
         #[arg(long)]
         quotes: PathBuf,
+        /// Optional synthetic calendar and sellability rules bound by the query digest.
+        #[arg(long)]
+        settlement: Option<PathBuf>,
     },
     /// Reconcile a synthetic, fee-adjusted round trip against Qlib's position ledger.
     ResearchCostReplay {
@@ -168,6 +171,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             ref roster,
             ref scores,
             ref quotes,
+            ref settlement,
         } => {
             ensure!(roster.len() <= 8, "expected at most eight decision rosters");
             let query = stdin_bytes()?;
@@ -175,11 +179,13 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
                 .iter()
                 .map(|path| secure_read(path))
                 .collect::<Result<Vec<_>>>()?;
-            return Ok(Some(alpha_lab::asof::portfolio::evaluate(
+            let settlement_bytes = settlement.as_deref().map(secure_read).transpose()?;
+            return Ok(Some(alpha_lab::asof::portfolio::evaluate_with_settlement(
                 &query,
                 &rosters,
                 &secure_read(scores)?,
                 &secure_read(quotes)?,
+                settlement_bytes.as_deref(),
             )?));
         }
         Action::ResearchCostReplay {

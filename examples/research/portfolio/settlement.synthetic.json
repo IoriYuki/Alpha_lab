@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_portfolio_sellability",
+  "source_id": "SYNTHETIC_PORTFOLIO_CALENDAR",
+  "universe_id": "SYNTHETIC_PORTFOLIO_UNIVERSE",
+  "days": [
+    {"from_utc_s": 250, "until_utc_s": 320, "sessions": [{"open_utc_s": 300, "close_utc_s": 312}]},
+    {"from_utc_s": 320, "until_utc_s": 395, "sessions": []},
+    {"from_utc_s": 395, "until_utc_s": 450, "sessions": [{"open_utc_s": 400, "close_utc_s": 430}]},
+    {"from_utc_s": 450, "until_utc_s": 560, "sessions": [{"open_utc_s": 500, "close_utc_s": 530}]},
+    {"from_utc_s": 560, "until_utc_s": 650, "sessions": [{"open_utc_s": 600, "close_utc_s": 620}]}
+  ],
+  "rules": [
+    {"effective_from_utc_s": 250, "effective_until_utc_s": 650, "sell_lag_trading_days": 1}
+  ]
+}

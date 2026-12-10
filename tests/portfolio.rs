@@ -17,6 +17,8 @@ const ROSTERS: [&[u8]; 3] = [
 ];
 const SCORES: &[u8] = include_bytes!("../examples/research/portfolio/scores.synthetic.json");
 const QUOTES: &[u8] = include_bytes!("../examples/research/portfolio/quotes.synthetic.json");
+const SETTLEMENT: &[u8] =
+    include_bytes!("../examples/research/portfolio/settlement.synthetic.json");
 const A: &str = "SYNTHETIC_A";
 const B: &str = "SYNTHETIC_B";
 const C: &str = "SYNTHETIC_C";
@@ -94,6 +96,10 @@ impl Input {
     }
 }
 fn invoke(raw: &Raw, without_python: bool) -> Output {
+    invoke_with_settlement(raw, without_python, None)
+}
+
+fn invoke_with_settlement(raw: &Raw, without_python: bool, settlement: Option<&Vec<u8>>) -> Output {
     let directory = tempfile::tempdir().unwrap();
     let mut files = Vec::new();
     for (i, data) in raw.rosters.iter().enumerate() {
@@ -103,6 +109,10 @@ fn invoke(raw: &Raw, without_python: bool) -> Output {
     let quotes = directory.path().join("quotes.json");
     files.push((scores.clone(), &raw.scores));
     files.push((quotes.clone(), &raw.quotes));
+    let settlement_path = directory.path().join("settlement.json");
+    if let Some(document) = settlement {
+        files.push((settlement_path.clone(), document));
+    }
     for (path, data) in &files {
         fs::write(path, data).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -117,6 +127,9 @@ fn invoke(raw: &Raw, without_python: bool) -> Output {
         .arg("research-portfolio-replay");
     for (path, _) in files.iter().take(raw.rosters.len()) {
         command.arg("--roster").arg(path);
+    }
+    if settlement.is_some() {
+        command.arg("--settlement").arg(settlement_path);
     }
     command
         .arg("--scores")
@@ -144,10 +157,186 @@ fn invoke(raw: &Raw, without_python: bool) -> Output {
     );
     assert_eq!(
         fs::read_dir(directory.path()).unwrap().count(),
-        raw.rosters.len() + 3,
+        raw.rosters.len() + 3 + usize::from(settlement.is_some()),
         "CLI created state or altered file set"
     );
     output
+}
+
+fn settlement_fixture() -> Value {
+    serde_json::from_slice(SETTLEMENT).unwrap()
+}
+
+fn settlement_raw(document: &[u8]) -> Raw {
+    let mut input = Input::example();
+    input.query["settlement_sha256"] = json!(hash(document));
+    input.raw()
+}
+
+fn settlement_result(document: Value, without_python: bool) -> Value {
+    let document = bytes(&document);
+    let output =
+        invoke_with_settlement(&settlement_raw(&document), without_python, Some(&document));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn settlement_next_open_day_skips_closed_day_and_keeps_old_accounting() {
+    let legacy = computed(&Input::example().raw());
+    assert!(
+        legacy.get("settlement").is_none() && legacy["bindings"].get("settlement_sha256").is_none()
+    );
+    assert_eq!(legacy["policy_version"], "synthetic-fixed-lots-top-k-v1");
+    let result = settlement_result(settlement_fixture(), false);
+    assert_eq!(result["status"], "computed");
+    assert_eq!(
+        result["policy_version"],
+        "synthetic-fixed-lots-top-k-settlement-v1"
+    );
+    assert_eq!(
+        result["settlement"]["sha256"],
+        result["bindings"]["settlement_sha256"]
+    );
+    for field in [
+        "ledger",
+        "worker_input",
+        "worker_sha256",
+        "input_sha256",
+        "net_pnl_minor",
+        "ending_cash_minor",
+    ] {
+        assert_eq!(result["result"][field], legacy["result"][field], "{field}");
+    }
+    assert_eq!(result["result"]["net_pnl_minor"], 70);
+    let fills = result["result"]["executions"].as_array().unwrap();
+    assert_eq!(fills[0]["acquisition"]["first_sellable_at_utc_s"], 400);
+    assert_eq!(
+        fills.last().unwrap()["acquisition"]["first_sellable_at_utc_s"],
+        600
+    );
+}
+
+#[test]
+fn settlement_t1_blocks_same_day_across_sessions_but_explicit_t0_computes() {
+    let mut calendar = settlement_fixture();
+    calendar["days"] = json!([
+        {"from_utc_s":250,"until_utc_s":650,"sessions":[
+            {"open_utc_s":300,"close_utc_s":320},{"open_utc_s":400,"close_utc_s":420},
+            {"open_utc_s":500,"close_utc_s":520},{"open_utc_s":600,"close_utc_s":620}]},
+        {"from_utc_s":650,"until_utc_s":700,"sessions":[{"open_utc_s":650,"close_utc_s":680}]}
+    ]);
+    let locked = settlement_result(calendar.clone(), true);
+    assert_eq!(locked["status"], "blocked");
+    assert!(locked["result"].is_null());
+    assert_eq!(locked["block"]["stage"], "sell");
+    assert_eq!(locked["block"]["instrument"], A);
+    assert_eq!(locked["block"]["reason"], "insufficient_sellable_quantity");
+    assert_eq!(locked["block"]["required_quantity"], 10);
+    assert_eq!(locked["block"]["sellable_quantity"], 0);
+    assert_eq!(
+        locked["block"]["acquisition"]["first_sellable_at_utc_s"],
+        650
+    );
+    calendar["rules"][0]["sell_lag_trading_days"] = json!(0);
+    let available = settlement_result(calendar, false);
+    assert_eq!(available["status"], "computed");
+    assert_eq!(available["result"]["net_pnl_minor"], 70);
+}
+
+#[test]
+fn settlement_new_rule_does_not_unlock_an_earlier_purchase_at_liquidation() {
+    let mut calendar = settlement_fixture();
+    let days = calendar["days"].as_array_mut().unwrap();
+    days[3]["until_utc_s"] = json!(650);
+    days[3]["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"open_utc_s":600,"close_utc_s":620}));
+    days[4] = json!({"from_utc_s":650,"until_utc_s":700,"sessions":[{"open_utc_s":650,"close_utc_s":690}]});
+    calendar["rules"] = json!([
+        {"effective_from_utc_s":250,"effective_until_utc_s":550,"sell_lag_trading_days":1},
+        {"effective_from_utc_s":550,"effective_until_utc_s":700,"sell_lag_trading_days":0}
+    ]);
+    let result = settlement_result(calendar.clone(), true);
+    assert_eq!(result["block"]["stage"], "liquidation");
+    assert_eq!(result["block"]["instrument"], C);
+    assert_eq!(result["block"]["reason"], "insufficient_sellable_quantity");
+    assert_eq!(result["block"]["acquisition"]["buy_rule_until_utc_s"], 550);
+    assert_eq!(
+        result["block"]["acquisition"]["first_sellable_at_utc_s"],
+        650
+    );
+    assert!(result["result"].is_null());
+    calendar["rules"][0]["sell_lag_trading_days"] = json!(0);
+    calendar["rules"][1]["sell_lag_trading_days"] = json!(1);
+    let tighter = settlement_result(calendar, true);
+    assert_eq!(tighter["block"]["stage"], "liquidation");
+    assert_eq!(tighter["block"]["instrument"], C);
+    assert_eq!(tighter["block"]["reason"], "insufficient_sellable_quantity");
+    assert_eq!(
+        tighter["block"]["acquisition"]["first_sellable_at_utc_s"],
+        510
+    );
+    assert_eq!(
+        tighter["block"]["sellability"]["first_sellable_at_utc_s"],
+        650
+    );
+    assert_eq!(tighter["block"]["sellability"]["sell_rule_from_utc_s"], 550);
+    assert!(tighter["result"].is_null());
+}
+
+#[test]
+fn settlement_missing_closed_and_expired_evidence_fail_before_worker() {
+    let valid_document = bytes(&settlement_fixture());
+    let missing = receipt(&settlement_raw(&valid_document), true);
+    assert_eq!(missing["block"]["reason"], "settlement_document_missing");
+    assert!(missing["result"].is_null());
+
+    let mut calendar = settlement_fixture();
+    calendar["days"][0]["sessions"][0]["close_utc_s"] = json!(310);
+    let closed = settlement_result(calendar, true);
+    assert_eq!(closed["block"]["reason"], "outside_trading_session");
+    assert_eq!(closed["block"]["tick_utc_s"], 310);
+
+    let mut calendar = settlement_fixture();
+    calendar["days"].as_array_mut().unwrap().pop();
+    let uncovered = settlement_result(calendar, true);
+    assert_eq!(uncovered["block"]["reason"], "calendar_coverage_missing");
+    assert_eq!(uncovered["block"]["tick_utc_s"], 600);
+
+    let mut calendar = settlement_fixture();
+    calendar["rules"][0]["effective_until_utc_s"] = json!(600);
+    let expired = settlement_result(calendar, true);
+    assert_eq!(expired["block"]["reason"], "settlement_rule_not_effective");
+    assert_eq!(expired["block"]["tick_utc_s"], 600);
+    for report in [closed, uncovered, expired] {
+        assert_eq!(report["status"], "blocked");
+        assert!(report["result"].is_null());
+    }
+}
+
+#[test]
+fn settlement_rejects_unbound_changed_or_structurally_missing_calendar() {
+    let document = bytes(&settlement_fixture());
+    let unbound = invoke_with_settlement(&Input::example().raw(), true, Some(&document));
+    assert_eq!(unbound.status.code(), Some(2));
+    let mut changed = document.clone();
+    changed.push(b' ');
+    let wrong_digest = invoke_with_settlement(&settlement_raw(&document), true, Some(&changed));
+    assert_eq!(wrong_digest.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&wrong_digest.stderr).contains("SHA-256 mismatch"));
+
+    let mut gap = settlement_fixture();
+    gap["days"].as_array_mut().unwrap().remove(1);
+    let gap = bytes(&gap);
+    let absent_day = invoke_with_settlement(&settlement_raw(&gap), true, Some(&gap));
+    assert_eq!(absent_day.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&absent_day.stderr).contains("contiguous"));
 }
 fn receipt(raw: &Raw, without_python: bool) -> Value {
     let output = invoke(raw, without_python);

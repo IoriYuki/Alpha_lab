@@ -1,4 +1,6 @@
 //! Synthetic, fixed-lot portfolio accounting across dated decision rosters.
+mod settlement;
+
 use super::{
     binary64, column,
     execution::{self, Side, EXACT},
@@ -49,6 +51,16 @@ struct Query {
     minimum_fee_minor: u64,
     rule_from_utc_s: u64,
     rule_until_utc_s: u64,
+    #[serde(
+        default,
+        deserialize_with = "present_digest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    settlement_sha256: Option<String>,
+}
+
+fn present_digest<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 
 impl Query {
@@ -132,6 +144,7 @@ struct Portfolio<'a> {
     quantity: u64,
     cash: u64,
     positions: BTreeMap<String, u64>,
+    acquisitions: BTreeMap<String, settlement::Acquisition>,
     total_fees: u64,
     peak_nav: u64,
     max_drawdown: f64,
@@ -147,6 +160,7 @@ impl Portfolio<'_> {
         side: Side,
         tick: u64,
         period: Option<usize>,
+        market: Option<settlement::Acquisition>,
     ) -> Result<Option<Value>> {
         let buy = matches!(side, Side::Buy);
         let (direction, fee_bps) = if buy {
@@ -158,6 +172,27 @@ impl Portfolio<'_> {
             direction
         } else {
             "liquidation"
+        };
+        let (acquisition, sale_check) = match (market, buy) {
+            (Some(market), false) => {
+                let acquired = *self
+                    .acquisitions
+                    .get(instrument)
+                    .context("missing acquisition for held synthetic position")?;
+                let held = self.positions.get(instrument).copied().unwrap_or(0);
+                let sale = acquired.sellability(market, held, tick);
+                if sale.sellable_quantity < self.quantity {
+                    let mut failure = block(stage, "insufficient_sellable_quantity", period, tick);
+                    failure["instrument"] = json!(instrument);
+                    failure["required_quantity"] = json!(self.quantity);
+                    failure["sellable_quantity"] = json!(sale.sellable_quantity);
+                    failure["acquisition"] = json!(acquired);
+                    failure["sellability"] = json!(sale);
+                    return Ok(Some(failure));
+                }
+                (Some(acquired), Some(sale))
+            }
+            (market, _) => (market, None),
         };
         let fill = execution::fill(
             self.quotes,
@@ -198,11 +233,21 @@ impl Portfolio<'_> {
         self.cash = fill.cash_after;
         if buy {
             self.positions.insert(instrument.to_owned(), self.quantity);
+            if let Some(acquired) = acquisition {
+                self.acquisitions.insert(instrument.to_owned(), acquired);
+            }
         } else {
             self.positions.remove(instrument);
+            self.acquisitions.remove(instrument);
         }
         fill.execution["period"] = json!(period);
         fill.execution["selection_sha256"] = json!(fill.selection_sha256);
+        if let Some(acquired) = acquisition {
+            fill.execution["acquisition"] = json!(acquired);
+        }
+        if let Some(sale) = sale_check {
+            fill.execution["sellability"] = json!(sale);
+        }
         self.executions.push(fill.execution);
         self.worker_fills.push(fill.worker_fill);
         self.expected_ledger
@@ -224,6 +269,17 @@ pub fn evaluate(
     score_bytes: &[u8],
     quote_bytes: &[u8],
 ) -> Result<Value> {
+    evaluate_with_settlement(query_bytes, roster_bytes, score_bytes, quote_bytes, None)
+}
+
+/// The optional document must match a digest in the original query bytes.
+pub fn evaluate_with_settlement(
+    query_bytes: &[u8],
+    roster_bytes: &[Vec<u8>],
+    score_bytes: &[u8],
+    quote_bytes: &[u8],
+    settlement_bytes: Option<&[u8]>,
+) -> Result<Value> {
     ensure!(
         query_bytes.len() <= 65_536,
         "portfolio replay query too large"
@@ -231,6 +287,25 @@ pub fn evaluate(
     let Named(query): Named<Query> =
         serde_json::from_slice(query_bytes).context("invalid portfolio replay query schema")?;
     let quantity = query.validate(roster_bytes.len())?;
+    ensure!(
+        settlement_bytes.is_none() || query.settlement_sha256.is_some(),
+        "settlement document needs a digest in the query"
+    );
+    if let Some(digest) = &query.settlement_sha256 {
+        ensure!(
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "invalid settlement SHA-256"
+        );
+    }
+    let calendar = query
+        .settlement_sha256
+        .as_deref()
+        .zip(settlement_bytes)
+        .map(|(digest, bytes)| settlement::Calendar::read_pinned(bytes, digest, &query.universe_id))
+        .transpose()?;
     let rosters = query
         .periods
         .iter()
@@ -273,6 +348,24 @@ pub fn evaluate(
         "provenance": PROVENANCE,
     });
     let first_decision = query.periods[0].decision_utc_s;
+    if let Some(digest) = &query.settlement_sha256 {
+        receipt["policy_version"] = json!("synthetic-fixed-lots-top-k-settlement-v1");
+        receipt["settlement"] = json!({
+            "sha256": digest, "source_id": calendar.as_ref().map(|value| &value.source_id),
+            "transition_policy": "stricter_of_acquisition_and_sale_rule"
+        });
+        if calendar.is_none() {
+            return Ok(blocked(
+                receipt,
+                block(
+                    "settlement",
+                    "settlement_document_missing",
+                    Some(1),
+                    first_decision,
+                ),
+            ));
+        }
+    }
     if first_decision < query.rule_from_utc_s {
         return Ok(blocked(
             receipt,
@@ -298,6 +391,7 @@ pub fn evaluate(
         quantity,
         cash: query.initial_cash_minor,
         positions: BTreeMap::new(),
+        acquisitions: BTreeMap::new(),
         total_fees: 0,
         peak_nav: query.initial_cash_minor,
         max_drawdown: 0.0,
@@ -311,6 +405,19 @@ pub fn evaluate(
         let number = index + 1;
         let decision = period.decision_utc_s;
         let tick = period.execution_utc_s;
+        let market = match calendar
+            .as_ref()
+            .map(|value| value.acquisition_at(tick))
+            .transpose()
+        {
+            Ok(market) => market,
+            Err(reason) => {
+                return Ok(blocked(
+                    receipt,
+                    block("settlement", reason, Some(number), tick),
+                ))
+            }
+        };
         let roster_status = roster.availability(decision);
         if roster_status != "eligible" {
             return Ok(blocked(
@@ -366,7 +473,9 @@ pub fn evaluate(
             .collect();
         let fees_before = portfolio.total_fees;
         for instrument in exits {
-            if let Some(failure) = portfolio.trade(&instrument, Side::Sell, tick, Some(number))? {
+            if let Some(failure) =
+                portfolio.trade(&instrument, Side::Sell, tick, Some(number), market)?
+            {
                 return Ok(blocked(receipt, failure));
             }
         }
@@ -374,7 +483,9 @@ pub fn evaluate(
             if portfolio.positions.contains_key(instrument) {
                 continue;
             }
-            if let Some(failure) = portfolio.trade(instrument, Side::Buy, tick, Some(number))? {
+            if let Some(failure) =
+                portfolio.trade(instrument, Side::Buy, tick, Some(number), market)?
+            {
                 return Ok(blocked(receipt, failure));
             }
         }
@@ -434,9 +545,24 @@ pub fn evaluate(
     }
 
     let liquidation = query.liquidation_utc_s;
+    let market = match calendar
+        .as_ref()
+        .map(|value| value.acquisition_at(liquidation))
+        .transpose()
+    {
+        Ok(market) => market,
+        Err(reason) => {
+            return Ok(blocked(
+                receipt,
+                block("settlement", reason, None, liquidation),
+            ))
+        }
+    };
     let exits: Vec<_> = portfolio.positions.keys().cloned().collect();
     for instrument in exits {
-        if let Some(failure) = portfolio.trade(&instrument, Side::Sell, liquidation, None)? {
+        if let Some(failure) =
+            portfolio.trade(&instrument, Side::Sell, liquidation, None, market)?
+        {
             return Ok(blocked(receipt, failure));
         }
     }

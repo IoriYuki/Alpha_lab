@@ -71,3 +71,59 @@ These synthetic inputs exercise accounting and selection; market-specific settle
 corporate actions, calibrated trading costs and holdout performance require other evidence.
 
 [Release checks and full synthetic receipt](evidence/portfolio-replay.synthetic.json) · [Upstream Qlib position source and license](../third_party/qlib/COST_PROVENANCE.md)
+
+## Opt-in dated sellability check
+
+The optional [synthetic calendar and rules](../examples/research/portfolio/settlement.synthetic.json)
+exercise whole-position sellability. Hash the accepted original UTF-8 document bytes and
+put the lowercase SHA-256 in the query's `settlement_sha256`. Pass those same bytes through
+`--settlement`. This leaves the legacy command and receipt unchanged when both additions
+are omitted. The new receipt identifies `synthetic-fixed-lots-top-k-settlement-v1`.
+
+```sh
+p=examples/research/portfolio
+settlement_sha=$(sha256sum "$p/settlement.synthetic.json" | cut -d ' ' -f 1)
+jq --arg sha "$settlement_sha" '.settlement_sha256 = $sha' "$p/query.synthetic.json" |
+  target/release/alpha-lab research-portfolio-replay \
+    --roster "$p/roster1.synthetic.json" --roster "$p/roster2.synthetic.json" \
+    --roster "$p/roster3.synthetic.json" --scores "$p/scores.synthetic.json" \
+    --quotes "$p/quotes.synthetic.json" --settlement "$p/settlement.synthetic.json"
+```
+
+- The version 1 document has mode `synthetic_portfolio_sellability`, an explicit
+  source identifier and the same universe as the replay query. The limit is 64 KiB,
+  with up to 256 ordered, contiguous day intervals and eight open sessions per day.
+  Each interval uses whole UTC seconds and excludes its end. An empty `sessions` array
+  explicitly closes the day. A missing day is not inferred to be a closure. Several
+  sessions within one declared day still count as one trading day.
+- Up to 64 ordered, nonoverlapping `rules` declare a half-open effective interval and
+  `sell_lag_trading_days` of 0 or 1. Lag 0 allows another open session on the same day.
+  Lag 1 requires the first open of a later declared trading day. An intervening closed
+  day is skipped. Each execution and the liquidation need a current rule and an open
+  session. The fixed synthetic transition policy takes the stricter of the lag at
+  acquisition and the lag at sale, measured from the acquisition. The receipt identifies
+  this convention explicitly.
+- Cash and held quantity still follow the existing fixed-lot ledger. Before creating
+  a sale, Rust checks whether the full held quantity is sellable. Neither the sale nor a
+  replacement trade proceeds when the position is locked. Liquidation follows the same
+  rule. The result records acquisition time, purchase rule and acquisition-based first
+  sellable instant for each fill. A sale also records the sale rule, effective minimum
+  and sellable quantity. If a required later open is not yet covered, its instant is null.
+- A digest without a document, an out-of-coverage tick, a closed session, an expired rule
+  or inadequate sellable quantity returns `status: "blocked"` and `result: null`.
+  Malformed intervals, a document without a supporting digest, and digest mismatch fail
+  as invalid input. Neither outcome invokes Qlib. A computed run still reconciles every
+  fill with the original Qlib position worker.
+
+In the included example the first purchase occurs at 310. The next declared day is
+closed, so the position is first sellable at 400. The final purchase becomes sellable
+at the initial open at 600, in time for liquidation. The guarded replay retains the
+original 2,070 ending cash and 70 net profit.
+
+The pinned Qlib Position settlement methods cover delayed cash, and the existing worker
+uses Qlib's default immediate cash settlement. The Rust check adds synthetic position
+sellability while retaining that worker and its cash behavior. The prior
+[LEAN reuse assessment](REUSE_ASSESSMENT.md) lists an execution-rule evaluation option
+for later work. This example declares its calendar and rule windows. Market calendar
+authenticity, historical publication, cash settlement changes, intraday inventory lots,
+real-market rules and adoption remain outside the evidence.
