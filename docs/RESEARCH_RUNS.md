@@ -7,6 +7,7 @@ The research workspace links to `/research-runs`. Choose a question, a built-in 
 | `pit_ic_v1` | Reconstruct the synthetic point-in-time cross-section and run Qlib IC. |
 | `portfolio_v1` | Replay the synthetic portfolio and reconcile its ledger with Qlib Position. |
 | `pit_ic_late_v1` | Deliver a score after the decision. The existing PIT selection rules return the blocking evidence. |
+| `weighted_difference_v1` | Generate a score from two bundled raw fields with weights (1,1), check the generated inputs against the approved version and compute one PIT cross-sectional IC. |
 
 The question records the purpose of the attempt. The named recipe determines the calculation. The definition binds the input bytes, compiled executable, dependency declaration, research question, policy, preflight and budget. Scientific admission remains blocked on missing evidence. Human economic judgment, live market research, independent validation and deployment belong to later stages.
 
@@ -28,6 +29,29 @@ The server authenticates its existing Site gateway and derives the owner from it
 
 A project MCP host can optionally set `SYNTHETIC_RUN_URL` to the bare numeric loopback origin and `SYNTHETIC_RUN_TOKEN` from the private `runs/research-agent-grant.json` file. This grants `submit_research` and `get_run_status` for the configured owner. The Site gateway credential stays out of MCP. A user approves the frozen digest through the Site.
 
+### Run the fixed factor through the backend
+
+Use the project MCP for submission and the authenticated owner gateway for approval.
+The current Site selector offers the original three fixtures. Submit this JSON to
+`submit_research` in a local session with an owner run grant.
+
+```json
+{
+  "idempotency_key": "weighted-difference-example",
+  "question": "Can the fixed expression reproduce the synthetic decision-time scores?",
+  "fixture": "weighted_difference_v1",
+  "budget_units": 1
+}
+```
+
+Read the expression, weights and input bindings before approving the returned
+`definition_sha256` through `POST /v1/workspace/research/runs/{run_id}/approve`.
+After execution, read `get_backtest_results` with the run ID and attempt number in
+a session with research read tools enabled. A retry of a failed attempt requires
+remaining budget and a fresh owner approval. Resubmitting the same request with
+the same key retrieves the existing run. The offline parameter grid and paired
+portfolio study retain their own multi-attempt budgets.
+
 ## Approval, accounting and restart
 
 | Request to the Rust backend | Meaning |
@@ -39,6 +63,13 @@ A project MCP host can optionally set `SYNTHETIC_RUN_URL` to the bare numeric lo
 The per-run cap is 1–10 fixed invocation units. Each owner has 10 units across runs in the same isolated store. Approval reserves one unit, claiming the attempt charges that unit, and a completed, failed, blocked or interrupted invocation keeps that charge. These units measure invocations. No inference about CPU time, API pricing or market performance follows from a unit. Repeated requests cannot spend it twice. The ledger holds up to 1,000 runs per owner and 30 approvals per run, including expired unused approvals. Reaching a cap still permits reading the existing attempts.
 
 A queued attempt can proceed after restart while its approval is valid. Expiry before claim releases the reservation. An interrupted active attempt records its failure and prior charge. The owner may review it and authorize another attempt within the remaining budget. Retrying preserves the earlier manifest. Successful and data-blocked results remain readable by run ID. An executable or pinned-recipe change prevents silently executing a different version under an old approval.
+
+The owner can read an older definition with a newer release. Approving a new
+attempt for a definition pinned to another executable returns HTTP 409. If the
+old executable already queued it, the new worker records `worker_build_mismatch`
+before claim, releases its reservation and spends zero units. An attempt that
+had already started retains its original charge. Use a fresh submission key to
+review a definition for the new release.
 
 ## Cancel before a synthetic worker starts
 

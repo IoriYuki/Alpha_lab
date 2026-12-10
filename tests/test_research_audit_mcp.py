@@ -280,6 +280,13 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.environ.get("ALPHALAB_REAL_AUDIT_TEST") == "1", "run explicitly with the built Rust backend")
     async def test_disposable_rust_assignment_and_immutable_verify_over_stdio(self):
+        await self.check_rust_assignment("pit_ic_late_v1", "blocked")
+
+    @unittest.skipUnless(os.environ.get("ALPHALAB_REAL_AUDIT_TEST") == "1", "run explicitly with the built Rust backend")
+    async def test_weighted_original_formula_and_v2_audit_over_stdio(self):
+        await self.check_rust_assignment("weighted_difference_v1", "succeeded")
+
+    async def check_rust_assignment(self, fixture, expected):
         with rust_audit() as (port, token, audit_token, research):
             def owner_call(method, path, body=None):
                 return rust_call(port, token, method, path, body, "mcp-author")
@@ -287,7 +294,7 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
             runs = "/v1/workspace/research/runs"
             status, run = owner_call("POST", runs, {
                 "idempotency_key": "stdio-audited", "question": "Verify archived late source clocks",
-                "fixture": "pit_ic_late_v1", "budget_units": 1,
+                "fixture": fixture, "budget_units": 1,
             })
             self.assertEqual(status, 201)
             run_path = runs + "/" + run["run_id"]
@@ -300,7 +307,7 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                 if run["status"] in ("succeeded", "blocked", "failed", "interrupted"):
                     break
                 sleep(0.025)
-            self.assertEqual(run["status"], "blocked")
+            self.assertEqual(run["status"], expected)
             binding = {**definition, "manifest_sha256": run["manifest_sha256"]}
             status, assignment = owner_call("POST", run_path + "/reviews", {
                 **binding, "reviewer_principal": "mcp-auditor", "attempt": 1,
@@ -316,17 +323,31 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(evidence.isError, evidence.content)
                 docs = evidence.structuredContent["evidence"]["documents"]
                 self.assertEqual(docs[2]["content"], assignment["evidence"]["definition"]["inputs"]["documents"][2]["content"])
-                self.assertNotEqual(docs[2]["sha256"], docs[2]["embedded_source_sha256"])
+                if fixture == "pit_ic_late_v1":
+                    self.assertNotEqual(docs[2]["sha256"], docs[2]["embedded_source_sha256"])
+                else:
+                    self.assertEqual([doc["slot"] for doc in docs],
+                                     ["query","roster","scores","prices","raw_signals","base_query","formula","lineage"])
+                    self.assertEqual(json.loads(docs[6]["content"])["parameters"],{"left_weight":1,"right_weight":1})
+                    self.assertIsInstance(json.loads(docs[7]["content"]),list)
                 wrong = await session.call_tool("verify_research_attempt", {**args, **binding, "manifest_sha256": "0" * 64})
                 self.assertTrue(wrong.isError)
                 verified = await session.call_tool("verify_research_attempt", {**args, **binding})
                 self.assertFalse(verified.isError, verified.content)
                 result = verified.structuredContent
                 self.assertEqual(result["status"], "reviewed")
-                self.assertEqual(result["verdict"], "blocked")
+                self.assertEqual(result["verdict"], "blocked" if expected == "blocked" else "matched")
                 checks = {check["id"]: check["status"] for check in result["verification"]["metrics"]["checks"]}
-                self.assertEqual(checks["late_evidence_status"], "matched")
-                self.assertEqual(checks["late_score_clock"], "blocked")
+                metrics = result["verification"]["metrics"]
+                if fixture == "pit_ic_late_v1":
+                    self.assertEqual(checks["late_evidence_status"], "matched")
+                    self.assertEqual(checks["late_score_clock"], "blocked")
+                    self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v1")
+                else:
+                    self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v2")
+                    self.assertEqual(metrics["method"],"independent_weighted_difference_pit_oracle")
+                    for check in ("fixed_generating_expression","generated_score_snapshot_sha256","generated_query"):
+                        self.assertEqual(checks[check],"matched")
                 self.assertFalse(result["research_validated"])
                 self.assertFalse(result["deployment_permitted"])
                 repeated = await session.call_tool("verify_research_attempt", {**args, **binding})

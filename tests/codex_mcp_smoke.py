@@ -133,12 +133,15 @@ async def verify(profile, project, options):
             assert replay["evidence"]["factor_ref"] == ref and replay["evidence"]["day"] == day
         run_summary = {}
         if run_key:
+            question = ("Recover the synthetic portfolio calculation." if options.recipe == "portfolio_v1"
+                        else "Recover the fixed weighted-difference factor and its IC.")
             submitted = await call("submit_research", {
-                "idempotency_key": run_key, "question": "Recover the synthetic portfolio calculation.",
-                "fixture": "portfolio_v1", "budget_units": 1,
+                "idempotency_key": run_key, "question": question,
+                "fixture": options.recipe, "budget_units": 1,
             })
             saved = await call("get_run_status", {"run_id": submitted["run_id"]})
             assert saved["run_id"] == submitted["run_id"]
+            assert saved["definition"]["fixture"] == options.recipe
             assert saved["definition_sha256"] == submitted["definition_sha256"]
             assert saved["research_validated"] is False and saved["deployment_permitted"] is False
             run_summary = {k: saved[k] for k in ("run_id", "definition_sha256", "status", "budget")}
@@ -169,7 +172,7 @@ async def verify(profile, project, options):
             attempt = int(attempt_text)
             catalog = await call("list_datasets", {})
             datasets = {item["fixture"]: item for item in catalog["datasets"]}
-            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"}
+            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"}
             assert catalog["real_data_catalog"] is False
             admission = await call("check_data_admission", {})
             assert admission["contract_status"] == "blocked" and admission["validated"] is False
@@ -180,14 +183,21 @@ async def verify(profile, project, options):
             assert archived["definition_sha256"] == saved["definition_sha256"]
             assert archived["manifest_sha256"] == entry["manifest_sha256"]
             assert archived["result_sha256"] == entry["manifest"]["result_sha256"]
-            assert archived["attempt"] == attempt and archived["fixture"] == "portfolio_v1"
+            assert archived["attempt"] == attempt and archived["fixture"] == options.recipe
             assert archived["attempt_status"] == "succeeded" and archived["recomputed"] is False
-            net_return = archived["result"]["result"]["net_return"]
-            assert math.isclose(net_return, entry["result"]["result"]["net_return"])
             assert archived["research_validated"] is False and archived["deployment_permitted"] is False
+            if options.recipe == "weighted_difference_v1":
+                period, = archived["result"]["calculation"]["periods"]
+                assert period == entry["result"]["calculation"]["periods"][0]
+                assert math.isclose(period["pearson_ic"], 19 / math.sqrt(364)) and period["rank_ic"] == 1
+                measured = {"pearson_ic": period["pearson_ic"], "rank_ic": period["rank_ic"]}
+            else:
+                net_return = archived["result"]["result"]["net_return"]
+                assert math.isclose(net_return, entry["result"]["result"]["net_return"])
+                measured = {"net_return": net_return}
             run_summary["reads"] = {
                 "datasets": sorted(datasets), "contract_status": admission["contract_status"],
-                "manifest_sha256": archived["manifest_sha256"], "attempt": attempt, "net_return": net_return,
+                "manifest_sha256": archived["manifest_sha256"], "attempt": attempt, **measured,
             }
         if audit_fixture:
             review_id, definition, manifest = audit_fixture
@@ -245,13 +255,15 @@ def main():
     parser.add_argument("--catalog-fixture", nargs=2, metavar=("KEYWORD", "DAY"),
                         help="Also query an explicitly configured local synthetic catalog")
     parser.add_argument("--run-fixture", metavar="IDEMPOTENCY_KEY", help="Submit/read a synthetic run in the configured isolated service")
+    parser.add_argument("--recipe", choices=("portfolio_v1", "weighted_difference_v1"), default="portfolio_v1",
+                        help="Fixed recipe for --run-fixture or --reads-fixture")
     parser.add_argument("--audit-fixture", nargs=3, metavar=("REVIEW_ID","DEFINITION_SHA","MANIFEST_SHA"),
                         help="Review a preassigned local synthetic attempt through the dedicated reviewer grant")
     parser.add_argument("--baseline", action="store_true", help="Check the pinned offline GitHub component comparison")
     parser.add_argument("--history-fixture", nargs=4, metavar=("QUERY", "RUN_A", "RUN_B", "BLOCKED_RUN"),
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
-    parser.add_argument("--reads-fixture", nargs=2, metavar=("PORTFOLIO_RUN_ID", "ATTEMPT"),
-                        help="Check bundled dataset metadata, admission, and an existing owned portfolio result")
+    parser.add_argument("--reads-fixture", nargs=2, metavar=("RUN_ID", "ATTEMPT"),
+                        help="Check bundled dataset metadata, admission, and an existing owned result for --recipe")
     parser.add_argument("--plan", action="store_true", help="Ask for advice on the known late fixture using the owner grant")
     parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
                         help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")

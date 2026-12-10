@@ -412,7 +412,7 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
             && !question.trim().is_empty()
             && !question.chars().any(char::is_control)
             && (1..=10).contains(&budget)
-            && ["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"].contains(&fixture),
+            && research_fixtures::FIXTURES.contains(&fixture),
         "invalid_input"
     );
     let request_hash = policy::digest(body);
@@ -486,6 +486,11 @@ fn approve_at(
         run.status == "awaiting_approval"
     };
     if create {
+        ensure!(
+            run.definition["code"]["manifest"]["executable"]
+                == research_fixtures::executable_identity()?,
+            "version_conflict"
+        );
         ensure!(count < MAX_ATTEMPTS, "attempt_history_limit");
         let (reserved, spent) = usage(&tx, owner, Some(id))?;
         ensure!(reserved + spent < run.limit, "run_budget_exhausted");
@@ -673,6 +678,14 @@ fn claim(db: &mut Connection, at: u64) -> Result<Option<Claim>> {
         )? <= at
         {
             seal(&tx, &run, "failed", None, Some("approval_expired"), at)?;
+            continue;
+        }
+        if run.definition["code"]["manifest"]["executable"]
+            != research_fixtures::executable_identity()?
+        {
+            // An approval names the binary that may run it. Seal before the claim
+            // so an upgrade cannot consume a unit on work it cannot execute.
+            seal(&tx, &run, "failed", None, Some("worker_build_mismatch"), at)?;
             continue;
         }
         let lease = policy::id();

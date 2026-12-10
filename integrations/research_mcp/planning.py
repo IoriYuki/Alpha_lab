@@ -27,14 +27,14 @@ READ_ONLY = ToolAnnotations(
 )
 LIMITATIONS = [
     "The mechanism and falsifying observation are caller declarations. A matching software result does not test them.",
-    "The three embedded synthetic recipes are the entire inventory. A proposal cannot submit, approve, spend, or retry.",
+    "The registered embedded synthetic recipes are the entire inventory. A proposal cannot submit, approve, spend, or retry.",
     "The budget is a read-only observation, not a reservation. No expected returns or candidate scores are estimated.",
 ]
 
 BudgetUnits = Annotated[int, Strict(), Field(ge=0, le=10)]
 CandidateId = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")]
 Declaration = Annotated[str, Strict(), Field(min_length=1, max_length=500)]
-Fixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"]
+Fixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1"]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 RunId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 AttemptNumber = Annotated[int, Field(ge=1, le=30)]

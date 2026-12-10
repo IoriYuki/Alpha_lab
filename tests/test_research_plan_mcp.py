@@ -167,6 +167,12 @@ class ResearchPlanningMcpTests(unittest.IsolatedAsyncioTestCase):
             }
             before = ledger_contents(research)
             async with client(origin, grant) as session:
+                weighted = {"budget_units":1,"candidates":[candidate("weighted","weighted_difference_v1")]}
+                advice = self.unwrap(await session.call_tool("plan_research", weighted))
+                self.assertEqual(advice["detail"]["eligible_candidate_ids"],["weighted"])
+                self.assertEqual(advice["detail"]["candidates"][0]["action"],"propose_submission")
+                self.assertIs(advice["execution_authorized"],False)
+                self.assertEqual(ledger_contents(research),before)
                 initial = self.unwrap(await session.call_tool("plan_research", empty))
                 self.assertEqual(initial["action"], "human_choose_one_candidate")
                 self.assertEqual(initial["detail"]["eligible_candidate_ids"], ["portfolio", "ic"])

@@ -1,4 +1,4 @@
-//! Narrow identity of a source-qualified stored score field. Its generating formula is unknown.
+//! Source-qualified score identity, with a generating expression only when archived.
 use crate::{policy, research_fixtures};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 const FACTOR_VERSION: &str = "source-qualified-input-field-v1";
 const DATA_VERSION: &str = "verified-non-query-documents-v1";
+const FORMULA_VERSION: &str = "weighted-raw-difference-v1";
+const FORMULA_DATA_VERSION: &str = "weighted-difference-original-data-v1";
 
 fn name(value: &Value) -> Result<&str> {
     let text = value.as_str().context("integrity_failed")?;
@@ -24,7 +26,7 @@ fn checked_documents(definition: &Value) -> Result<BTreeMap<String, (&str, &str)
         .as_array()
         .context("integrity_failed")?;
     ensure!(
-        (4..=6).contains(&documents.len())
+        (4..=8).contains(&documents.len())
             && definition["inputs"]["sha256"] == policy::digest(&json!(documents)),
         "integrity_failed"
     );
@@ -55,7 +57,7 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
     let source = name(&query["score_source_id"])?;
     let field = name(&query["score_field"])?;
     let mode = match definition["fixture"].as_str() {
-        Some("pit_ic_v1" | "pit_ic_late_v1") => "synthetic_pit_ic",
+        Some("pit_ic_v1" | "pit_ic_late_v1" | "weighted_difference_v1") => "synthetic_pit_ic",
         Some("portfolio_v1") => "synthetic_portfolio_replay",
         _ => anyhow::bail!("integrity_failed"),
     };
@@ -75,6 +77,48 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
             && records.iter().all(|r| r["key"]["field"] == field),
         "integrity_failed"
     );
+    if definition["fixture"] == "weighted_difference_v1" {
+        let formula: Value =
+            serde_json::from_str(documents.get("formula").context("integrity_failed")?.0)?;
+        let raw: Value =
+            serde_json::from_str(documents.get("raw_signals").context("integrity_failed")?.0)?;
+        let raw_source = "SYNTHETIC_FACTOR_RECIPE_RAW_SOURCE";
+        let ast = json!({"op":"subtract",
+            "left":{"op":"multiply","parameter":"left_weight","input":{"op":"input_field","source_id":raw_source,"field":"raw_a"}},
+            "right":{"op":"multiply","parameter":"right_weight","input":{"op":"input_field","source_id":raw_source,"field":"raw_b"}}});
+        let parameters = json!({"left_weight":1,"right_weight":1});
+        let factor_sha =
+            policy::digest(&json!({"version":FORMULA_VERSION,"ast":ast,"parameters":parameters}));
+        ensure!(
+            formula
+                == json!({"version":FORMULA_VERSION,"ast":ast,"parameters":parameters,
+            "ast_sha256":policy::digest(&ast),"parameters_sha256":policy::digest(&parameters),"factor_sha256":factor_sha})
+                && source == format!("SYNTHETIC_FACTOR_RECIPE_SCORE_{factor_sha}")
+                && field == "generated_weighted_difference"
+                && raw["schema_version"] == 1
+                && raw["mode"] == "synthetic_asof"
+                && raw["source_id"] == raw_source,
+            "integrity_failed"
+        );
+        let data_documents = documents
+            .iter()
+            .filter(|(slot, _)| ["prices", "raw_signals", "roster"].contains(&slot.as_str()))
+            .map(|(slot, (_, sha))| json!({"slot":slot,"sha256":sha}))
+            .collect::<Vec<_>>();
+        ensure!(data_documents.len() == 3, "integrity_failed");
+        let data_sha =
+            policy::digest(&json!({"version":FORMULA_DATA_VERSION,"documents":data_documents}));
+        return Ok(
+            json!({"schema_version":1,"scope":"synthetic_input_factor_identity","canonicalization_version":FORMULA_VERSION,
+            "factor_sha256":factor_sha,"factor_ast":ast,"parameters":parameters,"matching_level":"source_qualified_formula_and_parameters","formula_status":"known_fixed_expression",
+            "data_version":{"version":FORMULA_DATA_VERSION,"sha256":data_sha,"documents":data_documents},"score_snapshot_sha256":scores_sha,
+            "fingerprint_basis":{
+                "factor_sha256":"SHA-256 of canonical JSON {version, ast, parameters}: the archived source-qualified fixed generating expression and its integer weights.",
+                "data_version_sha256":"SHA-256 of canonical JSON {version, documents}: exact original prices, raw_signals and roster byte hashes sorted by slot; query, formula and generated artifacts are excluded.",
+                "score_snapshot_sha256":"SHA-256 of exact generated scores UTF-8 bytes; this is a synthetic derived artifact, not proof of historical market publication."},
+            "synthetic_only":true,"research_validated":false,"deployment_permitted":false}),
+        );
+    }
     let ast = json!({"op":"input_field","source_id":source,"field":field});
     let factor_sha = policy::digest(&json!({"version":FACTOR_VERSION,"ast":ast}));
     // BTreeMap fixes lexical slot order. Query contains evaluation/protocol choices,
@@ -116,6 +160,57 @@ pub(crate) fn for_fixture(fixture: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn weighted_expression_identity_binds_parameters_and_only_original_data() {
+        let identity = for_fixture("weighted_difference_v1").unwrap();
+        assert_eq!(identity["formula_status"], "known_fixed_expression");
+        assert_eq!(
+            identity["matching_level"],
+            "source_qualified_formula_and_parameters"
+        );
+        assert_eq!(
+            identity["parameters"],
+            json!({"left_weight":1,"right_weight":1})
+        );
+        assert_eq!(identity["factor_ast"]["left"]["input"]["field"], "raw_a");
+        assert_eq!(identity["factor_ast"]["right"]["input"]["field"], "raw_b");
+        assert_eq!(
+            identity["factor_sha256"],
+            "e0c6a8a305667825036b393d3761ccf16b00c0fd9fce08578c81aacaea9153eb"
+        );
+        assert_eq!(
+            identity["factor_sha256"],
+            policy::digest(
+                &json!({"version":FORMULA_VERSION,"ast":identity["factor_ast"],"parameters":identity["parameters"]})
+            )
+        );
+        let documents = identity["data_version"]["documents"].as_array().unwrap();
+        assert_eq!(
+            documents
+                .iter()
+                .map(|d| d["slot"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            vec!["prices", "raw_signals", "roster"]
+        );
+        assert_eq!(
+            identity["data_version"]["sha256"],
+            policy::digest(&json!({"version":FORMULA_DATA_VERSION,"documents":documents}))
+        );
+        let mut frozen = definition("weighted_difference_v1");
+        assert_eq!(super::identity(&frozen).unwrap(), identity);
+        let mut formula = document(&frozen, "formula");
+        formula["parameters"]["left_weight"] = json!(2);
+        replace_document(&mut frozen, "formula", policy::canonical(&formula));
+        assert!(super::identity(&frozen).is_err());
+        assert!(from_checked_inputs(&frozen).is_err());
+        for fixture in ["pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"] {
+            let old = for_fixture(fixture).unwrap();
+            assert_eq!(old["canonicalization_version"], FACTOR_VERSION);
+            assert_eq!(old["formula_status"], "upstream_generation_unknown");
+            assert!(old.get("parameters").is_none());
+            assert_ne!(old["factor_sha256"], identity["factor_sha256"]);
+        }
+    }
     fn definition(fixture: &str) -> Value {
         json!({"schema_version":1,"scope":"synthetic_research_recipe","provenance":crate::PROVENANCE,
             "fixture":fixture,"inputs":research_fixtures::fixture_inputs(fixture).unwrap(),

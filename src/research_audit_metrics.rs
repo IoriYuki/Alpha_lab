@@ -6,7 +6,14 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs::File, io::Read, sync::OnceLock};
 
-pub const VERIFIER_VERSION: &str = "research-audit-metrics-v1";
+pub const VERIFIER_VERSION: &str = "research-audit-metrics-v2";
+pub(crate) fn version_for(definition: &Value) -> &'static str {
+    if definition["fixture"] == "weighted_difference_v1" {
+        VERIFIER_VERSION
+    } else {
+        "research-audit-metrics-v1"
+    }
+}
 const QLIB: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 const TOLERANCE: f64 = 1e-12;
 static EXECUTABLE_SHA: OnceLock<String> = OnceLock::new();
@@ -87,6 +94,48 @@ fn sources(fixture: &str) -> Result<Vec<Source>> {
                 "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6"
             ),
         ],
+        "weighted_difference_v1" => vec![
+            source!(
+                "query",
+                "examples/research/factor-recipe/query.generated.json",
+                "8f68d567080b7a942c5a7774826510d527681ad4c07981dac63dcea90575101d"
+            ),
+            source!(
+                "roster",
+                "examples/research/pit-ic/roster.synthetic.json",
+                "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b"
+            ),
+            source!(
+                "scores",
+                "examples/research/factor-recipe/scores.generated.json",
+                "6f7ce8da1ab3b9c3b13a729697c6f87cbb9a1aa7fa00fbdc4a2c0ff24c2bb87f"
+            ),
+            source!(
+                "prices",
+                "examples/research/pit-ic/prices.synthetic.json",
+                "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e"
+            ),
+            source!(
+                "raw_signals",
+                "examples/research/factor-recipe/raw-signals.synthetic.json",
+                "9e551e6194f7ce117e9b607ffb3954b90a0bfa6e6fca3735ffa98acb5a266f3e"
+            ),
+            source!(
+                "base_query",
+                "examples/research/pit-ic/query.synthetic.json",
+                "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b"
+            ),
+            source!(
+                "formula",
+                "examples/research/factor-recipe/formula.generated.json",
+                "632f9f78a1f4df507ca28e0dc2e5f0a0792fa26339f330a064c367e39b47b81b"
+            ),
+            source!(
+                "lineage",
+                "examples/research/factor-recipe/lineage.generated.json",
+                "00faa6102c9ac1fa1974ee1796085716b8f10d3af704e3b9f48c41558522076a"
+            ),
+        ],
         _ => anyhow::bail!("unsupported archived recipe"),
     };
     for source in &sources {
@@ -164,7 +213,10 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
         checked_manifest(&definition[name])?;
     }
     let manifest = &definition["recipe"]["manifest"];
-    let transformation = if fixture == "pit_ic_late_v1" {
+    let transformation = if fixture == "weighted_difference_v1" {
+        // Metadata only: arithmetic below does not call this generator or its worker.
+        crate::research_weighted_difference::transformation()?
+    } else if fixture == "pit_ic_late_v1" {
         json!({"version":1,"kind":"first_score_received_after_decision","base_fixture":"pit_ic_v1",
             "record_index":0,"received_at_utc_s":301,
             "serialization":"single_literal_replacement_preserving_other_source_bytes","query_digest_rebound":true})
@@ -174,7 +226,7 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
     ensure!(
         *manifest
             == json!({"id":fixture,"version":1,
-        "calculator":if fixture=="portfolio_v1" {"asof::portfolio::evaluate"} else {"asof::pit_ic::evaluate"},
+        "calculator":match fixture {"portfolio_v1"=>"asof::portfolio::evaluate","weighted_difference_v1"=>"research_weighted_difference::evaluate",_=>"asof::pit_ic::evaluate"},
         "inputs_sha256":definition["inputs"]["sha256"],"transformation":transformation}),
         "unsupported recipe version or transformation"
     );
@@ -283,7 +335,7 @@ impl Audit {
         );
     }
     fn finish(self, definition: &Value, result: &Value) -> Value {
-        json!({"schema_version":1,"scope":"synthetic_metric_audit","verifier_version":VERIFIER_VERSION,
+        json!({"schema_version":1,"scope":"synthetic_metric_audit","verifier_version":version_for(definition),
             "method":self.method,"verdict":if self.mismatch {"mismatch"} else if self.blocked {"blocked"} else {"matched"},
             "checks":self.checks,"verified_metrics":self.metrics,
             "definition_sha256":policy::digest(definition),"result_sha256":policy::digest(result),
@@ -381,6 +433,105 @@ fn ranks(values: &[f64]) -> Vec<f64> {
             below as f64 + (equal as f64 + 1.0) / 2.0
         })
         .collect()
+}
+
+/// Separate integer oracle for the one archived expression. It never invokes the
+/// author Python generator or consumes reported scores as calculation inputs.
+fn verify_weighted(sources: &[Source], result: &Value, audit: &mut Audit) -> Result<()> {
+    audit.method = "independent_weighted_difference_pit_oracle";
+    ensure!(sources.len() == 8, "incomplete fixed formula originals");
+    let values = sources
+        .iter()
+        .map(|s| serde_json::from_str::<Value>(&s.content))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let (roster, raw, base, formula) = (&values[1], &values[4], &values[5], &values[6]);
+    let source = "SYNTHETIC_FACTOR_RECIPE_RAW_SOURCE";
+    let ast = json!({"op":"subtract",
+        "left":{"op":"multiply","parameter":"left_weight","input":{"op":"input_field","source_id":source,"field":"raw_a"}},
+        "right":{"op":"multiply","parameter":"right_weight","input":{"op":"input_field","source_id":source,"field":"raw_b"}}});
+    let parameters = json!({"left_weight":1,"right_weight":1});
+    let factor = policy::digest(
+        &json!({"version":"weighted-raw-difference-v1","ast":ast,"parameters":parameters}),
+    );
+    let expected_formula = json!({"version":"weighted-raw-difference-v1","ast":ast,"parameters":parameters,
+        "ast_sha256":policy::digest(&ast),"parameters_sha256":policy::digest(&parameters),"factor_sha256":factor});
+    audit.check("fixed_generating_expression",expected_formula,formula.clone(),false,"The archived expression is the recognized source-qualified raw_a minus raw_b, with both fixed weights equal to one.");
+    ensure!(
+        raw["schema_version"] == 1 && raw["mode"] == "synthetic_asof" && raw["source_id"] == source,
+        "unknown original raw namespace"
+    );
+    let decision = u64_field(base, "decision_utc_s")?;
+    let period = u64_field(base, "score_period_end_utc_s")?;
+    let members = roster["members"]
+        .as_array()
+        .context("missing original roster")?
+        .iter()
+        .map(|m| m.as_str().context("invalid original member"))
+        .collect::<Result<BTreeSet<_>>>()?;
+    ensure!(
+        members.len() == 3 && rows(raw)?.len() == 6,
+        "incomplete raw coverage"
+    );
+    let mut scores = Vec::new();
+    let mut lineage = Vec::new();
+    for member in members {
+        let mut operands = Vec::new();
+        for field in ["raw_a", "raw_b"] {
+            let records = rows(raw)?
+                .iter()
+                .filter(|r| {
+                    r["key"]["instrument"] == member
+                        && r["key"]["field"] == field
+                        && r["key"]["period_end_utc_s"] == period
+                })
+                .collect::<Vec<_>>();
+            ensure!(records.len() == 1, "missing or duplicated raw operand");
+            let row = records[0];
+            let number = row["value"]
+                .as_i64()
+                .context("raw operand is not an integer")?;
+            let published = u64_field(row, "published_at_utc_s")?;
+            let received = u64_field(row, "received_at_utc_s")?;
+            ensure!(
+                row["revision"] == 1
+                    && row["state"] == "value"
+                    && (-1_000_000..=1_000_000).contains(&number)
+                    && period <= published
+                    && published <= received
+                    && received <= decision,
+                "raw operand clock or value not admitted"
+            );
+            operands.push((number, published, received));
+        }
+        let score = operands[0]
+            .0
+            .checked_sub(operands[1].0)
+            .context("independent integer overflow")?;
+        let published = operands[0].1.max(operands[1].1);
+        let received = operands[0].2.max(operands[1].2);
+        scores.push(json!({"key":{"instrument":member,"field":"generated_weighted_difference","period_end_utc_s":period},
+            "revision":1,"published_at_utc_s":published,"received_at_utc_s":received,"state":"value","value":score}));
+        lineage.push(json!({"instrument":member,"raw_fields":["raw_a","raw_b"],"raw_revisions":[1,1],"published_at_utc_s":published,"received_at_utc_s":received}));
+    }
+    let score_source = format!("SYNTHETIC_FACTOR_RECIPE_SCORE_{factor}");
+    let expected_scores = json!({"schema_version":1,"mode":"synthetic_asof","source_id":score_source,"records":scores});
+    let score_sha = policy::digest(&expected_scores);
+    let mut expected_query = base.clone();
+    expected_query["score_source_id"] = json!(score_source);
+    expected_query["score_field"] = json!("generated_weighted_difference");
+    expected_query["score_snapshot_sha256"] = json!(score_sha);
+    audit.check("generated_score_snapshot",expected_scores,values[2].clone(),true,"Independent checked integer subtraction and maximum original input clocks reproduce every derived score and member.");
+    audit.check("generated_score_snapshot_sha256",json!(score_sha),json!(policy::hash(sources[2].content.as_bytes())),false,"The independently reconstructed canonical score bytes match the archived generated artifact.");
+    audit.check("generated_score_lineage",json!(lineage),values[7].clone(),true,"Both raw fields and revisions, and their separate publication and receipt maxima, remain bound per member.");
+    audit.check("generated_query",expected_query,values[0].clone(),false,"Only the generated score namespace, field and digest replace the original PIT template bindings.");
+    if audit.mismatch {
+        return Ok(());
+    }
+    // This existing separate PIT oracle is fed frozen score originals only after
+    // exact equality to the independently reconstructed raw-field scores above.
+    verify_pit(&sources[..4], result, audit)?;
+    audit.method = "independent_weighted_difference_pit_oracle";
+    Ok(())
 }
 
 fn verify_pit(sources: &[Source], result: &Value, audit: &mut Audit) -> Result<()> {
@@ -780,6 +931,8 @@ pub fn verify(definition: &Value, result: &Value) -> Result<Value> {
     }
     let outcome = if definition["fixture"] == "portfolio_v1" {
         verify_portfolio(definition, &sources, result, &mut audit)
+    } else if definition["fixture"] == "weighted_difference_v1" {
+        verify_weighted(&sources, result, &mut audit)
     } else {
         verify_pit(&sources, result, &mut audit)
     };
@@ -792,6 +945,75 @@ pub fn verify(definition: &Value, result: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn weighted_oracle_starts_from_raw_operands_and_detects_forged_receipt() {
+        let (definition, result) = example("weighted_difference_v1");
+        let audit = verify(&definition, &result).unwrap();
+        assert_eq!(audit["verdict"], "matched", "{audit:#}");
+        assert_eq!(
+            audit["method"],
+            "independent_weighted_difference_pit_oracle"
+        );
+        assert_eq!(audit["verifier_version"], VERIFIER_VERSION);
+        for metric in [
+            "generated_score_snapshot",
+            "generated_score_lineage",
+            "pearson_ic",
+            "rank_ic",
+        ] {
+            assert!(audit["verified_metrics"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(metric)));
+        }
+        let mut forged = result.clone();
+        forged["worker_input"]["observations"][0]["score"] = json!(100);
+        forged["calculation"]["periods"][0]["pearson_ic"] = json!(1.0);
+        assert_eq!(verify(&definition, &forged).unwrap()["verdict"], "mismatch");
+        // Unit-level negative deliberately bypasses the release gate to prove the
+        // oracle derives values from raw operands instead of parroting score output.
+        let mut originals = sources("weighted_difference_v1").unwrap();
+        let mut raw: Value = serde_json::from_str(&originals[4].content).unwrap();
+        raw["records"][0]["value"] = json!(5);
+        originals[4].content = policy::canonical(&raw);
+        let mut independent = Audit::new();
+        verify_weighted(&originals, &result, &mut independent).unwrap();
+        assert!(independent.mismatch);
+        let score_check = independent
+            .checks
+            .iter()
+            .find(|c| c["id"] == "generated_score_snapshot")
+            .unwrap();
+        assert_eq!(score_check["expected"]["records"][0]["value"], 2);
+        assert!(!independent.metrics.contains(&"pearson_ic".to_owned()));
+        raw["records"][0]["received_at_utc_s"] = json!(301);
+        originals[4].content = policy::canonical(&raw);
+        assert!(verify_weighted(&originals, &result, &mut Audit::new()).is_err());
+    }
+    #[test]
+    fn changed_weighted_originals_block_and_legacy_verifier_versions_remain_v1() {
+        let (definition, result) = example("weighted_difference_v1");
+        for slot in ["raw_signals", "formula", "lineage"] {
+            let mut changed = definition.clone();
+            let document = changed["inputs"]["documents"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|d| d["slot"] == slot)
+                .unwrap();
+            document["content"] = json!("{}");
+            document["bytes"] = json!(2);
+            document["sha256"] = json!(policy::hash(b"{}"));
+            changed["inputs"]["sha256"] = json!(policy::digest(&changed["inputs"]["documents"]));
+            assert_eq!(verify(&changed, &result).unwrap()["verdict"], "blocked");
+        }
+        for fixture in ["pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"] {
+            assert_eq!(
+                version_for(&json!({"fixture":fixture})),
+                "research-audit-metrics-v1"
+            );
+        }
+    }
     fn example(fixture: &str) -> (Value, Value) {
         let definition =
             crate::research_fixtures::definition("Independent audit test", fixture, 2).unwrap();

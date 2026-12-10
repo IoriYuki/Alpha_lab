@@ -65,3 +65,8 @@ attempt to cite an archived calculation. Keep declarations, actual measurements
 and missing metrics distinct. When `plan_research` is enabled, supply a mechanism and a
 falsifying observation, inspect the returned budget and references, then use the
 existing submission and approval process only if further work is warranted.
+
+For a persisted two-field factor experiment, select `weighted_difference_v1`.
+Its definition freezes the source fields and the two unit weights. Preserve the
+run ID and approved definition digest, then cite the exact attempt and result
+digest when reporting the IC. A different set of weights changes the experiment.

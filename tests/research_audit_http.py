@@ -196,6 +196,19 @@ class ResearchAuditHttpTests(unittest.TestCase):
                 self.assertEqual(self.h.get(run["run_id"], owner=AUTHOR), run)
                 self.assertFalse(sentinel.exists())
 
+    def test_weighted_factor_review_reconstructs_score_from_archived_operands(self):
+        self.start()
+        run = self.completed("weighted_difference_v1", "weighted-audit")
+        assigned = self.assign(run)
+        verified = self.verify(assigned)
+        metrics = verified["verification"]["metrics"]
+        self.assertEqual(metrics["method"], "independent_weighted_difference_pit_oracle")
+        self.assertEqual(metrics["verifier_version"], "research-audit-metrics-v2")
+        self.assertTrue({"generated_score_snapshot", "generated_score_lineage", "pearson_ic", "rank_ic"}
+                        .issubset(metrics["verified_metrics"]))
+        self.assertEqual(verified["evidence"]["result_sha256"], run["manifest"]["result_sha256"])
+        self.assertEqual(self.verify(assigned)["verification_sha256"], verified["verification_sha256"])
+
     def test_roles_ownership_and_separate_capabilities(self):
         self.start()
         run = self.completed("pit_ic_v1", "role-separation")

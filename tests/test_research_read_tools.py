@@ -163,7 +163,7 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(value["research_validated"],False)
             self.assertIs(value["deployment_permitted"],False)
             datasets = {dataset["fixture"]:dataset for dataset in value["datasets"]}
-            self.assertEqual(set(datasets),{"pit_ic_v1","pit_ic_late_v1","portfolio_v1"})
+            self.assertEqual(set(datasets),{"pit_ic_v1","pit_ic_late_v1","portfolio_v1","weighted_difference_v1"})
             for dataset in datasets.values():
                 self.assertEqual(dataset["real_data_rights"],"not_assessed")
                 self.assertIsNone(dataset["real_data_coverage"])
@@ -190,6 +190,16 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
             query = (ROOT / ordinary["query"]["source"]).read_bytes()
             derived_query = query.replace(hashlib.sha256(scores).hexdigest().encode(),derived_sha.encode(),1)
             self.assertEqual(late["query"]["fixture_document_sha256"],hashlib.sha256(derived_query).hexdigest())
+            weighted = datasets["weighted_difference_v1"]
+            self.assertEqual([doc["slot"] for doc in weighted["documents"]],
+                             ["query","roster","scores","prices","raw_signals","base_query","formula","lineage"])
+            self.assertEqual(weighted["derivation"]["parameters"],{"left_weight":1,"right_weight":1})
+            self.assertEqual(weighted["derivation"]["generation_policy"],"recompute_after_approval_require_exact_frozen_outputs")
+            for doc in weighted["documents"]:
+                expected = "embedded_generated_reference" if doc["slot"] in ("query","scores","formula","lineage") else "embedded_original"
+                self.assertEqual(doc["materialization"],expected)
+                self.assertEqual(doc["source_sha256"],doc["fixture_document_sha256"])
+                self.assertEqual(doc["source_bytes"],doc["fixture_document_bytes"])
             for args in ({"path":"/etc/passwd"},{"fixture":"pit_ic_v1"},{"input":{}},{"limit":1}):
                 await self.rejected(session,"list_datasets",args)
             self.assertEqual(self.unwrap(await session.call_tool("list_datasets",{})),value)
@@ -249,6 +259,50 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("PRIVATE_FOREIGN",str(error))
         self.assertEqual(self.fixture.ledger(),before)
         self.assertEqual([self.h.get(run["run_id"],owner=history.OWNER) for run in (successful,late,portfolio,pending)],original)
+
+    async def test_weighted_formula_sources_and_result_bindings_fail_closed(self):
+        self.fixture.start()
+        run = self.fixture.completed("weighted_difference_v1","weighted-schema","Fixed formula schema boundary")
+        self.h.stop()
+        changed = []
+        for change in ("source", "slot", "bytes", "digest", "formula", "binding", "binding_type", "transformation"):
+            value = copy.deepcopy(run)
+            documents = value["definition"]["inputs"]["documents"]
+            if change == "source":
+                documents[6]["source"] = "/private/" + TOKEN
+            elif change == "slot":
+                documents[6]["slot"] = "scores"
+            elif change == "bytes":
+                documents[6]["bytes"] += 1
+            elif change == "digest":
+                documents[6]["sha256"] = "0" * 64
+            elif change == "formula":
+                formula = json.loads(documents[6]["content"])
+                formula["parameters"]["left_weight"] = 2
+                raw = json.dumps(formula,separators=(",",":"),sort_keys=True).encode()
+                documents[6].update(content=raw.decode(),bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
+                                    embedded_source_sha256=hashlib.sha256(raw).hexdigest())
+                value["definition"]["inputs"]["sha256"] = hashlib.sha256(
+                    json.dumps(documents,separators=(",",":"),sort_keys=True).encode()).hexdigest()
+            elif change in ("binding", "binding_type"):
+                if change == "binding_type":
+                    value["result"]["bindings"]["schema_version"] = True
+                else:
+                    value["result"]["bindings"]["score_source_id"] = "SYNTHETIC_FACTOR_RECIPE_SCORE_" + "0" * 64
+                value["attempts"][0]["result"] = copy.deepcopy(value["result"])
+            else:
+                value["definition"]["recipe"]["manifest"]["transformation"]["generated_slots"] = ["query"] * 4
+            changed.append(value)
+        responses = iter([(200,value) for value in changed] + [(200,run)])
+        with transport.endpoint(lambda *_:next(responses)) as (origin,calls):
+            async with self.client(origin=origin,token=TOKEN) as session:
+                for _ in changed:
+                    error = await self.rejected(session,"get_backtest_results",{"run_id":run["run_id"],"attempt":1})
+                    self.assertNotIn(TOKEN,str(error))
+                value = self.unwrap(await session.call_tool("get_backtest_results",{"run_id":run["run_id"],"attempt":1}))
+                self.assertEqual(value["definition"]["formula"]["parameters"],{"left_weight":1,"right_weight":1})
+                self.assertEqual(value["result"]["bindings"],run["result"]["bindings"])
+            self.assertEqual(len(calls),len(changed)+1)
 
     async def test_unbound_or_secret_bearing_upstream_cannot_escape_the_projection(self):
         self.fixture.start()

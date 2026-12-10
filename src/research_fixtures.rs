@@ -1,12 +1,17 @@
 //! Frozen, embedded synthetic recipes. This is not a scientific admission authority.
-use crate::{asof, policy, research, PROVENANCE};
+use crate::{asof, policy, research, research_weighted_difference, PROVENANCE};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, sync::OnceLock};
 
 const POLICY_VERSION: &str = "synthetic-research-recipes-v1";
-pub(crate) const FIXTURES: [&str; 3] = ["pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"];
+pub(crate) const FIXTURES: [&str; 4] = [
+    "pit_ic_v1",
+    "pit_ic_late_v1",
+    "portfolio_v1",
+    "weighted_difference_v1",
+];
 const QLIB_COMMIT: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 const REQUIREMENTS: &str = include_str!("../workers/qlib_ic/requirements.txt");
 const PIT_QUERY: &str = include_str!("../examples/research/pit-ic/query.synthetic.json");
@@ -110,6 +115,14 @@ fn recipe(fixture: &str) -> Result<Recipe> {
             ],
             transformation: Value::Null,
         },
+        "weighted_difference_v1" => Recipe {
+            calculator: "research_weighted_difference::evaluate",
+            documents: research_weighted_difference::DOCUMENTS
+                .iter()
+                .map(|(slot, source, content)| Document::new(slot, source, content))
+                .collect(),
+            transformation: research_weighted_difference::transformation()?,
+        },
         _ => anyhow::bail!("unsupported synthetic research fixture"),
     };
     if fixture == "pit_ic_late_v1" {
@@ -163,7 +176,11 @@ pub fn dataset_catalog() -> Result<Value> {
             .documents
             .iter()
             .map(|document| {
-                let materialization = if document.original == document.content {
+                let materialization = if fixture == "weighted_difference_v1"
+                    && ["query", "scores", "formula", "lineage"].contains(&document.slot)
+                {
+                    "embedded_generated_reference"
+                } else if document.original == document.content {
                     "embedded_original"
                 } else {
                     "derived_in_memory"
@@ -215,7 +232,7 @@ pub(crate) fn check_audit_inputs(definition: &Value) -> Result<()> {
     Ok(())
 }
 
-fn executable_identity() -> Result<Value> {
+pub(crate) fn executable_identity() -> Result<Value> {
     if let Some(value) = EXECUTABLE.get() {
         return Ok(value.clone());
     }
@@ -254,7 +271,7 @@ fn runtime_versions() -> Value {
     json!({"python": "3.12.14", "numpy": "2.3.5", "pandas": "2.2.3", "scipy": "1.17.0"})
 }
 
-fn source_manifest() -> Value {
+fn source_manifest(fixture: &str) -> Value {
     let files: [(&str, &[u8]); 10] = [
         ("Cargo.toml", include_bytes!("../Cargo.toml")),
         ("Cargo.lock", include_bytes!("../Cargo.lock")),
@@ -270,10 +287,19 @@ fn source_manifest() -> Value {
         ("src/asof/portfolio.rs", include_bytes!("asof/portfolio.rs")),
         ("src/asof/execution.rs", include_bytes!("asof/execution.rs")),
     ];
-    json!(files
+    let mut manifest = files
         .into_iter()
         .map(|(path, bytes)| json!({"path":path, "sha256":policy::hash(bytes)}))
-        .collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    if fixture == "weighted_difference_v1" {
+        manifest.extend([
+            json!({"path":"src/research_weighted_difference.rs",
+                "sha256":policy::hash(include_bytes!("research_weighted_difference.rs"))}),
+            json!({"path":"integrations/factor_recipe/cli.py",
+                "sha256":policy::hash(include_bytes!("../integrations/factor_recipe/cli.py"))}),
+        ]);
+    }
+    json!(manifest)
 }
 
 fn environment(fixture: &str) -> Value {
@@ -332,7 +358,7 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
         "inputs_sha256":inputs["sha256"], "transformation":recipe.transformation});
     let recipe = json!({"sha256":policy::digest(&recipe_body), "manifest":recipe_body});
     let code_body = json!({"package":env!("CARGO_PKG_NAME"), "package_version":env!("CARGO_PKG_VERSION"),
-        "executable":executable_identity()?, "embedded_source_manifest":source_manifest()});
+        "executable":executable_identity()?, "embedded_source_manifest":source_manifest(fixture)});
     let code = json!({"sha256":policy::digest(&code_body), "manifest":code_body});
     let environment = environment(fixture);
     let policy_body = json!({"version":POLICY_VERSION, "preflight_version":research::POLICY_VERSION,
@@ -401,7 +427,9 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         .iter()
         .map(|doc| doc.content.as_bytes())
         .collect();
-    let receipt = if fixture == "portfolio_v1" {
+    let receipt = if fixture == "weighted_difference_v1" {
+        research_weighted_difference::evaluate()?
+    } else if fixture == "portfolio_v1" {
         let rosters = bytes[1..4]
             .iter()
             .map(|bytes| bytes.to_vec())
@@ -476,6 +504,14 @@ mod tests {
             derived,
             [("pit_ic_late_v1", "query"), ("pit_ic_late_v1", "scores")]
         );
+        let generated: Vec<_> = entries.last().unwrap()["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|doc| doc["materialization"] == "embedded_generated_reference")
+            .map(|doc| doc["slot"].as_str().unwrap())
+            .collect();
+        assert_eq!(generated, ["query", "scores", "formula", "lineage"]);
     }
 
     #[test]
@@ -495,6 +531,56 @@ mod tests {
         let mut unknown = definition("Scope", "portfolio_v1", 1).unwrap();
         unknown["fixture"] = json!("market_data");
         assert!(check_audit_inputs(&unknown).is_err());
+    }
+
+    #[test]
+    fn weighted_recipe_freezes_generation_inputs_and_preserves_pit_receipt() {
+        let frozen = definition("Fixed generated factor", "weighted_difference_v1", 1).unwrap();
+        let documents = frozen["inputs"]["documents"].as_array().unwrap();
+        let slots: Vec<_> = documents
+            .iter()
+            .map(|d| d["slot"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            slots,
+            [
+                "query",
+                "roster",
+                "scores",
+                "prices",
+                "raw_signals",
+                "base_query",
+                "formula",
+                "lineage"
+            ]
+        );
+        let transform = &frozen["recipe"]["manifest"]["transformation"];
+        assert_eq!(
+            transform["parameters"],
+            json!({"left_weight":1,"right_weight":1})
+        );
+        assert_eq!(transform["budget_units_per_attempt"], 1);
+        assert_eq!(frozen["preflight"]["receipt"]["contract_status"], "blocked");
+        check_audit_inputs(&frozen).unwrap();
+        let receipt = execute(&frozen).unwrap();
+        assert_eq!(receipt["scope"], "synthetic_pit_ic");
+        assert_eq!(receipt["status"], "computed");
+        assert!(receipt.get("generation").is_none());
+        assert_eq!(receipt["calculation"]["runtime"], runtime_versions());
+        for index in [0, 2, 4, 6, 7] {
+            let mut changed = frozen.clone();
+            let doc = &mut changed["inputs"]["documents"][index];
+            let content = format!("{}\n", doc["content"].as_str().unwrap());
+            doc["sha256"] = json!(policy::hash(content.as_bytes()));
+            doc["bytes"] = json!(content.len());
+            doc["content"] = json!(content);
+            changed["inputs"]["sha256"] = json!(policy::digest(&changed["inputs"]["documents"]));
+            assert!(execute(&changed).is_err());
+            assert!(check_audit_inputs(&changed).is_err());
+        }
+        let mut changed = frozen;
+        changed["recipe"]["manifest"]["transformation"]["parameters"]["left_weight"] = json!(2);
+        assert!(execute(&changed).is_err());
     }
 
     #[test]

@@ -151,7 +151,7 @@ pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value
     ensure!(
         question == candidate.question
             && text(question, 500)
-            && matches!(fixture, "pit_ic_v1" | "pit_ic_late_v1" | "portfolio_v1")
+            && crate::research_fixtures::FIXTURES.contains(&fixture)
             && matches!(
                 state,
                 "succeeded" | "blocked" | "failed" | "interrupted" | "cancelled"
@@ -182,6 +182,7 @@ pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value
         _=>match error {
             Some("approval_expired")=>"Approval expired before successful publication; consult work_units for whether execution had started.",
             Some("lease_expired")=>"The execution lease expired; no successful result was published.",
+            Some("worker_build_mismatch")=>"The frozen worker build differs from the running service; this queued attempt was closed before execution without spending its reserved unit.",
             _=>"The fixed synthetic worker failed; this attempt remains visible even after a later retry.",
         }
     };
@@ -217,10 +218,7 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
     }
     if let Some(fixture) = &request.fixture {
         ensure!(
-            matches!(
-                fixture.as_str(),
-                "pit_ic_v1" | "pit_ic_late_v1" | "portfolio_v1"
-            ),
+            crate::research_fixtures::FIXTURES.contains(&fixture.as_str()),
             "invalid_input"
         );
     }
@@ -457,6 +455,23 @@ pub(super) fn scan_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn registered_weighted_recipe_coexists_with_old_terminal_history() {
+        let db = database();
+        let old = failed(&db, "owner", "Shared question", "pit_ic_v1");
+        let generated = failed(&db, "owner", "Shared question", "weighted_difference_v1");
+        let page = find(&db, "owner", json!({"query":"Shared question"}));
+        assert_eq!(page["matches"].as_array().unwrap().len(), 2);
+        assert_eq!(page["matches"][0]["run_id"], generated);
+        assert_eq!(page["matches"][1]["run_id"], old);
+        let selected = find(
+            &db,
+            "owner",
+            json!({"fixture":"weighted_difference_v1","status":"failed"}),
+        );
+        assert_eq!(selected["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(selected["matches"][0]["run_id"], generated);
+    }
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(research_runs::SCHEMA).unwrap();

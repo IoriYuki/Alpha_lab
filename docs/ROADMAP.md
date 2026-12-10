@@ -7,6 +7,10 @@ research planning, dataset and attempt reads, formula provenance, three fixed pa
 settings and a paired portfolio cost comparison. Each check and its original measurement
 scope is listed in the [verification receipt](evidence/research-workflow.synthetic.json).
 
+The fixed `(1,1)` factor has since joined the durable run catalog. Its
+approval, exact input and output digests, restart, failure retention and
+independent review are tracked in the [factor acceptance receipt](evidence/durable-factor.synthetic.json).
+
 Revision: 2026-12-09. This is a scoped engineering roadmap, not authorization to run research,
 spend on APIs, acquire data, deploy, trade or alter the formal Register. The original Cloud,
 Site project identity, databases, archives and historical receipts remain protected.
@@ -26,12 +30,12 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 | Data admission engine | Implemented for synthetic PIT slices and historical universe rosters; real-source rights and evidence remain open | [As-of panel builder](RESEARCH_ASOF.md) binds observation bytes and an independently supplied, dated full roster. Next verify source rights and authenticate the manifests for the historical roster and clocks. F2-specific behavior waits for primary evidence. |
 | Factor evaluation | Implemented upstream Qlib component + Rust PIT input construction | [Historical cross-section](PIT_IC.md) binds the original roster, scores, index snapshot and common return interval before invoking Qlib. |
 | P0-B factor catalog | Implemented using the existing Site schema and project MCP server | Three read-only queries passed [isolated D1 acceptance](evidence/factor-catalog.synthetic.json). Hosted catalogs still require explicit grants. |
-| P0-C recoverable research run | Implemented for three fixed synthetic fixtures | [Run contract](RESEARCH_RUNS.md). Independent verification is available for the named synthetic fixtures. |
+| P0-C recoverable research run | Implemented for four fixed synthetic fixtures | The defaults of the weighted-difference factor run through the existing approval, budget and recovery workflow. [Run contract](RESEARCH_RUNS.md) |
 | P0-D audit and negative cases | Implemented for fixed synthetic attempts under a separate reviewer principal | [Audit methods and scope](RESEARCH_AUDIT.md). Broader factor similarity, economic judgment and independent out-of-sample research require additional evidence. |
 | Backtest accounting | Implemented single-round-trip and multi-period fixed-lot synthetic replay using Qlib Position | [Portfolio replay](PORTFOLIO_REPLAY.md) reconciles every fill, carries holdings across dated rosters and values the account at each rebalance. Next verify dated settlement and availability rules against a synthetic trading calendar. Portfolio optimization and market-data acceptance remain open. |
 | Retail tradability | Reuse + adapt + custom; defer | Recheck long-only/unlevered portfolios, cash/sellable holdings, lots, fees, liquidity, limits, suspensions and delistings against adopted dated rules |
 | Evidence governance and marginal alpha | Implemented for a fixed synthetic overlay | [Paired portfolio experiment](RESEARCH_EXPERIMENTS.md) binds both arms to common observations, budget and costs. Attributed net P&L and observed drawdown are available. A sealed market holdout, uncertainty estimates and discovery-rate comparison remain open. |
-| Research proposals and scheduling | Implemented read-only next-action advice over three fixed recipes | A candidate supplies its mechanism and falsifier. The planner checks owner history, active attempts, input/code versions, known late data and budget. Execution requires the existing approval. Economic assessment, autonomous hypothesis generation and live scheduling are deferred. [Planning and runs](RESEARCH_RUNS.md) |
+| Research proposals and scheduling | Implemented read-only next-action advice over the registered fixed recipes | A candidate supplies its mechanism and falsifier. The planner checks owner history, active attempts, input/code versions, known late data and budget. Execution requires the existing approval. Economic assessment, autonomous hypothesis generation and live scheduling are deferred. [Planning and runs](RESEARCH_RUNS.md) |
 | Knowledge and lifecycle | Owner-scoped attempt history, archived input lineage and a reproducible formula for a new synthetic score | [Search and comparison](RESEARCH_HISTORY.md). Existing archived scores retain their original scope. [New experiments](RESEARCH_EXPERIMENTS.md) carry their own expression or fixed portfolio overlay. Lifecycle triggers need adopted monitoring rules and an authorized observation history. |
 | AlphaAgent new-main / QuantaAlpha direct code reuse | Blocked + defer | Missing license text/permission evidence and dependency/runtime verification |
 | Public HTTPS service, deployment, live trading | Defer | Separate operational review and authority; preflight cannot grant either |

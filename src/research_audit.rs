@@ -447,7 +447,8 @@ pub fn verify(
     ensure!(
         metrics["schema_version"] == 1
             && metrics["scope"] == "synthetic_metric_audit"
-            && metrics["verifier_version"] == research_audit_metrics::VERIFIER_VERSION
+            && metrics["verifier_version"]
+                == research_audit_metrics::version_for(&assigned["evidence"]["definition"])
             && matches!(
                 metrics["verdict"].as_str(),
                 Some("matched" | "mismatch" | "blocked")
@@ -485,6 +486,70 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn weighted_v2_verification_preserves_existing_v1_audit_receipts() {
+        let mut runs = db(research_runs::SCHEMA);
+        let mut audit = db(SCHEMA);
+        let old_run = terminal(&mut runs);
+        let old_assignment = assign_run(&mut audit, &runs, &old_run);
+        let old_id = old_assignment["review_id"].as_str().unwrap();
+        let old = verify(
+            &mut audit,
+            &runs,
+            "reviewer",
+            old_id,
+            &verification(&old_run),
+        )
+        .unwrap();
+        assert_eq!(
+            old["verification"]["metrics"]["verifier_version"],
+            "research-audit-metrics-v1"
+        );
+        let run=research_runs::submit(&mut runs,"author",&json!({"idempotency_key":"generated-audit","question":"Audit original weighted operands","fixture":"weighted_difference_v1","budget_units":1})).unwrap();
+        let id = run["run_id"].as_str().unwrap();
+        research_runs::approve(
+            &mut runs,
+            "author",
+            id,
+            run["definition_sha256"].as_str().unwrap(),
+        )
+        .unwrap();
+        research_runs::perform_next(&mut runs).unwrap();
+        let run = research_runs::status(&runs, "author", id).unwrap();
+        assert_eq!(run["status"], "succeeded");
+        let assigned = assign_run(&mut audit, &runs, &run);
+        let review_id = assigned["review_id"].as_str().unwrap();
+        let done = verify(
+            &mut audit,
+            &runs,
+            "reviewer",
+            review_id,
+            &verification(&run),
+        )
+        .unwrap();
+        assert_eq!(done["verdict"], "matched");
+        assert_eq!(
+            done["verification"]["metrics"]["verifier_version"],
+            "research-audit-metrics-v2"
+        );
+        assert_eq!(
+            done["verification"]["metrics"]["method"],
+            "independent_weighted_difference_pit_oracle"
+        );
+        assert_eq!(read(&audit, &runs, "author", old_id).unwrap(), old);
+        assert_eq!(
+            verify(
+                &mut audit,
+                &runs,
+                "reviewer",
+                old_id,
+                &verification(&old_run)
+            )
+            .unwrap(),
+            old
+        );
+        assert_eq!(read(&audit, &runs, "reviewer", review_id).unwrap(), done);
+    }
     fn db(schema: &str) -> Connection {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(schema).unwrap();

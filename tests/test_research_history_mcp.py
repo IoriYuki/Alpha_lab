@@ -277,6 +277,8 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
             blocked = seed_run(port, token, OWNER, "history-late", question, "pit_ic_late_v1", approve=True)
             foreign = seed_run(port, token, OTHER, "foreign", question, approve=True)
             pending = seed_run(port, token, OWNER, "pending", question)
+            weighted = seed_run(port, token, OWNER, "history-weighted", "Fixed generated expression", "weighted_difference_v1", approve=True)
+            self.assertEqual(weighted["status"], "succeeded")
             self.assertEqual((first["status"], second["status"], blocked["status"], foreign["status"], pending["status"]),
                              ("succeeded", "succeeded", "blocked", "succeeded", "awaiting_approval"))
             database = research / "runs.sqlite3"
@@ -286,6 +288,18 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                 return {"run_id": run["run_id"], "attempt": 1}
 
             async with client(origin, grant, True) as session:
+                formula_page = await session.call_tool("search_factor_history", {"anchor":{"fixture":"weighted_difference_v1"}})
+                self.assertFalse(formula_page.isError,formula_page.content)
+                identity = formula_page.structuredContent["identity"]
+                self.assertEqual(identity["parameters"],{"left_weight":1,"right_weight":1})
+                self.assertEqual(identity["formula_status"],"known_fixed_expression")
+                self.assertEqual([doc["slot"] for doc in identity["data_version"]["documents"]],["prices","raw_signals","roster"])
+                self.assertEqual([row["run_id"] for row in formula_page.structuredContent["matches"]],[weighted["run_id"]])
+                formula_compare = await session.call_tool("compare_factors", {"left":selection(weighted),"right":selection(weighted)})
+                self.assertFalse(formula_compare.isError,formula_compare.content)
+                self.assertEqual(formula_compare.structuredContent["status"],"comparable")
+                dimension = next(item for item in formula_compare.structuredContent["dimensions"] if item["id"] == "generating_expression")
+                self.assertEqual(dimension["relation"],"same")
                 result = await session.call_tool("search_research", {
                     "query": question, "fixture": "pit_ic_v1", "status": "succeeded", "limit": 20,
                 })

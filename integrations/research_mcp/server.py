@@ -32,6 +32,16 @@ from pydantic import BaseModel, ConfigDict, Field, Strict, ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "examples" / "research"
+WEIGHTED_SOURCE_PATHS = {
+    "query": "examples/research/factor-recipe/query.generated.json",
+    "roster": "examples/research/pit-ic/roster.synthetic.json",
+    "scores": "examples/research/factor-recipe/scores.generated.json",
+    "prices": "examples/research/pit-ic/prices.synthetic.json",
+    "raw_signals": "examples/research/factor-recipe/raw-signals.synthetic.json",
+    "base_query": "examples/research/pit-ic/query.synthetic.json",
+    "formula": "examples/research/factor-recipe/formula.generated.json",
+    "lineage": "examples/research/factor-recipe/lineage.generated.json",
+}
 MAX_QUERY_BYTES = 65_536
 MAX_INPUT_BYTES = 512 * 1024
 MAX_STDOUT_BYTES = 4 * 1024 * 1024
@@ -136,7 +146,7 @@ CatalogId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 CatalogTimestamp = Annotated[str, Field(max_length=64)]
 RunId = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{32}$")]
 AuditDigest = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{64}$")]
-RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"]
+RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1"]
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
 ReadAttempt = Annotated[int, Strict(), Field(ge=1, le=30)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
@@ -228,14 +238,19 @@ class AdmissionReceipt(CatalogProjection):
     limitations: Annotated[list[Annotated[str, Field(max_length=2048)]], Field(min_length=1, max_length=20)]
 
 
+class WeightedParameters(CatalogProjection):
+    left_weight: Annotated[int, Strict(), Field(ge=1, le=1)]
+    right_weight: Annotated[int, Strict(), Field(ge=1, le=1)]
+
+
 class DatasetDocument(CatalogProjection):
-    slot: Literal["query", "roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes"]
-    source: Annotated[str, Field(pattern=r"^examples/research/(pit-ic|portfolio)/(query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic\.json$")]
+    slot: Literal["query", "roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals", "base_query", "formula", "lineage"]
+    source: Annotated[str, Field(pattern=r"^examples/research/(?:(?:pit-ic|portfolio)/(?:query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic|factor-recipe/(?:raw-signals\.synthetic|(?:query|scores|formula|lineage)\.generated))\.json$")]
     source_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
     source_sha256: CatalogHash
     fixture_document_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
     fixture_document_sha256: CatalogHash
-    materialization: Literal["embedded_original", "derived_in_memory"]
+    materialization: Literal["embedded_original", "embedded_generated_reference", "derived_in_memory"]
 
 
 class DatasetDerivation(CatalogProjection):
@@ -248,11 +263,32 @@ class DatasetDerivation(CatalogProjection):
     query_digest_rebound: Literal[True]
 
 
+class WeightedDatasetDerivation(CatalogProjection):
+    version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    kind: Literal["weighted_raw_difference"]
+    formula_version: Literal["weighted-raw-difference-v1"]
+    formula_slot: Literal["formula"]
+    raw_slot: Literal["raw_signals"]
+    base_query_slot: Literal["base_query"]
+    generated_slots: Annotated[list[Literal["query", "scores", "formula", "lineage"]], Field(min_length=4, max_length=4)]
+    parameters: WeightedParameters
+    factor_sha256: CatalogHash
+    ast_sha256: CatalogHash
+    parameters_sha256: CatalogHash
+    creator_source_sha256: CatalogHash
+    adapter_sha256: CatalogHash
+    generator_worker_sha256: CatalogHash
+    generation_input_sha256: CatalogHash
+    generation_policy: Literal["recompute_after_approval_require_exact_frozen_outputs"]
+    clock_semantics: Literal["synthetic_maximum_input_availability_not_historical_publication"]
+    budget_units_per_attempt: Annotated[int, Strict(), Field(ge=1, le=1)]
+
+
 class DatasetMetadata(CatalogProjection):
     fixture: RunFixture
     kind: Literal["registered_synthetic_fixture"]
-    documents: Annotated[list[DatasetDocument], Field(min_length=4, max_length=6)]
-    derivation: DatasetDerivation | None
+    documents: Annotated[list[DatasetDocument], Field(min_length=4, max_length=8)]
+    derivation: DatasetDerivation | WeightedDatasetDerivation | None
     coverage: Annotated[str, Field(min_length=1, max_length=1024)]
     real_data_rights: Literal["not_assessed"]
     real_data_coverage: None
@@ -261,7 +297,7 @@ class DatasetMetadata(CatalogProjection):
 class DatasetCatalog(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["registered_synthetic_dataset_metadata"]
-    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=3)]
+    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=4)]
     real_data_catalog: Literal[False]
     synthetic_only: Literal[True]
     research_validated: Literal[False]
@@ -291,8 +327,52 @@ class FactorHistoryInputField(CatalogProjection):
     field: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]
 
 
+class WeightedInputField(CatalogProjection):
+    op: Literal["input_field"]
+    source_id: Literal["SYNTHETIC_FACTOR_RECIPE_RAW_SOURCE"]
+    field: Literal["raw_a", "raw_b"]
+
+
+class WeightedTerm(CatalogProjection):
+    op: Literal["multiply"]
+    parameter: Literal["left_weight", "right_weight"]
+    input: WeightedInputField
+
+
+class WeightedAst(CatalogProjection):
+    op: Literal["subtract"]
+    left: WeightedTerm
+    right: WeightedTerm
+
+
+class WeightedFormula(CatalogProjection):
+    version: Literal["weighted-raw-difference-v1"]
+    ast: WeightedAst
+    parameters: WeightedParameters
+    ast_sha256: CatalogHash
+    parameters_sha256: CatalogHash
+    factor_sha256: CatalogHash
+
+
+class WeightedQuery(CatalogProjection):
+    schema_version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    mode: Literal["synthetic_pit_ic"]
+    universe_id: Literal["SYNTHETIC_PIT_IC_UNIVERSE"]
+    roster_source_id: Literal["SYNTHETIC_PIT_ROSTER_SOURCE"]
+    roster_sha256: CatalogHash
+    score_source_id: Annotated[str, Field(pattern=r"^SYNTHETIC_FACTOR_RECIPE_SCORE_[a-f0-9]{64}$")]
+    score_snapshot_sha256: CatalogHash
+    price_source_id: Literal["SYNTHETIC_PIT_PRICE_SOURCE"]
+    price_snapshot_sha256: CatalogHash
+    score_field: Literal["generated_weighted_difference"]
+    score_period_end_utc_s: Annotated[int, Field(ge=0, le=253402300799)]
+    decision_utc_s: Annotated[int, Field(ge=0, le=253402300799)]
+    label_end_utc_s: Annotated[int, Field(ge=0, le=253402300799)]
+    evaluation_utc_s: Annotated[int, Field(ge=0, le=253402300799)]
+
+
 class FactorHistoryDocument(CatalogProjection):
-    slot: Literal["roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes"]
+    slot: Literal["roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals"]
     sha256: CatalogHash
 
 
@@ -302,13 +382,19 @@ class FactorHistoryData(CatalogProjection):
     documents: Annotated[list[FactorHistoryDocument], Field(min_length=3, max_length=5)]
 
 
+class WeightedHistoryData(CatalogProjection):
+    version: Literal["weighted-difference-original-data-v1"]
+    sha256: CatalogHash
+    documents: Annotated[list[FactorHistoryDocument], Field(min_length=3, max_length=3)]
+
+
 class FactorHistoryFingerprintBasis(CatalogProjection):
     factor_sha256: Annotated[str, Field(min_length=1, max_length=512)]
     data_version_sha256: Annotated[str, Field(min_length=1, max_length=512)]
     score_snapshot_sha256: Annotated[str, Field(min_length=1, max_length=512)]
 
 
-class FactorHistoryIdentity(CatalogProjection):
+class InputFactorHistoryIdentity(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["synthetic_input_factor_identity"]
     canonicalization_version: Literal["source-qualified-input-field-v1"]
@@ -322,6 +408,27 @@ class FactorHistoryIdentity(CatalogProjection):
     synthetic_only: Literal[True]
     research_validated: Literal[False]
     deployment_permitted: Literal[False]
+
+
+class WeightedFactorHistoryIdentity(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_input_factor_identity"]
+    canonicalization_version: Literal["weighted-raw-difference-v1"]
+    factor_sha256: CatalogHash
+    factor_ast: WeightedAst
+    parameters: WeightedParameters
+    matching_level: Literal["source_qualified_formula_and_parameters"]
+    formula_status: Literal["known_fixed_expression"]
+    data_version: WeightedHistoryData
+    score_snapshot_sha256: CatalogHash
+    fingerprint_basis: FactorHistoryFingerprintBasis
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+FactorHistoryIdentity = Annotated[InputFactorHistoryIdentity | WeightedFactorHistoryIdentity,
+                                  Field(discriminator="matching_level")]
 
 
 class ComparedAttempt(HistoryAttempt):
@@ -454,8 +561,8 @@ class FactorHistoryFilters(CatalogProjection):
 
 
 class FactorHistoryMatching(CatalogProjection):
-    level: Literal["source_qualified_score_input"]
-    formula_status: Literal["upstream_generation_unknown"]
+    level: Literal["source_qualified_score_input", "source_qualified_formula_and_parameters"]
+    formula_status: Literal["upstream_generation_unknown", "known_fixed_expression"]
     automatic_reuse: Literal[False]
 
 
@@ -463,7 +570,8 @@ class FactorHistoryMatch(HistoryMatchRecord):
     factor_identity: FactorHistoryIdentity
     same_data_version: bool
     reason: Annotated[list[Literal[
-        "same_source_qualified_factor", "same_data_version", "different_data_version", "attempt_status",
+        "same_source_qualified_factor", "same_source_qualified_formula_and_parameters",
+        "same_data_version", "different_data_version", "attempt_status",
     ]], Field(min_length=2, max_length=3)]
 
 
@@ -763,8 +871,8 @@ class AuditTolerance(CatalogProjection):
 class AuditMetrics(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["synthetic_metric_audit"]
-    verifier_version: Literal["research-audit-metrics-v1"]
-    method: Literal["none", "independent_pit_oracle", "controlled_recomputation_same_engine"]
+    verifier_version: Literal["research-audit-metrics-v1", "research-audit-metrics-v2"]
+    method: Literal["none", "independent_pit_oracle", "controlled_recomputation_same_engine", "independent_weighted_difference_pit_oracle"]
     verdict: AuditVerdict
     checks: Annotated[list[AuditMetricCheck], Field(min_length=1, max_length=64)]
     verified_metrics: Annotated[list[AuditMetricId], Field(max_length=64)]
@@ -1283,7 +1391,80 @@ def result_fields(value: Any, *fields: str) -> dict[str, Any]:
     return selected
 
 
-def project_run_calculation(value: Any, fixture: RunFixture, status: str) -> Any:
+def validate_weighted_ast(ast: dict[str, Any]) -> None:
+    expected = {"op": "subtract"}
+    for side, field in (("left", "raw_a"), ("right", "raw_b")):
+        expected[side] = {"op": "multiply", "parameter": side + "_weight", "input": {
+            "op": "input_field", "source_id": "SYNTHETIC_FACTOR_RECIPE_RAW_SOURCE", "field": field,
+        }}
+    if ast != expected:
+        raise run_schema_error()
+
+
+def weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    try:
+        return _weighted_inputs(definition)
+    except (ValidationError, ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+        raise run_schema_error() from None
+
+
+def _weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Validate frozen, source-bound metadata; never regenerate or execute a formula."""
+    documents = definition.inputs.get("documents")
+    if not isinstance(documents, list) or len(documents) != len(WEIGHTED_SOURCE_PATHS):
+        raise run_schema_error()
+    checked, bodies, total = [], {}, 0
+    for (slot, source), item in zip(WEIGHTED_SOURCE_PATHS.items(), documents, strict=True):
+        doc = AuditDocument.model_validate(item)
+        raw = doc.content.encode("utf-8")
+        total += len(raw)
+        if (doc.slot != slot or doc.source != source or len(raw) != doc.bytes
+                or utf8_sha256(raw) != doc.sha256 or doc.sha256 != doc.embedded_source_sha256
+                or total > MAX_AUDIT_ARCHIVE_BYTES):
+            raise run_schema_error()
+        checked.append(doc.model_dump())
+        bodies[slot] = archive_json(doc.content)
+    if canonical_metadata_sha256(documents) != definition.inputs.get("sha256"):
+        raise run_schema_error()
+    formula = WeightedFormula.model_validate(bodies["formula"]).model_dump()
+    validate_weighted_ast(formula["ast"])
+    for name, payload in (("ast_sha256", formula["ast"]), ("parameters_sha256", formula["parameters"]),
+                          ("factor_sha256", {key: formula[key] for key in ("version", "ast", "parameters")})):
+        if canonical_metadata_sha256(payload) != formula[name]:
+            raise run_schema_error()
+    query = WeightedQuery.model_validate(bodies["query"]).model_dump()
+    by_slot = {doc["slot"]: doc for doc in checked}
+    for slot, digest_field, source_field, mode in (
+        ("roster", "roster_sha256", "roster_source_id", "synthetic_full_roster"),
+        ("scores", "score_snapshot_sha256", "score_source_id", "synthetic_asof"),
+        ("prices", "price_snapshot_sha256", "price_source_id", "synthetic_asof"),
+    ):
+        body = bodies[slot]
+        if (not isinstance(body, dict) or type(body.get("schema_version")) is not int
+                or body.get("schema_version") != 1 or body.get("mode") != mode
+                or body.get("source_id") != query[source_field]
+                or by_slot[slot]["sha256"] != query[digest_field]):
+            raise run_schema_error()
+    raw, base = bodies["raw_signals"], bodies["base_query"]
+    if (query["score_source_id"] != "SYNTHETIC_FACTOR_RECIPE_SCORE_" + formula["factor_sha256"]
+            or not isinstance(raw, dict) or raw.get("mode") != "synthetic_asof"
+            or type(raw.get("schema_version")) is not int or raw.get("schema_version") != 1
+            or raw.get("source_id") != "SYNTHETIC_FACTOR_RECIPE_RAW_SOURCE"
+            or not isinstance(base, dict) or base.get("mode") != "synthetic_pit_ic"
+            or type(base.get("schema_version")) is not int or base.get("schema_version") != 1
+            or not isinstance(bodies["lineage"], list)):
+        raise run_schema_error()
+    transformation = WeightedDatasetDerivation.model_validate(definition.recipe.get("manifest", {}).get("transformation"))
+    if (transformation.generated_slots != ["query", "scores", "formula", "lineage"]
+            or transformation.parameters.model_dump() != formula["parameters"]
+            or any(getattr(transformation, key) != formula[key]
+                   for key in ("factor_sha256", "ast_sha256", "parameters_sha256"))):
+        raise run_schema_error()
+    return checked, formula, query
+
+
+def project_run_calculation(value: Any, fixture: RunFixture, status: str,
+                            definition: ResearchDefinition | None = None) -> Any:
     if value is None:
         if status in ("succeeded", "blocked"):
             raise run_schema_error()
@@ -1305,6 +1486,18 @@ def project_run_calculation(value: Any, fixture: RunFixture, status: str) -> Any
         or result.get("deployment_permitted") is not False
     ):
         raise run_schema_error()
+    if fixture == "weighted_difference_v1":
+        if definition is None:
+            raise run_schema_error()
+        documents, _, bindings = weighted_inputs(definition)
+        try:
+            observed_bindings = WeightedQuery.model_validate(value.get("bindings")).model_dump()
+        except ValidationError:
+            raise run_schema_error() from None
+        if (observed_bindings != bindings
+                or value.get("query_sha256") != documents[0]["sha256"]):
+            raise run_schema_error()
+        result["bindings"] = bindings
     if status == "blocked":
         result["block"] = result_fields(value.get("block"), "stage", "reason", "instrument", "period", "tick_utc_s")
     elif fixture == "portfolio_v1":
@@ -1357,6 +1550,12 @@ def project_run_definition(definition: ResearchDefinition) -> dict[str, Any]:
         or output["execution_admission"].get("requires_store_approval_and_budget_reservation") is not True
     ):
         raise run_schema_error()
+    if definition.fixture == "weighted_difference_v1":
+        documents, formula, bindings = weighted_inputs(definition)
+        output["formula"] = formula
+        output["input_bindings"] = bindings
+        output["inputs"]["documents"] = [{key: item for key, item in doc.items() if key != "content"}
+                                          for doc in documents]
     return output
 
 
@@ -1444,14 +1643,14 @@ def project_run_receipt(
                                      "sha256":run.cancellation.sha256}
     projected["definition"] = project_run_definition(definition)
     projected["result"] = project_run_calculation(
-        run.result, definition.fixture, run.manifest.status if run.manifest else run.status,
+        run.result, definition.fixture, run.manifest.status if run.manifest else run.status, definition,
     )
     projected["attempts"] = []
     for number, attempt in enumerate(run.attempts, start=1):
         if attempt.attempt != number or not matches_run_manifest(run, attempt):
             raise run_schema_error()
         rendered = attempt.model_dump(exclude={"result"})
-        rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status)
+        rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status, definition)
         projected["attempts"].append(rendered)
     return projected
 
@@ -1464,14 +1663,18 @@ def validate_factor_identity(identity: FactorHistoryIdentity, original: dict[str
     data = identity.data_version
     documents = [item.model_dump() for item in data.documents]
     slots = [item.slot for item in data.documents]
+    weighted = isinstance(identity, WeightedFactorHistoryIdentity)
+    factor = {"version": identity.canonicalization_version, "ast": identity.factor_ast.model_dump()}
+    if weighted:
+        validate_weighted_ast(factor["ast"])
+        factor["parameters"] = identity.parameters.model_dump()
     if (
         not audit_wire_flags(original)
-        or slots not in (["prices", "roster", "scores"], ["quotes", "roster1", "roster2", "roster3", "scores"])
-        or data.documents[-1].sha256 != identity.score_snapshot_sha256
+        or (weighted and slots != ["prices", "raw_signals", "roster"])
+        or (not weighted and (slots not in (["prices", "roster", "scores"], ["quotes", "roster1", "roster2", "roster3", "scores"])
+                              or data.documents[-1].sha256 != identity.score_snapshot_sha256))
         or canonical_metadata_sha256({"version": data.version, "documents": documents}) != data.sha256
-        or canonical_metadata_sha256({
-            "version": identity.canonicalization_version, "ast": identity.factor_ast.model_dump(),
-        }) != identity.factor_sha256
+        or canonical_metadata_sha256(factor) != identity.factor_sha256
     ):
         raise history_schema_error()
 
@@ -1505,15 +1708,22 @@ def project_factor_history(request: dict[str, Any], value: Any) -> dict[str, Any
     ):
         raise history_schema_error()
     validate_factor_identity(page.identity, value["identity"])
+    if (page.matching.level != page.identity.matching_level
+            or page.matching.formula_status != page.identity.formula_status
+            or ("fixture" in anchor and (anchor["fixture"] == "weighted_difference_v1")
+                != isinstance(page.identity, WeightedFactorHistoryIdentity))):
+        raise history_schema_error()
     for row, raw in zip(page.matches, value["matches"], strict=True):
         identity = row.factor_identity
         validate_factor_identity(identity, raw["factor_identity"])
         same_data = identity.data_version.sha256 == page.identity.data_version.sha256
-        reasons = ["same_source_qualified_factor", "same_data_version" if same_data else "different_data_version"]
+        reasons = ["same_source_qualified_formula_and_parameters" if isinstance(identity, WeightedFactorHistoryIdentity)
+                   else "same_source_qualified_factor", "same_data_version" if same_data else "different_data_version"]
         if status is not None:
             reasons.append("attempt_status")
         if (
             identity.factor_sha256 != page.identity.factor_sha256
+            or (row.fixture == "weighted_difference_v1") != isinstance(identity, WeightedFactorHistoryIdentity)
             or row.same_data_version != same_data or (mode == "factor_and_data" and not same_data)
             or row.reason != reasons or (status is not None and row.status != status)
             or row.result_status != {"succeeded": "computed", "blocked": "blocked"}.get(row.status)
@@ -1668,6 +1878,9 @@ def check_audit_archives(evidence: AuditEvidence, wire: dict[str, Any]) -> None:
 
 
 def project_audit_documents(definition: AuditDefinition) -> list[dict[str, Any]]:
+    if definition.fixture == "weighted_difference_v1":
+        documents, _, _ = weighted_inputs(definition)
+        return [{key: item for key, item in doc.items() if key != "source"} for doc in documents]
     if definition.fixture == "portfolio_v1":
         directory = "portfolio"
         slots = {
@@ -1764,6 +1977,10 @@ def project_audit_receipt(
                 or metrics.verdict != receipt.verdict
                 or metrics.definition_sha256 != evidence.definition_sha256
                 or metrics.result_sha256 != (evidence.result_sha256 or utf8_sha256(b"null"))
+                or metrics.verifier_version != ("research-audit-metrics-v2" if definition.fixture == "weighted_difference_v1"
+                                                else "research-audit-metrics-v1")
+                or (definition.fixture == "weighted_difference_v1"
+                    and metrics.method not in ("none", "independent_weighted_difference_pit_oracle"))
             ):
                 raise audit_schema_error()
             checked_output = checked.model_dump(exclude={"metrics"})
@@ -1782,7 +1999,7 @@ def project_audit_receipt(
             "approval_sha256": evidence.approval_sha256,
             "result_sha256": evidence.result_sha256,
             "manifest": manifest.model_dump(),
-            "result": project_run_calculation(evidence.result, definition.fixture, manifest.status),
+            "result": project_run_calculation(evidence.result, definition.fixture, manifest.status, definition),
             "documents": documents,
         }
         return output
@@ -1821,15 +2038,36 @@ async def registered_datasets(binary: Path) -> CallToolResult:
         if (type(receipt["schema_version"]) is not int or receipt["real_data_catalog"] is not False
                 or receipt["synthetic_only"] is not True or receipt["research_validated"] is not False
                 or receipt["deployment_permitted"] is not False
-                or len({item.fixture for item in parsed.datasets}) != 3):
+                or [item.fixture for item in parsed.datasets].count("weighted_difference_v1") > 1
+                or {item.fixture for item in parsed.datasets} not in (
+                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"},
+                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"})
+                or len({item.fixture for item in parsed.datasets}) != len(parsed.datasets)):
             raise ReplayError("The dataset registry returned an invalid scope.")
         for item in parsed.datasets:
-            if len({doc.slot for doc in item.documents}) != len(item.documents):
+            if item.fixture == "weighted_difference_v1":
+                paths = WEIGHTED_SOURCE_PATHS
+                if (not isinstance(item.derivation, WeightedDatasetDerivation)
+                        or item.derivation.generated_slots != ["query", "scores", "formula", "lineage"]):
+                    raise ReplayError("The dataset registry returned inconsistent formula metadata.")
+            else:
+                directory = "portfolio" if item.fixture == "portfolio_v1" else "pit-ic"
+                slots = ["query", "roster1", "roster2", "roster3", "scores", "quotes"] if directory == "portfolio" else ["query", "roster", "scores", "prices"]
+                paths = {slot: f"examples/research/{directory}/{slot}.synthetic.json" for slot in slots}
+                if ((item.fixture == "pit_ic_late_v1" and not isinstance(item.derivation, DatasetDerivation))
+                        or (item.fixture != "pit_ic_late_v1" and item.derivation is not None)):
+                    raise ReplayError("The dataset registry returned inconsistent derivation metadata.")
+            if [doc.slot for doc in item.documents] != list(paths):
                 raise ReplayError("The dataset registry contains duplicate document slots.")
             for doc in item.documents:
-                if not doc.source.endswith("/" + doc.slot + ".synthetic.json"):
+                expected_materialization = "embedded_original"
+                if item.fixture == "pit_ic_late_v1" and doc.slot in ("query", "scores"):
+                    expected_materialization = "derived_in_memory"
+                elif item.fixture == "weighted_difference_v1" and doc.slot in ("query", "scores", "formula", "lineage"):
+                    expected_materialization = "embedded_generated_reference"
+                if doc.source != paths[doc.slot] or doc.materialization != expected_materialization:
                     raise ReplayError("The dataset registry returned an unbound document slot.")
-                if doc.materialization == "embedded_original" and (
+                if doc.materialization != "derived_in_memory" and (
                     doc.source_sha256 != doc.fixture_document_sha256 or doc.source_bytes != doc.fixture_document_bytes
                 ):
                     raise ReplayError("The dataset registry returned inconsistent original metadata.")

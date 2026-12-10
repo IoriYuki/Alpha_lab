@@ -253,6 +253,19 @@ fn budget(attempt: &Attempt) -> Option<String> {
     ))
 }
 
+fn generating_expression(attempt: &Attempt) -> Option<String> {
+    if !attempt.inputs_known || attempt.fixture() != Some("weighted_difference_v1") {
+        return None;
+    }
+    let identity = crate::research_factor_identity::identity(&attempt.definition).ok()?;
+    (identity["formula_status"] == "known_fixed_expression").then(|| {
+        policy::canonical(&json!({
+            "version":identity["canonicalization_version"],"ast":identity["factor_ast"],
+            "parameters":identity["parameters"],"factor_sha256":identity["factor_sha256"]
+        }))
+    })
+}
+
 struct Metric {
     name: &'static str,
     unit: &'static str,
@@ -392,6 +405,16 @@ fn project(left: Attempt, right: Attempt) -> Value {
             .then(|| right.fixture().unwrap().to_owned()),
         "same_fixed_recipe",
     )];
+    if left.fixture() == Some("weighted_difference_v1")
+        || right.fixture() == Some("weighted_difference_v1")
+    {
+        dimensions.push(dimension(
+            "generating_expression",
+            generating_expression(&left),
+            generating_expression(&right),
+            "same_archived_generating_expression_and_parameters",
+        ));
+    }
     let mut outcome = dimension(
         "attempt_outcome",
         text(&left.selected["status"]),
@@ -566,6 +589,55 @@ pub(crate) fn compare(db: &Connection, owner: &str, body: &[u8]) -> Result<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn weighted_comparison_binds_known_expression_and_does_not_invent_legacy_formula() {
+        let mut db = database();
+        let first = completed(
+            &mut db,
+            "weighted-a",
+            "First purpose",
+            "weighted_difference_v1",
+            1,
+        );
+        let second = completed(
+            &mut db,
+            "weighted-b",
+            "Other purpose",
+            "weighted_difference_v1",
+            1,
+        );
+        let old = completed(&mut db, "stored-input", "Stored input", "pit_ic_v1", 1);
+        let request = |a: &str, b: &str| {
+            policy::canonical(
+                &json!({"left":{"run_id":a,"attempt":1},"right":{"run_id":b,"attempt":1}}),
+            )
+        };
+        let same = compare(&db, "owner", request(&first, &second).as_bytes()).unwrap();
+        assert_eq!(same["status"], "comparable", "{same:#}");
+        let formula = same["dimensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == "generating_expression")
+            .unwrap();
+        assert_eq!(formula["relation"], "same");
+        let archived: Value = serde_json::from_str(formula["left"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            archived["parameters"],
+            json!({"left_weight":1,"right_weight":1})
+        );
+        let different = compare(&db, "owner", request(&first, &old).as_bytes()).unwrap();
+        assert_eq!(different["status"], "not_comparable");
+        let formula = different["dimensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == "generating_expression")
+            .unwrap();
+        assert_eq!(formula["relation"], "unknown");
+        assert_eq!(formula["reason"], "generating_expression_unavailable");
+        assert!(formula["right"].is_null());
+    }
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("PRAGMA foreign_keys=ON;").unwrap();

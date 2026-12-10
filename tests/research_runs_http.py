@@ -356,7 +356,7 @@ class ResearchRunsHttpTests(unittest.TestCase):
         self.assertEqual(self.get(run["run_id"], owner=agent_owner), run)
         self.assert_run(self.get(run["run_id"], owner=agent_owner), spent=0, attempts=0)
 
-    def test_hard_shutdown_while_running_preserves_interruption_and_retry_cas(self):
+    def install_delayed_worker(self):
         wrapper_directory = self.root / "delayed-python-path"
         wrapper_directory.mkdir()
         started = self.root / "delayed-python-started"
@@ -379,6 +379,54 @@ class ResearchRunsHttpTests(unittest.TestCase):
         wrapper.write_text(script, encoding="utf-8")
         wrapper.chmod(0o700)
         self.path_override = str(wrapper_directory)
+        return started, release
+
+    @unittest.skipUnless(os.environ.get("ALPHALAB_PRIOR_RUN_BINARY"), "requires an actual older release")
+    def test_upgrade_releases_old_queued_reservation_without_starting_its_worker(self):
+        current = self.binary
+        self.binary = Path(os.environ["ALPHALAB_PRIOR_RUN_BINARY"])
+        self.assertNotEqual(hashlib.sha256(self.binary.read_bytes()).digest(), hashlib.sha256(current.read_bytes()).digest())
+        started, release = self.install_delayed_worker()
+        worker_group = None
+        try:
+            self.start()
+            first = self.submit(self.definition("pit_ic_v1", "old-running"))
+            self.approve(first)
+            deadline = time.monotonic() + 10
+            while not (started.exists() and started.stat().st_size):
+                self.assertLess(time.monotonic(), deadline, "old worker did not start")
+                time.sleep(0.02)
+            worker_group = os.getpgid(int(started.read_text()))
+            self.assertNotEqual(worker_group, os.getpgrp())
+            queued = self.submit(self.definition("pit_ic_v1", "old-queued"))
+            pending = self.approve(queued)
+            self.assertEqual((pending["status"], pending["budget"]["reserved_units"]), ("queued", 1))
+            draft = self.submit(self.definition("portfolio_v1", "old-draft"))
+            self.stop()
+        finally:
+            if worker_group is not None:
+                try:
+                    os.killpg(worker_group, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            release.touch()
+            self.path_override = None
+            self.binary = current
+        self.start(without_python=True)
+        self.terminal(first["run_id"], "interrupted", spent=1)
+        failed = self.terminal(queued["run_id"], "failed", spent=0)
+        self.assertEqual(failed["error"], "worker_build_mismatch")
+        self.assertIsNone(failed["attempts"][0]["started_at"])
+        self.assertEqual(failed["budget"]["reserved_units"], 0)
+        self.assertEqual(failed["definition"], queued["definition"])
+        for run, expected in ((draft, {}), (failed, {"expected_attempt": 1})):
+            status, response = self.call("POST", BASE + "/" + run["run_id"] + "/approve",
+                                         {"definition_sha256": run["definition_sha256"], **expected})
+            self.assertEqual((status, response["error"]), (409, "version_conflict"))
+        self.assert_run(self.get(draft["run_id"]), spent=0, attempts=0)
+
+    def test_hard_shutdown_while_running_preserves_interruption_and_retry_cas(self):
+        started, release = self.install_delayed_worker()
         worker_group = None
 
         def stop_owned_worker_group():

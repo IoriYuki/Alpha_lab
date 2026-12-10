@@ -1,4 +1,4 @@
-//! Read-only next-action advice for the three bundled synthetic recipes.
+//! Read-only next-action advice for the registered bundled synthetic recipes.
 use crate::{policy, research_fixtures, research_runs, research_service, workspace};
 use anyhow::{ensure, Context, Result};
 use rusqlite::Connection;
@@ -173,7 +173,7 @@ fn receipt(request_sha256: &str, status: &str, action: &str, detail: Value) -> V
         "execution_authorized":false,"data_or_factor_adopted":false,"model_calls":0,"paid_api_cost_usd":0,
         "limitations":[
             "The mechanism and falsifying observation are caller declarations. A matching software result does not test them.",
-            "The three embedded synthetic recipes are the entire inventory. A proposal cannot submit, approve, spend, or retry.",
+            "The registered embedded synthetic recipes are the entire inventory. A proposal cannot submit, approve, spend, or retry.",
             "The budget is a read-only observation, not a reservation. No expected returns or candidate scores are estimated."
         ]
     })

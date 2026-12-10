@@ -107,7 +107,11 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
             );
             let mut row = project_record(run, candidate)?;
             let mut reason = vec![
-                "same_source_qualified_factor",
+                if identity["formula_status"] == "known_fixed_expression" {
+                    "same_source_qualified_formula_and_parameters"
+                } else {
+                    "same_source_qualified_factor"
+                },
                 if same_data {
                     "same_data_version"
                 } else {
@@ -126,13 +130,13 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
     page["scope"] = json!("synthetic_factor_history");
     page["anchor"] = json!(request.anchor);
     page["anchor_definition_sha256"] = definition_sha;
-    page["identity"] = reference;
+    page["identity"] = reference.clone();
     page["filters"] = filters;
     page["cursor_version"] = json!(CURSOR);
-    page["matching"] = json!({"level":"source_qualified_score_input","formula_status":"upstream_generation_unknown","automatic_reuse":false});
+    page["matching"] = json!({"level":reference["matching_level"],"formula_status":reference["formula_status"],"automatic_reuse":false});
     page["limitations"]=json!([
-        "Coverage is limited to the three registered synthetic recipes with verifiable archived inputs. An empty page says nothing about other data sources or unregistered factors.",
-        "Different labels can refer to the same stored score field. Its originating formula and economic equivalence are unknown.",
+        "Coverage is limited to the registered synthetic recipes with verifiable archived inputs. An empty page says nothing about other data sources or unregistered factors.",
+        "Different labels can refer to the same input or fixed formula. The identity states whether a generating expression is archived; economic equivalence is not established.",
         "A shared data version binds the non-query original bytes. Compare the selected attempts separately for time, cost, version and budget compatibility."
     ]);
     ensure!(
@@ -141,4 +145,48 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
     );
     tx.commit()?;
     Ok(page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn cancelled(db: &mut Connection, fixture: &str) -> String {
+        let run=research_runs::submit(db,"owner",&json!({"idempotency_key":fixture,"question":"Same display name","fixture":fixture,"budget_units":1})).unwrap();
+        let id = run["run_id"].as_str().unwrap();
+        let sha = run["definition_sha256"].as_str().unwrap();
+        research_runs::approve(db, "owner", id, sha).unwrap();
+        research_runs::cancel(db, "owner", id, sha, 1).unwrap();
+        id.to_owned()
+    }
+    #[test]
+    fn weighted_lineage_declares_known_formula_without_merging_stored_score_inputs() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&research_runs::cancellation_schema())
+            .unwrap();
+        let old = cancelled(&mut db, "pit_ic_v1");
+        let generated = cancelled(&mut db, "weighted_difference_v1");
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let changes = db.total_changes();
+        let request = json!({"anchor":{"fixture":"weighted_difference_v1"},"match_on":"factor","status":"cancelled"});
+        let found = search(&db, "owner", policy::canonical(&request).as_bytes()).unwrap();
+        assert_eq!(
+            found["matching"]["formula_status"],
+            "known_fixed_expression"
+        );
+        assert_eq!(found["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(found["matches"][0]["run_id"], generated);
+        assert_eq!(
+            found["matches"][0]["reason"][0],
+            "same_source_qualified_formula_and_parameters"
+        );
+        let old_request = json!({"anchor":{"run_id":old},"match_on":"factor"});
+        let previous = search(&db, "owner", policy::canonical(&old_request).as_bytes()).unwrap();
+        assert_eq!(
+            previous["matching"]["formula_status"],
+            "upstream_generation_unknown"
+        );
+        assert_eq!(previous["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(previous["matches"][0]["run_id"], old);
+        assert_eq!(db.total_changes(), changes);
+    }
 }

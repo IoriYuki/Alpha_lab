@@ -1,0 +1,201 @@
+{
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T09:27:17+00:00",
+  "scope": "Owner-approved fixed (1,1) weighted_difference_v1 through the local Rust ledger, official MCP SDK and Codex App Server",
+  "base_commit": "44a1525abfc2c0e05b71934ea263cd0bfabaebda",
+  "release": {
+    "build": "cargo build --release --locked --offline",
+    "sha256": "9caabd38e4add92fea5d962a58ec5def0037c332296a1d2362642cc7484b0199",
+    "prior_test_executable_sha256": "ffc3696e63fec00b68cc421a7d54a174f639a86892d72ce4a9ba3a472e8ca06e",
+    "mcp_sdk": "1.29.0",
+    "file": "logs/release.log"
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 235,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/suite-rust.log",
+    "sha256": "fe3dff50e2a049df62375f9159b53a2140328b894680eeb65f6012db833caf46"
+  },
+  "python": {
+    "passed": 87,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "command": "python3 -I -B tests/test_durable_factor_recipe.py",
+        "passed": 2,
+        "file": "logs/durable-sdk.log",
+        "sha256": "69d83b094a1a61a4ab63ae8d2281089a8cd76249e0c37297f58342d0305a1a6a"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-binary> python3 -I -B tests/research_runs_http.py",
+        "passed": 8,
+        "file": "logs/runs-full.log",
+        "sha256": "ec41b4b554792650af95250693f90b6582c342c9013d1b3762583828edecc3a4"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-binary> python3 -I -B tests/research_factor_history_http.py",
+        "passed": 6,
+        "file": "logs/history-cross.log",
+        "sha256": "5ad2d7af186a183f444981d4f96942fbfe204bd2a0f2b6d40d034169adbd6c3c"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-binary> python3 -I -B tests/research_history_http.py",
+        "passed": 7,
+        "file": "logs/research_history_http.log",
+        "sha256": "8b22d550e22594957f5be0b386c834d27b659d6d0fe9e2394fb8326d4f07a32c"
+      },
+      {
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 11,
+        "file": "logs/audit-http.log",
+        "sha256": "534ff68b52c1a54193345fb4055db011522d38a4e5b7ffc682c18d5e8ffb6c4b"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_read_tools.py",
+        "passed": 6,
+        "file": "logs/test_research_read_tools.log",
+        "sha256": "e168470f3e9795db84ababa1b44d9973d1c3b37bc40a9309064aecbe255f9a3d"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_plan_mcp.py",
+        "passed": 3,
+        "file": "logs/test_research_plan_mcp.log",
+        "sha256": "d52886c56696c3c0bd4061a02dc76bf2f917a7ea6951563ff243232416734f3d"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_run_tools.py",
+        "passed": 2,
+        "file": "logs/test_research_run_tools.log",
+        "sha256": "c0116707b15ca99cd5d20df0ac15dabb0d31011b5ae6fce6018520ada85455ff"
+      },
+      {
+        "command": "ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py",
+        "passed": 5,
+        "file": "logs/test_research_history_mcp.log",
+        "sha256": "40503215c6a1ac51008cec9c8e7617a5991d68a4a58329ba298a899a9d4971ca"
+      },
+      {
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 6,
+        "file": "logs/test_research_audit_mcp.log",
+        "sha256": "2a180b8adc33729b16dc80dac2eff48c6cada228f2bfac5ca30abc1c034e9edb"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_cancel_mcp.py",
+        "passed": 6,
+        "file": "logs/test_research_cancel_mcp.log",
+        "sha256": "f41d23fb3270b83c0df27d7f2fbf537b72790940e2cba87bf061f29295b790d9"
+      },
+      {
+        "command": "python3 -I -B tests/test_factor_recipe.py",
+        "passed": 14,
+        "file": "logs/test_factor_recipe.log",
+        "sha256": "f5465fd73711c5fbb8adab912b54624ef1bb8a12f0d4525335bdfee6f6b1b65e"
+      },
+      {
+        "command": "python3 -I -B tests/test_factor_sensitivity.py",
+        "passed": 4,
+        "file": "logs/test_factor_sensitivity.log",
+        "sha256": "02e9e10717e59d7eb3bb4a31dccbf9625db944f8652ff49065d64e8b02dfaf5b"
+      },
+      {
+        "command": "python3 -I -B tests/test_rdagent_baseline.py",
+        "passed": 7,
+        "file": "logs/upstream.log",
+        "sha256": "d689e2b07297b4745f4c2beb9229f4699ec628d9fada4e701509f3b526921b84"
+      }
+    ]
+  },
+  "loopback_bridge": {
+    "passed": 15,
+    "file": "logs/site-contract.log",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "owner_app_server": {
+    "before_approval": {
+      "status": "awaiting_approval",
+      "budget": {
+        "limit_units": 1,
+        "reserved_units": 0,
+        "spent_units": 0
+      }
+    },
+    "same_run_id": "1ed9ebad3d344d4693cff8e7654291de",
+    "same_definition_sha256": "f3d6d634dc0b6b096c9a60b4140a2a15352cead33cf77caac985ada1d81abb31",
+    "after_workerless_restart": {
+      "datasets": [
+        "pit_ic_late_v1",
+        "pit_ic_v1",
+        "portfolio_v1",
+        "weighted_difference_v1"
+      ],
+      "contract_status": "blocked",
+      "manifest_sha256": "3d7b1f502dbfe8bddd61915fab4515fa56663cd2db69cca5d339ae73252f3592",
+      "attempt": 1,
+      "pearson_ic": 0.9958705948858224,
+      "rank_ic": 1.0
+    },
+    "final_status": "succeeded",
+    "final_budget": {
+      "limit_units": 1,
+      "reserved_units": 0,
+      "spent_units": 1
+    },
+    "unchanged_store_files": 3,
+    "model_turns": 0,
+    "file": "logs/host.log",
+    "sha256": "77ff25d21f154ee277a39fb8664a550049f8c78df3d43a9128d98d6e03087ac6"
+  },
+  "separate_audited_attempt": {
+    "run_id": "580dd542c7d742e88fb6f20100429799",
+    "definition_sha256": "2d0099a34551bd494e5e32e77756570d16b6fef8dd63e0bacabc9441960395d5",
+    "manifest_sha256": "41fca211fb4ceb293021d7a14b51f2a4fc0bb04682a56251d4c55fc5eee38499",
+    "result_sha256": "b821cee92bcafe7ed2256be02378f1eff2fe25c261b4db58581385f028a3fce1",
+    "verification_sha256": "4f463095151048b15fb02cbbfba4217fec65840c21268d7133acfe1d93d4fac8",
+    "reviewer_distinct": true,
+    "method": "independent_weighted_difference_pit_oracle",
+    "verifier_version": "research-audit-metrics-v2",
+    "verified_metrics": [
+      "generated_score_snapshot",
+      "generated_score_lineage",
+      "member_count",
+      "observation_count",
+      "sample_size",
+      "pearson_ic",
+      "rank_ic"
+    ],
+    "research_validated": false,
+    "deployment_permitted": false,
+    "model_turns": 0,
+    "verdict": "matched",
+    "file": "logs/host-audit.log",
+    "sha256": "5a86ce57793fedd3fa0e16d5069e5fe87925420cbb5ee27994b8d11ee22a9f8d"
+  },
+  "upgrade": {
+    "before_claim": "sealed worker_build_mismatch without charging, approval preserved and reservation released",
+    "after_claim": "interrupted already-started work retains original cost",
+    "unissued_old_definition": "HTTP 409 on approval"
+  },
+  "sources": {
+    "qlib_component": "microsoft/qlib@8a165037314818e6d6b93dc165841e5582063a74",
+    "rd_agent_component_test": "microsoft/RD-Agent@484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+    "recipe": "integrations/factor_recipe/cli.py::prepare",
+    "formula_documents": {
+      "formula.generated.json": "632f9f78a1f4df507ca28e0dc2e5f0a0792fa26339f330a064c367e39b47b81b",
+      "lineage.generated.json": "00faa6102c9ac1fa1974ee1796085716b8f10d3af704e3b9f48c41558522076a",
+      "query.generated.json": "8f68d567080b7a942c5a7774826510d527681ad4c07981dac63dcea90575101d",
+      "scores.generated.json": "6f7ce8da1ab3b9c3b13a729697c6f87cbb9a1aa7fa00fbdc4a2c0ff24c2bb87f"
+    }
+  },
+  "limits": [
+    "Fixed fixture and weights; grid and paired portfolio use separate offline commands.",
+    "One synthetic cross-section. A registered dataset or matching review does not establish data rights, economic value or out-of-sample performance.",
+    "Codex App Server was the MCP host. No research runtime model turns or paid API calls. The full controlled baseline study was not run."
+  ],
+  "research_validated": false,
+  "deployment_permitted": false
+}
