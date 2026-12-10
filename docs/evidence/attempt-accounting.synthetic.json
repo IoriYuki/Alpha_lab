@@ -1,0 +1,117 @@
+{
+  "scope": "isolated synthetic AlphaLab owner ledger reconciliation",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "observed_at_utc": "2026-12-10T10:32:06.023790+00:00",
+  "runtime_source_commit": "4e256d42602eb49cf05414b982f7de911fd22995",
+  "binary_sha256": "242d79b3f538d6b021282fee8576f45577e78632f217e530ae8dc0fc051363b3",
+  "reproduce": "python3 -I -B tests/research_runs_http.py ResearchRunsHttpTests.test_owner_usage_matches_all_attempts_after_failure_retry_and_resubmission",
+  "submissions_observed": {
+    "accepted_post_requests": 4,
+    "distinct_run_ids": 3,
+    "idempotent_replays": 1
+  },
+  "units": "fixed_synthetic_invocation",
+  "charged_units": 3,
+  "terminal_attempts": {
+    "failed": 1,
+    "succeeded": 1,
+    "blocked": 1
+  },
+  "reserved_units_after_restart": 0,
+  "paid_api_cost_usd": 0,
+  "actual_cpu_seconds": null,
+  "total_research_cost_usd": null,
+  "cost_per_valid_outcome": null,
+  "controlled_study_executed": false,
+  "research_validated": false,
+  "deployment_permitted": false,
+  "runs": [
+    {
+      "fixture": "pit_ic_v1",
+      "run_id": "50f8e1e6023e466cbfeedc851031b5f0",
+      "definition_sha256": "d032317ece037704d1169695025229d2e067c6b1e61956e1e449da33bb244288",
+      "status": "succeeded",
+      "budget": {
+        "limit_units": 2,
+        "reserved_units": 0,
+        "spent_units": 2
+      },
+      "owner_budget": {
+        "limit_units": 10,
+        "reserved_units": 0,
+        "spent_units": 3
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "failed",
+          "spent_units": 1,
+          "manifest_sha256": "ea60241e78fbbb8e32939323650a35682e696524a7eee7aa9c6e8f45b006d1a7",
+          "error": "worker_failed",
+          "paid_api_cost_usd": 0,
+          "result_sha256": null
+        },
+        {
+          "attempt": 2,
+          "status": "succeeded",
+          "spent_units": 1,
+          "manifest_sha256": "72a6c62b8d906dbacd6003d832284f71d068944a5464e90286b8bd6196cc803c",
+          "error": null,
+          "paid_api_cost_usd": 0,
+          "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47"
+        }
+      ],
+      "research_validated": false,
+      "deployment_permitted": false
+    },
+    {
+      "fixture": "pit_ic_late_v1",
+      "run_id": "4d2e15136e0a4a7f8b6775010be1f890",
+      "definition_sha256": "32aa5ac4b9940f51c2884e0feaa25628077e5040e01f0f1024c4ef7f1da97be4",
+      "status": "blocked",
+      "budget": {
+        "limit_units": 1,
+        "reserved_units": 0,
+        "spent_units": 1
+      },
+      "owner_budget": {
+        "limit_units": 10,
+        "reserved_units": 0,
+        "spent_units": 3
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "blocked",
+          "spent_units": 1,
+          "manifest_sha256": "2d50349550c8befaebf7cd63df4d3a495d31feda3717e15bd782e7decf46730c",
+          "error": null,
+          "paid_api_cost_usd": 0,
+          "result_sha256": "880615f0d10b1e8ada905586b98b7112f6258bb55e58fc6f0b0fb5404f117f3c"
+        }
+      ],
+      "research_validated": false,
+      "deployment_permitted": false
+    },
+    {
+      "fixture": "pit_ic_v1",
+      "run_id": "f56788072c7144d586c9a7ca3ceb4f7d",
+      "definition_sha256": "07fca793b3105b87681e87e19ba33eff1ca7ec760068f9105419bba8956823ed",
+      "status": "awaiting_approval",
+      "budget": {
+        "limit_units": 1,
+        "reserved_units": 0,
+        "spent_units": 0
+      },
+      "owner_budget": {
+        "limit_units": 10,
+        "reserved_units": 0,
+        "spent_units": 3
+      },
+      "attempts": [],
+      "research_validated": false,
+      "deployment_permitted": false
+    }
+  ]
+}

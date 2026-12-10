@@ -88,6 +88,14 @@ renaming the period. Lock data versions and invalidate affected downstream evide
 | Cost per valid outcome | All search, failure, retry, model, compute, data and allocated human cost; zero valid outcomes means undefined/no valid output, never zero cost |
 | Reproducibility and evidence | Required artifacts present and independently recomputed; version agreement, missing/partial results, failures and disagreements remain visible |
 
+A [single-owner ledger check](evidence/attempt-accounting.synthetic.json) reconciled
+three charged synthetic invocations with their archived attempts after restart.
+One execution failed and succeeded on an approved retry. A late input blocked
+another attempt before calculation. Resubmitting the identical request incurred
+no additional charge, and an unapproved run consumed zero units. These receipts
+can supply invocation counts for the AlphaLab fixtures. CPU use, all-in research
+cost and a cost per independently validated candidate remain unmeasured.
+
 Report factor redundancy, parameter stability and regime sensitivity as defined secondary
 analyses, with their search history. Do not infer capacity from daily turnover alone or
 executable fills from end-of-day bars. Recheck final optimizer weights after any fallback,

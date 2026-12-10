@@ -311,6 +311,43 @@ class ResearchRunsHttpTests(unittest.TestCase):
         self.restart()
         self.assert_no_repeat_charge(body, failed)
 
+    def test_owner_usage_matches_all_attempts_after_failure_retry_and_resubmission(self):
+        self.start(without_python=True)
+        body = dict(self.definition("pit_ic_v1", "usage-retry"), budget_units=2)
+        retryable = self.submit(body)
+        self.approve(retryable)
+        failed = self.terminal(retryable["run_id"], "failed")
+
+        late = self.submit(self.definition("pit_ic_late_v1", "usage-late"))
+        self.approve(late)
+        self.terminal(late["run_id"], "blocked")
+        pending = self.submit(self.definition("pit_ic_v1", "usage-pending"))
+        self.assert_run(pending, spent=0, attempts=0)
+
+        self.stop()
+        self.start(without_python=False)
+        retry_path = BASE + "/" + retryable["run_id"] + "/approve"
+        approval = {"definition_sha256": retryable["definition_sha256"], "expected_attempt": 1}
+        status, _ = self.call("POST", retry_path, approval)
+        self.assertEqual(status, 200)
+        succeeded = self.terminal(retryable["run_id"], "succeeded", spent=2, attempts=2)
+        self.assertEqual(succeeded["attempts"][0], failed["attempts"][0])
+        self.assertEqual(self.submit(body), succeeded)
+
+        self.restart()
+        runs = [self.get(run["run_id"]) for run in (retryable, late, pending)]
+        self.assertEqual([run["status"] for run in runs], ["succeeded", "blocked", "awaiting_approval"])
+        self.assertEqual([a["status"] for run in runs for a in run["attempts"]],
+                         ["failed", "succeeded", "blocked"])
+        for run in runs:
+            units = sum(a["manifest"]["work_units"] for a in run["attempts"])
+            self.assertEqual(run["budget"]["spent_units"], units)
+            self.assertEqual(run["budget"]["reserved_units"], 0)
+        total = sum(run["budget"]["spent_units"] for run in runs)
+        self.assertEqual(total, 3)
+        self.assertTrue(all(run["owner_budget"]["spent_units"] == total for run in runs))
+        self.assertTrue(all(run["owner_budget"]["reserved_units"] == 0 for run in runs))
+
     def test_concurrent_research_lock_and_foreign_state_are_refused(self):
         self.start()
         body = self.definition("pit_ic_v1", "lock-protected-pending")
