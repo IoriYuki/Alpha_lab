@@ -120,6 +120,9 @@ closed, so the position is first sellable at 400. The final purchase becomes sel
 at the initial open at 600, in time for liquidation. The guarded replay retains the
 original 2,070 ending cash and 70 net profit.
 
+The [integrated verification receipt](evidence/portfolio-settlement.synthetic.json) records
+the original response digest, guarded Qlib ledger, blocked cases and prior-build archive read.
+
 The pinned Qlib Position settlement methods cover delayed cash, and the existing worker
 uses Qlib's default immediate cash settlement. The Rust check adds synthetic position
 sellability while retaining that worker and its cash behavior. The prior

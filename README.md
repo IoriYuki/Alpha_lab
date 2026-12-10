@@ -2,6 +2,8 @@
 
 Rust control plane and synthetic quantitative research tools. The portfolio replay binds dated rosters and scores, applies fixed-lot trades, and checks every cash and share balance against the pinned Qlib position ledger.
 
+The [implementation plan and acceptance records](docs/audit/p0-a/plan.md) track the P0–P2 milestones, including the approval workflow for a synthetic weighted factor and the optional calendar for portfolio replays.
+
 Codex and other MCP clients can call `research_pit_ic` and `research_portfolio_replay` through the project-local stdio server. Each call returns the Rust receipt, including input hashes, evidence gaps and synthetic-only status. [Setup and tool contract](docs/RESEARCH_TOOLS.md)
 
 To read an authorized synthetic factor catalog, the same MCP server offers `search_factors`, `get_factor`, and `get_replay_evidence`. These tools query stored definitions and replay evidence through the Site's catalog endpoint. [Local catalog setup and acceptance](docs/FACTOR_CATALOG.md)

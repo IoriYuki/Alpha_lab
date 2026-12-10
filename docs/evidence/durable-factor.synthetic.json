@@ -6,10 +6,13 @@
   "base_commit": "44a1525abfc2c0e05b71934ea263cd0bfabaebda",
   "release": {
     "build": "cargo build --release --locked --offline",
-    "sha256": "9caabd38e4add92fea5d962a58ec5def0037c332296a1d2362642cc7484b0199",
     "prior_test_executable_sha256": "ffc3696e63fec00b68cc421a7d54a174f639a86892d72ce4a9ba3a472e8ca06e",
     "mcp_sdk": "1.29.0",
-    "file": "logs/release.log"
+    "build_log": {
+      "file": "logs/release.log",
+      "sha256": "9caabd38e4add92fea5d962a58ec5def0037c332296a1d2362642cc7484b0199"
+    },
+    "sha256": "b4d7d4747a2fe0cbd51bf0539a600c2f41e43c0f0f0b70b4c14a4fa075dbc69b"
   },
   "rust": {
     "command": "cargo test --locked --offline",

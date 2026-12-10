@@ -33,7 +33,7 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 | P0-C recoverable research run | Implemented for four fixed synthetic fixtures | The defaults of the weighted-difference factor run through the existing approval, budget and recovery workflow. [Run contract](RESEARCH_RUNS.md) |
 | P0-D audit and negative cases | Implemented for fixed synthetic attempts under a separate reviewer principal | [Audit methods and scope](RESEARCH_AUDIT.md). Broader factor similarity, economic judgment and independent out-of-sample research require additional evidence. |
 | Backtest accounting | Implemented single-round-trip and multi-period fixed-lot synthetic replay using Qlib Position | [Portfolio replay](PORTFOLIO_REPLAY.md) reconciles every fill, carries holdings across dated rosters and values the account at each rebalance. An opt-in synthetic trading calendar and dated rules check whole-position sellability. Portfolio optimization and market-data acceptance remain open. |
-| Retail tradability | Reuse + adapt + custom; defer | Recheck long-only/unlevered portfolios, cash/sellable holdings, lots, fees, liquidity, limits, suspensions and delistings against adopted dated rules |
+| Retail tradability | Partially implemented on synthetic fixtures | The optional replay calendar checks open sessions and sellable holdings at each trade and at liquidation. Fixed-lot, cash and fee checks also run locally. Real exchange rules, dated source rights, market impact and capacity still require evidence. [Calendar contract](PORTFOLIO_REPLAY.md) |
 | Evidence governance and marginal alpha | Implemented for a fixed synthetic overlay | [Paired portfolio experiment](RESEARCH_EXPERIMENTS.md) binds both arms to common observations, budget and costs. Attributed net P&L and observed drawdown are available. A sealed market holdout, uncertainty estimates and discovery-rate comparison remain open. |
 | Research proposals and scheduling | Implemented read-only next-action advice over the registered fixed recipes | A candidate supplies its mechanism and falsifier. The planner checks owner history, active attempts, input/code versions, known late data and budget. Execution requires the existing approval. Economic assessment, autonomous hypothesis generation and live scheduling are deferred. [Planning and runs](RESEARCH_RUNS.md) |
 | Knowledge and lifecycle | Owner-scoped attempt history, archived input lineage and a reproducible formula for a new synthetic score | [Search and comparison](RESEARCH_HISTORY.md). Existing archived scores retain their original scope. [New experiments](RESEARCH_EXPERIMENTS.md) carry their own expression or fixed portfolio overlay. Lifecycle triggers need adopted monitoring rules and an authorized observation history. |
@@ -43,8 +43,9 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 ## Ordered milestones
 
 1. **Restore and inspect:** same Cloud file access has recovered; applicable local instructions,
-   missing-state notes and security boundaries were read. An empty remote Git repository is
-   an expected user decision, not a development blocker. Preserve unrelated local work.
+   missing-state notes and security boundaries were read. The remote was initially empty.
+   On 2026-12-10 its `main` ref resolved to `8c1c583`. Subsequent research work is in the
+   Cloud's `feature/research-mcp` branch. Preserve unrelated local work.
 2. **Deliver this increment:** contract preflight, Site evidence/configuration UI and these
    documents. Final source/API details and verification are recorded with the implementation;
    do not claim delivery merely from this roadmap. No real research run is part of acceptance.

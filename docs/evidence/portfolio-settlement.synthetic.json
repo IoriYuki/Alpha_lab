@@ -1,0 +1,208 @@
+{
+  "isolated_catalog": {
+    "catalog_e2e": "real_workerd_persisted_d1",
+    "versions": {
+      "node": "24.22.3",
+      "miniflare": "4.20260515.0",
+      "workerd": "1.20260515.1",
+      "esbuild": "0.28.0"
+    },
+    "module_sha256": "601ca068e27ad990645c1a58371f8484803653b5e5e463037ae4b36d3d76cba6",
+    "migration_sha256": "b530592c4a9e3dd951ae86d6b8accb8f9694d4cb03f6d0a9e538d1122c24d29e",
+    "logical_data_sha256": "301c55da20461e902654c4ee2d039ccbb7b717391632ff9e38bbc6ac4b0503d0",
+    "persisted_sqlite_files": 4,
+    "stored_data_unchanged": true,
+    "sanitized_audit_events": 119,
+    "platform_identity_verified": false
+  },
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T09:33:44+00:00",
+  "scope": "Offline dated sellability checks on the fixed-lot portfolio replay and compatibility of the integrated backend",
+  "code_commit": "be504d7500c55a1dfefcaac662e876cf3fa904ad",
+  "previous_factor_implementation": "0dd6a0095249e00c5be8d583dfb37d482c9490f6",
+  "release": {
+    "command": "cargo build --release --locked --offline",
+    "sha256": "a63a6544681231fed99712e4f63d172dbc06ed0678c358fb99532d6cfe31f3f4",
+    "prior_factor_build_sha256": "b4d7d4747a2fe0cbd51bf0539a600c2f41e43c0f0f0b70b4c14a4fa075dbc69b",
+    "build_log": {
+      "file": "logs/integrated-build.log",
+      "sha256": "acf48b4fc707d1f5afb48cbca9211b745730644db0dba022b9ee281853d4232e"
+    }
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 240,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/integrated-rust.log",
+    "sha256": "d981cb3ab7c336b111582cb67ce515b66edada07bb1b617fd94f6d0027b4377b"
+  },
+  "python": {
+    "passed": 28,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<factor-build> python3 -I -B tests/research_runs_http.py",
+        "passed": 8,
+        "file": "logs/integrated-research_runs_http.log",
+        "sha256": "545baa1d9c3ac99d193f41289b42ba5272c090f6f3594220d93a965722adc729"
+      },
+      {
+        "command": "python3 -I -B tests/test_durable_factor_recipe.py",
+        "passed": 2,
+        "file": "logs/integrated-test_durable_factor_recipe.log",
+        "sha256": "154f97e464860b7168fb7c81b2bea588b17ac68dbf62421b7e02b2a7c47a4677"
+      },
+      {
+        "command": "python3 -I -B tests/test_portfolio_study.py",
+        "passed": 5,
+        "file": "logs/integrated-test_portfolio_study.log",
+        "sha256": "06ed53d087b26f2840eeb3744eff7a86b76945e97d0aff80073d39805c907727"
+      },
+      {
+        "command": "ALPHALAB_SITE_ROOT=<prepared-local-site> python3 -I -B tests/test_catalog_mcp.py",
+        "passed": 7,
+        "file": "logs/integrated-test_catalog_mcp.log",
+        "sha256": "e86970aeda42fb893935b2530ce1047b77d116cea5ef654a5570502f97e754e5"
+      },
+      {
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 6,
+        "file": "logs/integrated-test_research_audit_mcp.log",
+        "sha256": "e3a19f5ddf92f5f4e2df5a12a74086a942d73d01e833ad3a7a199dcc8ca057a0"
+      }
+    ]
+  },
+  "loopback_bridge": {
+    "passed": 15,
+    "file": "logs/integrated-bridge.log",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "release_cli_example": {
+    "original_response_byte_identical_between_builds": true,
+    "original_response_sha256": "eaaebcd9b93d6b130c104542d9688c97751e7685ec257b93c14f26524832c8f6",
+    "calendar_sha256": "2035e93a8b7dabafc7f40c6462c9a75c01068f133795ce1ba7f30f15c98f8651",
+    "policy_version": "synthetic-fixed-lots-top-k-settlement-v1",
+    "transition_policy": "stricter_of_acquisition_and_sale_rule",
+    "unchanged_qlib_ledger_sha256": "58615dffdfb235d9211dd6ae885693cf72feb3c38d9dba6a5078ef69d7f2027a",
+    "qlib_worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030",
+    "worker_input_sha256": "b8ef8b0b27f216fc575cc33165b8465d11b5aef4bf11b12a95c0b0810f0bf795",
+    "ledger_verified": true,
+    "fill_events": 6,
+    "ending_cash_minor": 2070,
+    "net_pnl_minor": 70,
+    "missing_document_status": "blocked",
+    "closed_liquidation_status": "blocked",
+    "failure_checks_python_unavailable": true
+  },
+  "factor_upgrade": {
+    "schema_version": 1,
+    "scope": "synthetic_reviewed_factor_executable_upgrade",
+    "status": "passed",
+    "a_binary_sha256": "b4d7d4747a2fe0cbd51bf0539a600c2f41e43c0f0f0b70b4c14a4fa075dbc69b",
+    "b_binary_sha256": "a63a6544681231fed99712e4f63d172dbc06ed0678c358fb99532d6cfe31f3f4",
+    "run_id": "7c55907fa92a443a84295d1ade33db99",
+    "attempt": 1,
+    "review_id": "09f4099478484f5f857a62b0c08d8323",
+    "fixture": "weighted_difference_v1",
+    "hashes_before": {
+      "definition_sha256": "2d0099a34551bd494e5e32e77756570d16b6fef8dd63e0bacabc9441960395d5",
+      "attempt_manifest_sha256": "12c3c9d39cceff12db33a6c2c7541d662e14d75ac630616a701a7e643082afd3",
+      "result_sha256": "b821cee92bcafe7ed2256be02378f1eff2fe25c261b4db58581385f028a3fce1",
+      "approval_sha256": "bd1fa1e48e2f8b554a3d277ea3079aec32b68df0f16d81b7f7e25fdd522097a1",
+      "audit_input_sha256": "0a2514dd56f29d5e7d89d970ce11bc50615b1bc41bf3b90e4c4af7657d57c98f",
+      "assignment_sha256": "01e200d685fd6e7263978825b9c7c40fc964300b08f1b7352077b63db1df6462",
+      "verification_sha256": "2fdb6658e73eafa3b88cbc30ad886a6b3269257ea48beb09fbed24fc1b50a4f4"
+    },
+    "hashes_after": {
+      "definition_sha256": "2d0099a34551bd494e5e32e77756570d16b6fef8dd63e0bacabc9441960395d5",
+      "attempt_manifest_sha256": "12c3c9d39cceff12db33a6c2c7541d662e14d75ac630616a701a7e643082afd3",
+      "result_sha256": "b821cee92bcafe7ed2256be02378f1eff2fe25c261b4db58581385f028a3fce1",
+      "approval_sha256": "bd1fa1e48e2f8b554a3d277ea3079aec32b68df0f16d81b7f7e25fdd522097a1",
+      "audit_input_sha256": "0a2514dd56f29d5e7d89d970ce11bc50615b1bc41bf3b90e4c4af7657d57c98f",
+      "assignment_sha256": "01e200d685fd6e7263978825b9c7c40fc964300b08f1b7352077b63db1df6462",
+      "verification_sha256": "2fdb6658e73eafa3b88cbc30ad886a6b3269257ea48beb09fbed24fc1b50a4f4"
+    },
+    "full_definition_attempt_approval_review_unchanged": true,
+    "selected_mcp_results_unchanged": true,
+    "research_work_units": 1,
+    "b_worker_lookup_path_absent": true,
+    "b_audit_read_only": true,
+    "b_verification_write_rejected": true,
+    "b_verification_request_sent": true,
+    "b_recomputation_performed": false,
+    "sqlite_file_set_unchanged": true,
+    "overall_all_three_byte_identical": false,
+    "research_archive_byte_identical": true,
+    "audit_archive_byte_identical": true,
+    "sqlite_files_before": {
+      "audit/audit.sqlite3": {
+        "sha256": "e4ac21a169afc302737af12c3ae13772305d090cc12a4f4d4914635886e63398",
+        "bytes": 106496
+      },
+      "research/runs.sqlite3": {
+        "sha256": "b04ef709e81da3d4bdca46ff7f087853cdc5621f77982758dbcee50aaa8f7b6c",
+        "bytes": 98304
+      },
+      "workspace/workspace.sqlite3": {
+        "sha256": "3b41d91b85c362379e271f433e0d4143b693565ee66c2bff9852163412f36667",
+        "bytes": 28672
+      }
+    },
+    "sqlite_files_after": {
+      "audit/audit.sqlite3": {
+        "sha256": "e4ac21a169afc302737af12c3ae13772305d090cc12a4f4d4914635886e63398",
+        "bytes": 106496
+      },
+      "research/runs.sqlite3": {
+        "sha256": "b04ef709e81da3d4bdca46ff7f087853cdc5621f77982758dbcee50aaa8f7b6c",
+        "bytes": 98304
+      },
+      "workspace/workspace.sqlite3": {
+        "sha256": "2ac7fbd277c82d278a1925a97e96467aa441c8f29cadf23f2225d3779515a71e",
+        "bytes": 28672
+      }
+    },
+    "workspace_restart_change": {
+      "existing_events_unchanged": true,
+      "added_event_count": 1,
+      "added_event": {
+        "task_id": "service",
+        "actor": "system",
+        "action": "startup_recovery"
+      },
+      "other_business_tables_unchanged": [
+        "meta",
+        "tasks"
+      ],
+      "schema_unchanged": true,
+      "only_events_sequence_advanced": true
+    },
+    "initial_probe": {
+      "assertion": "all_three_sqlite_files_byte_identical",
+      "result": "not_met",
+      "reason": "The established workspace startup_recovery event changes operational rows; both evidence archives remained byte-identical.",
+      "file": "logs/upgrade-factor-initial-probe.json",
+      "sha256": "88ada576585eaeb7e16d49c0d9ee2f24a40894ced0fefa05f80185ff77ed7be0",
+      "file_meaning": "Sanitized first-run observation in the delivery logs."
+    },
+    "native_execution_enabled": false,
+    "model_turns": 0,
+    "synthetic_only": true,
+    "research_validated": false,
+    "deployment_permitted": false,
+    "limitations": [
+      "Research-service connections retain their established mode; byte equality is observed before and after shutdown, not an OS-level write sandbox.",
+      "Only the fixed synthetic weighted-difference recipe and its archived deterministic independent review were checked."
+    ]
+  },
+  "limits": [
+    "The calendar applies only when a portfolio replay query supplies the digest plus the matching document. The current registered durable portfolio stays pinned to its original definition.",
+    "Up to 256 declared day intervals with explicit sessions. The stricter lag at purchase or sale is a synthetic rule in this contract.",
+    "The fixture has no authenticated market calendar, dated exchange policy or market holdout. No full research system comparison or production run."
+  ],
+  "research_validated": false,
+  "deployment_permitted": false
+}
