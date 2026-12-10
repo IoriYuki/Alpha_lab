@@ -25,6 +25,12 @@ enum Action {
     ResearchEvaluate,
     /// Check a proposed two-arm synthetic comparison from stdin before execution.
     ResearchBaselinePlan,
+    /// Evaluate the two fixed IC components on three preregistered synthetic controls.
+    ResearchSignalControls {
+        /// Print the frozen design and executable identities without starting workers.
+        #[arg(long)]
+        plan_only: bool,
+    },
     /// List metadata and exact input versions of the embedded synthetic recipes.
     ResearchDatasets,
     /// Compute Qlib cross-sectional IC and Rank IC for a synthetic JSON panel on stdin.
@@ -181,6 +187,9 @@ fn stdin_json() -> Result<Value> {
 }
 fn execute(cli: Cli) -> Result<Option<Value>> {
     match cli.command {
+        Action::ResearchSignalControls { plan_only } => {
+            return Ok(Some(alpha_lab::signal_controls::evaluate(plan_only)?));
+        }
         Action::ResearchBaselinePlan => {
             return Ok(Some(alpha_lab::baseline_plan::evaluate(&stdin_bytes()?)?))
         }

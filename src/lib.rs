@@ -27,6 +27,8 @@ mod research_portfolio_study;
 pub mod research_runs;
 mod research_service;
 mod research_weighted_difference;
+mod signal_control_worker;
+pub mod signal_controls;
 pub mod store;
 pub mod worker;
 pub mod workspace;
