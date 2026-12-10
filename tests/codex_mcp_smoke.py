@@ -28,7 +28,8 @@ async def verify(profile, project, options):
     audit_fixture, baseline = options.audit_fixture, options.baseline
     history_fixture, reads_fixture = options.history_fixture, options.reads_fixture
     use_history = bool(history_fixture or options.study_pair)
-    use_runs = bool(run_key or use_history or reads_fixture or options.plan or options.factor_grid or options.component_study)
+    use_components = bool(options.component_study or options.component_campaign)
+    use_runs = bool(run_key or use_history or reads_fixture or options.plan or options.factor_grid or use_components)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if options.evidence_read:
         env.update({name: os.environ[name] for name in EVIDENCE_ENV})
@@ -49,7 +50,7 @@ async def verify(profile, project, options):
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
     if options.factor_grid:
         env["ALPHALAB_RESEARCH_GRID_TOOLS"] = "1"
-    if options.component_study:
+    if use_components:
         env["ALPHALAB_COMPONENT_STUDY_TOOLS"] = "1"
     if reads_fixture or options.source_admission:
         env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
@@ -84,7 +85,7 @@ async def verify(profile, project, options):
                     continue
                 if frame.get("id") == request_id:
                     if "error" in frame:
-                        if options.evidence_read or options.component_study:
+                        if options.evidence_read or use_components:
                             raise RuntimeError(f"App Server rejected {method}")
                         raise RuntimeError(f"{method}: {frame['error']}")
                     return frame["result"]
@@ -108,8 +109,8 @@ async def verify(profile, project, options):
             expected = expected | {"submit_research", "get_run_status"}
         if options.factor_grid:
             expected.add("get_factor_grid")
-        if options.component_study:
-            expected.add("get_component_comparison")
+        if use_components:
+            expected |= {"get_component_comparison", "get_component_campaign"}
         if options.plan:
             expected.add("plan_research")
         if options.cancel_draft:
@@ -131,7 +132,7 @@ async def verify(profile, project, options):
             tool, argument = EVIDENCE_TOOLS[role]
             expected = {tool}
         if len(servers) != 1 or set(servers[0]["tools"]) != expected:
-            if options.evidence_read or options.component_study:
+            if options.evidence_read or use_components:
                 raise RuntimeError("Unexpected owner or evidence role tool inventory")
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
 
@@ -200,6 +201,40 @@ async def verify(profile, project, options):
             assert grid["synthetic_only"] is True
             assert grid["research_validated"] is False and grid["deployment_permitted"] is False
             print(json.dumps({"tools": sorted(expected), "factor_grid": grid}))
+            return
+
+        if options.component_campaign:
+            campaign = await call("get_component_campaign", {"campaign_key": options.component_campaign})
+            assert campaign == await call("get_component_campaign", {"campaign_key": options.component_campaign})
+            assert campaign["scope"] == "synthetic_ic_component_campaign"
+            assert campaign["policy_version"] == "fixed-ic-component-campaign-v1"
+            assert campaign["campaign_key"] == options.component_campaign
+            assert campaign["limits"] == {"cpu_us": 5_000_000, "wall_ns": 15_000_000_000, "max_rounds_per_arm": 3}
+            assert campaign["read_only"] is True and campaign["synthetic_only"] is True
+            assert campaign["research_validated"] is False and campaign["deployment_permitted"] is False
+            assert set(campaign["arms"]) == {"baseline", "current"}
+            run_ids = set()
+            for arm in campaign["arms"].values():
+                assert arm["status"] == "ready" and arm["next_round"] == 3 and arm["can_submit_next"] is True
+                assert [row["round"] for row in arm["rounds"]] == [1, 2, 3]
+                first, second, last = arm["rounds"]
+                assert [row["status"] for row in arm["rounds"]] == ["succeeded", "succeeded", "not_submitted"]
+                for row in (first, second):
+                    assert row["attempt"] == 1 and row["work_units"] == 1
+                    assert re.fullmatch(r"[0-9a-f]{32}", row["run_id"])
+                    run_ids.add(row["run_id"])
+                    for field in ("definition_sha256", "manifest_sha256", "result_sha256"):
+                        assert re.fullmatch(r"[0-9a-f]{64}", row[field])
+                assert last["run_id"] is None and last["manifest_sha256"] is None
+                for unit, total in (("cpu_us", 5_000_000), ("wall_ns", 15_000_000_000)):
+                    assert first["allocated_" + unit] == total and first["spent_" + unit] > 0
+                    assert second["allocated_" + unit] == total - first["spent_" + unit]
+                    assert arm["spent_" + unit] == first["spent_" + unit] + second["spent_" + unit]
+                    assert arm["remaining_" + unit] == total - arm["spent_" + unit] > 0
+            assert len(run_ids) == 4
+            encoded = json.dumps({"tools": sorted(expected), "component_campaign": campaign, "model_turns": 0})
+            assert env["SYNTHETIC_RUN_TOKEN"] not in encoded
+            print(encoded)
             return
 
         if options.component_study:
@@ -435,6 +470,8 @@ def main():
                         help="Read the three declared weight settings from one owner's grid")
     parser.add_argument("--component-study", metavar="KEY",
                         help="Read two archived IC component attempts using only the owner run grant")
+    parser.add_argument("--component-campaign", metavar="KEY",
+                        help="Read two completed rounds per arm from an owner-scoped component campaign")
     parser.add_argument("--reads-fixture", nargs=2, metavar=("RUN_ID", "ATTEMPT"),
                         help="Check bundled dataset metadata, admission, and an existing owned result for --recipe")
     parser.add_argument("--plan", action="store_true", help="Ask for advice on the known late fixture using the owner grant")
@@ -447,7 +484,7 @@ def main():
         role, evidence_id = args.evidence_read
         if role not in EVIDENCE_TOOLS or not re.fullmatch(r"[0-9a-f]{32}", evidence_id):
             parser.error("--evidence-read requires researcher or reviewer and a lowercase 32-digit hexadecimal ID")
-        if any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid, args.component_study,
+        if any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid, args.component_study, args.component_campaign,
                 args.catalog_fixture, args.run_fixture, args.audit_fixture, args.baseline,
                 args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
             parser.error("--evidence-read requires a separate role-scoped session")
@@ -455,20 +492,21 @@ def main():
             parser.error("--evidence-read requires ALPHALAB_EVIDENCE_URL and ALPHALAB_EVIDENCE_TOKEN")
     if args.source_admission and args.baseline_plan:
         parser.error("Select one standalone check")
-    if (args.source_admission or args.baseline_plan) and any((args.study_pair, args.factor_grid, args.component_study, args.catalog_fixture,
+    if (args.source_admission or args.baseline_plan) and any((args.study_pair, args.factor_grid, args.component_study, args.component_campaign, args.catalog_fixture,
             args.run_fixture, args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture,
             args.plan, args.cancel_draft)):
         parser.error("Run the selected check in a separate credential-free session")
-    if sum(bool(value) for value in (args.study_pair, args.factor_grid, args.component_study)) > 1:
+    if sum(bool(value) for value in (args.study_pair, args.factor_grid, args.component_study, args.component_campaign)) > 1:
         parser.error("Select one stored study per read-only session")
-    if (args.study_pair or args.factor_grid or args.component_study) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,
+    if (args.study_pair or args.factor_grid or args.component_study or args.component_campaign) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,
             args.baseline, args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
         parser.error("Stored studies are checked in a separate read-only session")
-    if args.component_study:
-        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,108}", args.component_study):
-            parser.error("--component-study requires a valid study key of at most 108 characters")
+    if args.component_study or args.component_campaign:
+        key, length = (args.component_study, 108) if args.component_study else (args.component_campaign, 100)
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1," + str(length) + "}", key):
+            parser.error("Component study or campaign key has invalid characters or length")
         if any(not os.environ.get(name) for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN")):
-            parser.error("--component-study requires SYNTHETIC_RUN_URL and SYNTHETIC_RUN_TOKEN")
+            parser.error("Component reads require SYNTHETIC_RUN_URL and SYNTHETIC_RUN_TOKEN")
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     if args.evidence_read:
         registration.pop("enabled_tools", None)

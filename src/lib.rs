@@ -2,6 +2,7 @@ pub mod asof;
 mod attempt_usage;
 pub mod baseline_plan;
 pub mod bridge;
+mod component_campaign;
 mod fixed_python;
 pub mod hooks;
 pub mod native;

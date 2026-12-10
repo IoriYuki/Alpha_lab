@@ -524,7 +524,7 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
     ensure!(identifier(owner, 200), "invalid_input");
     let object = body.as_object().context("invalid_input")?;
     ensure!(
-        object.len() == 4
+        object.len() == 4 + usize::from(object.contains_key("component_campaign"))
             && ["idempotency_key", "question", "fixture", "budget_units"]
                 .iter()
                 .all(|k| object.contains_key(*k)),
@@ -534,12 +534,19 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
     let question = body["question"].as_str().context("invalid_input")?;
     let fixture = body["fixture"].as_str().context("invalid_input")?;
     let budget = body["budget_units"].as_u64().context("invalid_input")?;
+    let campaign = object
+        .get("component_campaign")
+        .map(|value| value.as_str().context("invalid_input"))
+        .transpose()?;
     ensure!(
         identifier(key, 120)
             && (1..=500).contains(&question.chars().count())
             && !question.trim().is_empty()
             && !question.chars().any(char::is_control)
             && (1..=10).contains(&budget)
+            && campaign.is_none_or(
+                |name| identifier(name, 100) && research_component::arm(fixture).is_some()
+            )
             && research_fixtures::is_registered(fixture),
         "invalid_input"
     );
@@ -563,6 +570,13 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
         let mut definition = research_fixtures::definition(question, fixture, budget)
             .map_err(|_| anyhow::anyhow!("invalid_input"))?;
         bind_registered_study(&tx, owner, fixture, key, &mut definition)?;
+        if let Some(campaign) = campaign {
+            let grant =
+                crate::component_campaign::allocate(&tx, owner, key, campaign, &definition)?;
+            research_fixtures::bind_component_campaign(&mut definition, &grant)?;
+        } else {
+            crate::component_campaign::check_unenrolled_slot(&tx, owner, key)?;
+        }
         let raw = policy::canonical(&definition);
         ensure!(
             raw.len() <= MAX_DOCUMENT && definition["budget_units"] == budget,
@@ -578,6 +592,25 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
     let result = read_receipt(&tx, owner, &id)?;
     tx.commit()?;
     Ok(result)
+}
+
+/// Reconcile the immutable predecessor receipts again before reserving or
+/// spending the invocation. A damaged archive cannot fund a numerical worker.
+fn check_campaign_evidence(db: &Connection, run: &Run) -> Result<()> {
+    if let Some(binding) = run.definition["execution_admission"].get("component_campaign") {
+        let key = binding["campaign_key"]
+            .as_str()
+            .context("campaign_evidence_mismatch")?;
+        if let Err(error) = crate::component_campaign::check_archived(db, &run.owner, key) {
+            match error.to_string().as_str() {
+                "invalid_input" | "not_found" | "integrity_failed" | "idempotency_conflict" => {
+                    anyhow::bail!("campaign_evidence_mismatch")
+                }
+                _ => return Err(error),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn approve_at(
@@ -621,6 +654,7 @@ fn approve_at(
         run.status == "awaiting_approval"
     };
     if create {
+        check_campaign_evidence(&tx, &run)?;
         ensure!(
             run.definition["code"]["manifest"]["executable"]
                 == research_fixtures::executable_identity()?,
@@ -847,6 +881,21 @@ fn claim(db: &mut Connection, at: u64) -> Result<Option<Claim>> {
                 "failed",
                 None,
                 Some("worker_build_mismatch"),
+                None,
+                at,
+            )?;
+            continue;
+        }
+        if let Err(error) = check_campaign_evidence(&tx, &run) {
+            if error.to_string() != "campaign_evidence_mismatch" {
+                return Err(error);
+            }
+            seal(
+                &tx,
+                &run,
+                "failed",
+                None,
+                Some("campaign_evidence_mismatch"),
                 None,
                 at,
             )?;
@@ -1387,6 +1436,140 @@ mod tests {
         let mut wrong_suffix = request("trial", "baseline", "Wrong suffix");
         wrong_suffix["idempotency_key"] = json!("trial.ic_current");
         assert!(submit(&mut db, "owner", &wrong_suffix).is_err());
+    }
+
+    #[test]
+    fn interrupted_campaign_keeps_its_charge_and_blocks_only_that_arm() {
+        let mut db = database();
+        let request = |arm: &str, round: u64| {
+            json!({
+                "question":"Test interruption recovery","budget_units":1,
+                "idempotency_key":format!("recovery.r{round}.ic_{arm}"),
+                "fixture":format!("component_{arm}_v1"),"component_campaign":"recovery"
+            })
+        };
+        let first = submit(&mut db, "owner", &request("baseline", 1)).unwrap();
+        let id = first["run_id"].as_str().unwrap();
+        let sha = first["definition_sha256"].as_str().unwrap();
+        approve_at(&mut db, "owner", id, sha, None, 100).unwrap();
+        claim(&mut db, 101).unwrap().unwrap();
+        recover_at(&mut db, 102).unwrap();
+        let interrupted = status(&db, "owner", id).unwrap();
+        assert_eq!(interrupted["status"], "interrupted");
+        assert_eq!(interrupted["budget"]["spent_units"], 1);
+        assert!(interrupted["manifest"].get("resource_usage").is_none());
+        let writes = db.total_changes();
+        assert_eq!(
+            submit(&mut db, "owner", &request("baseline", 2))
+                .unwrap_err()
+                .to_string(),
+            "campaign_usage_unavailable"
+        );
+        assert_eq!(writes, db.total_changes());
+        let other = submit(&mut db, "owner", &request("current", 1)).unwrap();
+        assert_eq!(
+            other["definition"]["execution_admission"]["component_campaign"]["allocated_cpu_us"],
+            5_000_000
+        );
+    }
+
+    #[test]
+    fn concurrent_enrollment_cannot_mix_a_legacy_slot_into_a_campaign() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("runs.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let register = |request: Value| {
+            let mut conn = Connection::open(&path).unwrap();
+            conn.busy_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            barrier.wait();
+            submit(&mut conn, "owner", &request)
+        };
+        let campaign = json!({"question":"Concurrent enrollment","budget_units":1,
+            "fixture":"component_current_v1","idempotency_key":"race.r1.ic_current",
+            "component_campaign":"race"});
+        std::thread::scope(|scope| {
+            let enrollment = scope.spawn(|| register(campaign));
+            let plain = register(body("race.r3.ic_baseline", 1));
+            let results = [enrollment.join().unwrap(), plain];
+            assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+            assert_eq!(
+                results
+                    .into_iter()
+                    .find_map(Result::err)
+                    .unwrap()
+                    .to_string(),
+                "idempotency_conflict"
+            );
+        });
+        assert_eq!(usage(&db, "owner", None).unwrap(), (0, 0));
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM runs", [], |r| r.get::<_, u64>(0))
+                .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn damaged_predecessor_cannot_fund_an_approved_worker() {
+        for already_approved in [false, true] {
+            let mut db = database();
+            let request = |round| {
+                json!({
+                    "question":"Check the predecessor receipt","budget_units":1,
+                    "idempotency_key":format!("archive.r{round}.ic_current"),
+                    "fixture":"component_current_v1","component_campaign":"archive"
+                })
+            };
+            let first = submit(&mut db, "owner", &request(1)).unwrap();
+            let first_id = first["run_id"].as_str().unwrap();
+            approve_at(
+                &mut db,
+                "owner",
+                first_id,
+                first["definition_sha256"].as_str().unwrap(),
+                None,
+                100,
+            )
+            .unwrap();
+            assert!(claim(&mut db, 401).unwrap().is_none()); // Expired before launch.
+            let second = submit(&mut db, "owner", &request(2)).unwrap();
+            let id = second["run_id"].as_str().unwrap();
+            let sha = second["definition_sha256"].as_str().unwrap();
+            if already_approved {
+                approve_at(&mut db, "owner", id, sha, None, 402).unwrap();
+            }
+            // Deliberately damage only this test's in-memory archive after freezing round 2.
+            db.execute_batch("DROP TRIGGER attempts_no_update").unwrap();
+            db.execute(
+                "UPDATE run_attempts SET sha256=? WHERE run_id=?",
+                params!["0".repeat(64), first_id],
+            )
+            .unwrap();
+            if already_approved {
+                let (unrelated, other_sha) = create(&mut db, "other-work", 1);
+                approve_at(&mut db, "owner", &unrelated, &other_sha, None, 403).unwrap();
+                let started = claim(&mut db, 404).unwrap().unwrap();
+                assert_eq!(started.run.id, unrelated);
+                // The unrelated run can sort first; after it finishes, drain the queue.
+                finish(&mut db, &started, Ok(computed()), None, 405).unwrap();
+                assert!(claim(&mut db, 406).unwrap().is_none());
+                let closed = status(&db, "owner", id).unwrap();
+                assert_eq!(closed["error"], "campaign_evidence_mismatch");
+                assert_eq!(closed["manifest"]["work_units"], 0);
+                assert!(closed["manifest"]["started_at"].is_null());
+            } else {
+                let error = approve_at(&mut db, "owner", id, sha, None, 403).unwrap_err();
+                assert_eq!(error.to_string(), "campaign_evidence_mismatch");
+                assert_eq!(
+                    status(&db, "owner", id).unwrap()["status"],
+                    "awaiting_approval"
+                );
+            }
+            assert_eq!(usage(&db, "owner", Some(id)).unwrap(), (0, 0));
+        }
     }
 
     #[test]

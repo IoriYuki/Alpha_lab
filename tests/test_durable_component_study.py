@@ -94,7 +94,7 @@ class DurableComponentStudyTests(unittest.IsolatedAsyncioTestCase):
             async with transport.connected(environment, diagnostics, self.binary) as session:
                 self.assertEqual({tool.name for tool in (await session.list_tools()).tools},
                                  {"research_pit_ic", "research_portfolio_replay", "submit_research",
-                                  "get_run_status", "get_component_comparison"})
+                                  "get_run_status", "get_component_comparison", "get_component_campaign"})
                 yield session
 
     @staticmethod

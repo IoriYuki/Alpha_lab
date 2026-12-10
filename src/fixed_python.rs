@@ -46,12 +46,34 @@ struct ComponentBudgets {
 /// The trusted programs do not spawn descendants or change their signal/limit
 /// settings. This is not an arbitrary-code sandbox or a process-tree CPU quota.
 pub(crate) fn run_component(worker: &str, input: &[u8]) -> Result<Value> {
+    run_component_with_grant(
+        worker,
+        input,
+        COMPONENT_CPU_SECONDS * 1_000_000,
+        COMPONENT_WALL_SECONDS * 1_000_000_000,
+    )
+}
+
+/// An already approved campaign may grant less than the per-arm ceiling.
+/// Only the kernel backstops round up; monitoring and final evidence use the
+/// exact immutable microsecond/nanosecond grant supplied by the run ledger.
+pub(crate) fn run_component_with_grant(
+    worker: &str,
+    input: &[u8],
+    cpu_us: u64,
+    wall_ns: u64,
+) -> Result<Value> {
+    ensure!(
+        (1..=COMPONENT_CPU_SECONDS * 1_000_000).contains(&cpu_us)
+            && (1..=COMPONENT_WALL_SECONDS * 1_000_000_000).contains(&wall_ns),
+        "invalid component worker grant"
+    );
     run_component_with_budgets(
         worker,
         input,
         ComponentBudgets {
-            cpu: Duration::from_secs(COMPONENT_CPU_SECONDS),
-            wall: Duration::from_secs(COMPONENT_WALL_SECONDS),
+            cpu: Duration::from_micros(cpu_us),
+            wall: Duration::from_nanos(wall_ns),
             poll: Duration::from_millis(2),
         },
     )
@@ -71,8 +93,8 @@ fn run_component_with_budgets(
         attempt_usage::not_started(worker, "host_path_unavailable");
         bail!("host Python PATH unavailable");
     };
-    // Production limits are integral seconds. Short tests retain a rounded-up
-    // kernel guard while exercising the finer-grained process-clock monitor.
+    // The Linux kernel guards accept whole seconds. A smaller campaign grant
+    // still uses its exact duration in monitoring and archived-usage checks.
     let cpu_seconds = budgets.cpu.as_secs() + u64::from(budgets.cpu.subsec_nanos() != 0);
     let wall_seconds = budgets.wall.as_secs() + u64::from(budgets.wall.subsec_nanos() != 0);
     ensure!(cpu_seconds > 0 && wall_seconds > 0 && wall_seconds <= u32::MAX as u64);
@@ -477,6 +499,88 @@ mod tests {
         assert!(child["system_cpu_us"].is_u64());
         assert!(measured["total_cpu_us"].is_u64());
         child
+    }
+
+    #[test]
+    fn component_grants_reject_invalid_bounds_and_preserve_integer_precision() {
+        for (cpu, wall) in [
+            (0, 1),
+            (1, 0),
+            (5_000_001, 1),
+            (1, 15_000_000_001),
+            (u64::MAX, u64::MAX),
+        ] {
+            let (result, usage) = attempt_usage::measure(|| {
+                run_component_with_grant("raise AssertionError('must not start')", b"", cpu, wall)
+            });
+            assert!(result.is_err());
+            assert!(usage["subprocesses"].as_array().unwrap().is_empty());
+        }
+        use std::os::unix::process::ExitStatusExt;
+        let budgets = component_budgets(
+            Duration::from_micros(120_001),
+            Duration::from_nanos(234_000_001),
+        );
+        let mut exit = ComponentExit {
+            status: ExitStatus::from_raw(0),
+            usage: unsafe { std::mem::zeroed() },
+            elapsed: Duration::from_nanos(234_000_000),
+            observed_limit: None,
+        };
+        exit.usage.ru_utime.tv_usec = 120_000;
+        assert!(check_component_limits(&exit, budgets).is_ok());
+        exit.usage.ru_utime.tv_usec += 1;
+        assert_eq!(
+            check_component_limits(&exit, budgets)
+                .unwrap_err()
+                .downcast_ref::<ComponentLimit>(),
+            Some(&ComponentLimit::Cpu)
+        );
+        exit.usage.ru_utime.tv_usec -= 1;
+        exit.elapsed += Duration::from_nanos(1);
+        assert_eq!(
+            check_component_limits(&exit, budgets)
+                .unwrap_err()
+                .downcast_ref::<ComponentLimit>(),
+            Some(&ComponentLimit::Wall)
+        );
+    }
+
+    #[test]
+    fn component_campaign_grants_stop_workers_before_rounded_kernel_backstops() {
+        for (worker, cpu, wall, cause) in [
+            (
+                "while True: pass",
+                60_001,
+                2_000_000_000,
+                ComponentLimit::Cpu,
+            ),
+            (
+                "import time; time.sleep(10)",
+                1_000_000,
+                60_000_001,
+                ComponentLimit::Wall,
+            ),
+        ] {
+            let (result, usage) =
+                attempt_usage::measure(|| run_component_with_grant(worker, b"", cpu, wall));
+            assert_eq!(
+                result.unwrap_err().downcast_ref::<ComponentLimit>(),
+                Some(&cause)
+            );
+            let child = observed_child(&usage);
+            assert_eq!(child["exit_code"], -libc::SIGKILL);
+            if cause == ComponentLimit::Cpu {
+                let used = child["user_cpu_us"].as_u64().unwrap()
+                    + child["system_cpu_us"].as_u64().unwrap();
+                assert!((cpu..1_000_000).contains(&used), "{usage}");
+            } else {
+                assert!(
+                    (wall..1_000_000_000).contains(&child["wall_ns"].as_u64().unwrap()),
+                    "{usage}"
+                );
+            }
+        }
     }
 
     #[test]

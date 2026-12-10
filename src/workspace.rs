@@ -648,6 +648,10 @@ fn dispatch_scoped(
                 | "definition_conflict"
                 | "manifest_conflict"
                 | "state_conflict"
+                | "campaign_predecessor_incomplete"
+                | "campaign_usage_unavailable"
+                | "campaign_budget_exhausted"
+                | "campaign_evidence_mismatch"
                 | "version_conflict" => 409,
                 "invalid_input" | "invalid_role" | "unsupported_recipe" => 400,
                 "execution_disabled" => 503,

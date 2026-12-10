@@ -151,6 +151,20 @@ struct Submission {
     question: String,
     fixture: String,
     budget_units: u64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "campaign_key"
+    )]
+    component_campaign: Option<String>,
+}
+
+// An absent field keeps the original request digest. Explicit null cannot
+// silently turn a campaign submission into an ordinary component submission.
+fn campaign_key<'de, D: Deserializer<'de>>(
+    value: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    String::deserialize(value).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -562,6 +576,10 @@ impl ResearchService {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_component_report::read(&self.history, owner, body);
             }
+            "component-campaign" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::component_campaign::read(&self.history, owner, body);
+            }
             "factor-history" => {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_lineage::search(&self.history, owner, body);
@@ -872,5 +890,21 @@ mod tests {
         drop(disabled);
         let enabled = ResearchService::start(&root, gateway, Some("alpha")).unwrap();
         assert_eq!(enabled.agent_owner(&grant.token), Some("alpha"));
+    }
+
+    #[test]
+    fn submission_preserves_legacy_bytes_and_rejects_ambiguous_campaigns() {
+        let legacy = r#"{"idempotency_key":"fold.r1.ic_baseline","question":"Compare the fixed arms","fixture":"component_baseline_v1","budget_units":1}"#;
+        let parsed: Submission = request_object(legacy.as_bytes()).unwrap();
+        assert_eq!(serde_json::to_string(&parsed).unwrap(), legacy);
+        for suffix in [
+            r#","component_campaign":null}"#,
+            r#","component_campaign":1}"#,
+            r#","component_campaign":"fold","component_campaign":"other"}"#,
+            r#","allocated_cpu_us":1}"#,
+        ] {
+            let input = format!("{}{suffix}", legacy.trim_end_matches('}'));
+            assert!(request_object::<Submission>(input.as_bytes()).is_err());
+        }
     }
 }

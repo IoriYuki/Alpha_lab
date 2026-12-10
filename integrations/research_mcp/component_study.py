@@ -12,6 +12,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, Strict, ValidationError
 
 StudyKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,108}$")]
+CampaignKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,100}$")]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 RunId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
@@ -25,8 +26,12 @@ TOLERANCE = 1e-12
 PLAN_V1 = "fixed-ic-component-v1"
 PLAN_V2 = "fixed-ic-component-v2"
 REPORT_V2 = "fixed-ic-component-comparison-v2"
+REPORT_V3 = "fixed-ic-component-comparison-v3"
 WORKER_LIMITS = {"scope": "per_arm_numeric_worker", "cpu_seconds": 5, "wall_seconds": 15, "max_workers": 1}
+CPU_LIMIT_US = WORKER_LIMITS["cpu_seconds"] * 1_000_000
+WALL_LIMIT_NS = WORKER_LIMITS["wall_seconds"] * 1_000_000_000
 LIMIT_ERRORS = ("component_cpu_limit", "component_wall_limit")
+CAMPAIGN_EVIDENCE_MISMATCH = "campaign_evidence_mismatch"
 PERIOD_KEYS = ((1704153600, 1704157200, 3), (1704240000, 1704243600, 3))
 PANEL_SOURCE = "examples/research/qlib/ic.synthetic.json"
 PANEL_SHA = "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7"
@@ -56,6 +61,45 @@ HTTP_ERRORS = {
 
 class Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+RoundNumber = Annotated[int, Field(ge=1, le=3)]
+GrantedCpu = Annotated[int, Field(ge=1, le=CPU_LIMIT_US)]
+GrantedWall = Annotated[int, Field(ge=1, le=WALL_LIMIT_NS)]
+
+
+class CampaignAllocation(Closed):
+    schema_version: One
+    scope: Literal["synthetic_ic_campaign_allocation"]
+    campaign_key: CampaignKey
+    campaign_sha256: Digest
+    study_instance_sha256: Digest
+    arm: Literal["baseline", "current"]
+    round: RoundNumber
+    cpu_limit_us: Annotated[int, Field(ge=CPU_LIMIT_US, le=CPU_LIMIT_US)]
+    wall_limit_ns: Annotated[int, Field(ge=WALL_LIMIT_NS, le=WALL_LIMIT_NS)]
+    max_rounds: Annotated[int, Field(ge=3, le=3)]
+    prior_spent_cpu_us: Counter
+    prior_spent_wall_ns: Counter
+    allocated_cpu_us: GrantedCpu
+    allocated_wall_ns: GrantedWall
+    prior_evidence_sha256: Digest
+
+
+def check_allocation(admission: dict[str, Any], fixture: str) -> CampaignAllocation:
+    binding = CampaignAllocation.model_validate(admission["component_campaign"])
+    arm = "baseline" if fixture == "component_baseline_v1" else "current"
+    if (fixture not in ("component_baseline_v1", "component_current_v1")
+            or admission["component_plan"]["policy_version"] != PLAN_V2
+            or binding.arm != arm or binding.study_instance_sha256 != admission["study_instance_sha256"]
+            or binding.prior_spent_cpu_us + binding.allocated_cpu_us != CPU_LIMIT_US
+            or binding.prior_spent_wall_ns + binding.allocated_wall_ns != WALL_LIMIT_NS
+            or binding.round == 1 and (
+                binding.prior_spent_cpu_us != 0 or binding.prior_spent_wall_ns != 0
+                or binding.prior_evidence_sha256 != canonical_sha([])
+            )):
+        raise ValueError("component campaign allocation mismatch")
+    return binding
 
 
 class PeriodIdentity(Closed):
@@ -164,11 +208,14 @@ def project_definition(definition: Any) -> dict[str, Any]:
             or admission["scope"] != "explicit_builtin_synthetic_recipe"
             or type(admission["units_per_attempt"]) is not int or admission["units_per_attempt"] != 1):
         raise ValueError("component plan or expression binding mismatch")
-    return {"component": transformation, "plan": expected_plan, "execution_admission": {
+    projected_admission = {
         "scope": "explicit_builtin_synthetic_recipe", "units_per_attempt": 1,
         "requires_store_approval_and_budget_reservation": True, "scientific_execution_permitted": False,
         "study_instance_sha256": instance, "component_plan_sha256": plan_hash,
-    }}
+    }
+    if "component_campaign" in admission:
+        projected_admission["component_campaign"] = check_allocation(admission, definition.fixture).model_dump()
+    return {"component": transformation, "plan": expected_plan, "execution_admission": projected_admission}
 
 
 class Coverage(Closed):
@@ -218,6 +265,14 @@ def project_result(value: Any, transformation: dict[str, Any]) -> dict[str, Any]
 def check_attempt_evidence(definition: Any, manifest: dict[str, Any]) -> None:
     plan = definition.execution_admission["component_plan"]
     error = manifest["error"]
+    if error == CAMPAIGN_EVIDENCE_MISMATCH:
+        if ("component_campaign" not in definition.execution_admission
+                or manifest["status"] != "failed" or manifest["work_units"] != 0
+                or manifest["started_at"] is not None or manifest["result_sha256"] is not None
+                or "resource_usage" in manifest):
+            raise ValueError("campaign evidence mismatch requires an unstarted failed attempt")
+        check_allocation(definition.execution_admission, definition.fixture)
+        return
     limited = error in LIMIT_ERRORS
     succeeded = manifest["status"] == "succeeded"
     if plan["policy_version"] != PLAN_V2:
@@ -242,9 +297,10 @@ def check_attempt_evidence(definition: Any, manifest: dict[str, Any]) -> None:
     user, system = worker["user_cpu_us"], worker["system_cpu_us"]
     cpu_us = user + system if user is not None and system is not None else None
     wall_ns = worker["wall_ns"]
-    limits = plan["worker_limits"]
-    cpu_limit = limits["cpu_seconds"] * 1_000_000
-    wall_limit = limits["wall_seconds"] * 1_000_000_000
+    cpu_limit, wall_limit = CPU_LIMIT_US, WALL_LIMIT_NS
+    if "component_campaign" in definition.execution_admission:
+        binding = check_allocation(definition.execution_admission, definition.fixture)
+        cpu_limit, wall_limit = binding.allocated_cpu_us, binding.allocated_wall_ns
     if succeeded and (worker["exit_code"] != 0 or cpu_us is None or cpu_us >= cpu_limit
                       or wall_ns is None or wall_ns >= wall_limit):
         raise ValueError("component success lacks worker measurements under the approved limits")
@@ -277,15 +333,17 @@ class ArmBudget(Closed):
     spent_units: Unit
 
 
+ArmReason = Literal["not_submitted", "key_occupied", "awaiting_approval", "queued", "running",
+                    "blocked", "failed", "interrupted", "cancelled", "approval_expired",
+                    "worker_build_mismatch", "lease_expired", "worker_failed", "service_restarted",
+                    "owner_cancelled", "result_contract_mismatch", "component_cpu_limit", "component_wall_limit"]
+
+
 class Arm(Closed):
     fixture: Literal["component_baseline_v1", "component_current_v1"]
     status: Literal["not_submitted", "unavailable", "awaiting_approval", "queued", "running",
                     "succeeded", "blocked", "failed", "interrupted", "cancelled"]
-    reason: Literal["not_submitted", "key_occupied", "awaiting_approval", "queued", "running",
-                    "blocked", "failed", "interrupted", "cancelled", "approval_expired",
-                    "worker_build_mismatch", "lease_expired", "worker_failed", "service_restarted",
-                    "owner_cancelled", "result_contract_mismatch", "component_cpu_limit",
-                    "component_wall_limit"] | None
+    reason: ArmReason | None
     run_id: RunId | None
     attempt: One | None
     definition_sha256: Digest | None
@@ -301,6 +359,29 @@ class Arm(Closed):
 class Arms(Closed):
     baseline: Arm
     current: Arm
+
+
+class AllocatedGrant(Closed):
+    cpu_us: GrantedCpu
+    wall_ns: GrantedWall
+
+
+class CampaignArm(Arm):
+    reason: ArmReason | Literal["campaign_evidence_mismatch"] | None
+    allocated_grant: AllocatedGrant | None
+
+
+class CampaignArms(Closed):
+    baseline: CampaignArm
+    current: CampaignArm
+
+
+class CampaignPair(Closed):
+    schema_version: One
+    scope: Literal["synthetic_ic_component_campaign_pair"]
+    campaign_key: CampaignKey
+    campaign_sha256: Digest
+    round: RoundNumber
 
 
 class StudyBudget(Closed):
@@ -346,6 +427,12 @@ class ComponentStudy(Closed):
     deployment_permitted: Literal[False]
 
 
+class ComponentCampaignStudy(ComponentStudy):
+    policy_version: Literal["fixed-ic-component-comparison-v3"]
+    campaign: CampaignPair
+    arms: CampaignArms
+
+
 def check_arm(arm: Arm, bounded: bool) -> None:
     references = (arm.attempt, arm.manifest_sha256, arm.result_sha256)
     measurements = (arm.engine_commit, arm.worker_sha256, arm.periods)
@@ -358,6 +445,11 @@ def check_arm(arm: Arm, bounded: bool) -> None:
     if arm.run_id is None or arm.definition_sha256 is None or arm.budget is None:
         raise ValueError("component arm lacks a run binding")
     reserved, spent = arm.budget.reserved_units, arm.budget.spent_units
+    if arm.reason == CAMPAIGN_EVIDENCE_MISMATCH and (
+        not isinstance(arm, CampaignArm) or arm.status != "failed" or reserved != 0 or spent != 0
+        or arm.resource_usage is not None
+    ):
+        raise ValueError("campaign evidence mismatch requires an unstarted failed arm")
     if arm.reason in LIMIT_ERRORS and (
         not bounded or arm.status != "failed" or spent != 1 or arm.resource_usage is None
     ):
@@ -392,8 +484,9 @@ def check_arm(arm: Arm, bounded: bool) -> None:
 
 
 def project_report(study_key: str, value: Any) -> dict[str, Any]:
-    report = ComponentStudy.model_validate(value)
-    bounded = report.policy_version == REPORT_V2
+    model = ComponentCampaignStudy if isinstance(value, dict) and value.get("policy_version") == REPORT_V3 else ComponentStudy
+    report = model.model_validate(value)
+    bounded = report.policy_version in (REPORT_V2, REPORT_V3)
     if (bounded and report.worker_limits is None) or (not bounded and "worker_limits" in report.model_fields_set):
         raise ValueError("component report has limits for the wrong version")
     baseline, current = report.arms.baseline, report.arms.current
@@ -409,6 +502,23 @@ def project_report(study_key: str, value: Any) -> dict[str, Any]:
     arms = (baseline, current)
     for arm in arms:
         check_arm(arm, bounded)
+    if isinstance(report, ComponentCampaignStudy):
+        if study_key != f"{report.campaign.campaign_key}.r{report.campaign.round}":
+            raise ValueError("component campaign pair key mismatch")
+        for arm in (report.arms.baseline, report.arms.current):
+            grant = arm.allocated_grant
+            if (grant is None) != (arm.run_id is None):
+                raise ValueError("component campaign allocation requires a registered arm")
+            if grant is None:
+                continue
+            if report.campaign.round == 1 and (grant.cpu_us, grant.wall_ns) != (CPU_LIMIT_US, WALL_LIMIT_NS):
+                raise ValueError("first component round must have the full allocation")
+            usage = arm.resource_usage
+            if usage is not None and (
+                arm.reason == "component_cpu_limit" and usage.total_cpu_us is not None and usage.total_cpu_us < grant.cpu_us
+                or arm.reason == "component_wall_limit" and usage.wall_ns < grant.wall_ns
+            ):
+                raise ValueError("component campaign limit is inconsistent with measured usage")
     if all(arm.status in ("not_submitted", "unavailable") for arm in arms):
         raise ValueError("component comparison lacks registered arms")
     for field in ("reserved_units", "spent_units"):

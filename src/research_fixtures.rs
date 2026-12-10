@@ -536,6 +536,28 @@ pub(crate) fn bind_study_instance(definition: &mut Value, digest: &str) -> Resul
     Ok(())
 }
 
+/// Bind the ledger's immutable slot allocation after its owner and campaign
+/// reservation checks. This validates metadata; it does not authorize a worker.
+pub(crate) fn bind_component_campaign(definition: &mut Value, binding: &Value) -> Result<()> {
+    let fixture = definition["fixture"].as_str().context("invalid_input")?;
+    ensure!(research_component::arm(fixture).is_some(), "invalid_input");
+    let instance = definition["execution_admission"]["study_instance_sha256"]
+        .as_str()
+        .context("study instance binding required")?;
+    crate::component_campaign::validate_binding(binding, fixture, instance)?;
+    let admission = definition["execution_admission"]
+        .as_object_mut()
+        .context("integrity_failed")?;
+    ensure!(
+        admission
+            .get("component_campaign")
+            .is_none_or(|existing| existing == binding),
+        "component_campaign_conflict"
+    );
+    admission.insert("component_campaign".into(), binding.clone());
+    Ok(())
+}
+
 /// Execute only the current binary's exact embedded recipe, never archived arbitrary data.
 /// The caller must enforce identity, approval, budget reservation and attempt persistence.
 pub fn execute(frozen: &Value) -> Result<Value> {
@@ -562,6 +584,9 @@ pub fn execute(frozen: &Value) -> Result<Value> {
             .context("study instance binding required")?;
         bind_study_instance(&mut current, digest)?;
     }
+    if let Some(binding) = frozen["execution_admission"].get("component_campaign") {
+        bind_component_campaign(&mut current, binding)?;
+    }
     ensure!(
         *frozen == current,
         "frozen research definition drift or corruption"
@@ -573,7 +598,19 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         .map(|doc| doc.content.as_bytes())
         .collect();
     let receipt = if let Some(arm) = research_component::arm(fixture) {
-        research_component::evaluate(arm)?
+        if let Some(binding) = current["execution_admission"].get("component_campaign") {
+            research_component::evaluate_campaign(
+                arm,
+                binding["allocated_cpu_us"]
+                    .as_u64()
+                    .context("invalid CPU allocation")?,
+                binding["allocated_wall_ns"]
+                    .as_u64()
+                    .context("invalid wall allocation")?,
+            )?
+        } else {
+            research_component::evaluate(arm)?
+        }
     } else if let Some(arm) = research_portfolio_study::arm(fixture) {
         research_portfolio_study::evaluate(arm)?
     } else if let Some(member) = research_weighted_difference::grid(fixture) {

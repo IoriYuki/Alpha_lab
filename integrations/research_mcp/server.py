@@ -185,6 +185,7 @@ ComponentFixture = Literal["component_baseline_v1", "component_current_v1"]
 SyntheticRunFixture = RunFixture | ComponentFixture
 COMPONENT_SUFFIX = {"component_baseline_v1": ".ic_baseline", "component_current_v1": ".ic_current"}
 COMPONENT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,108}")
+ComponentCampaignKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,100}$")]
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
 ReadAttempt = Annotated[int, Strict(), Field(ge=1, le=30)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
@@ -1405,6 +1406,7 @@ class ResearchServer(FastMCP):
         plan_tool = self.planning_enabled and name == "plan_research"
         grid_tool = self.grid_enabled and name == "get_factor_grid"
         component_tool = self.component_study_enabled and name == "get_component_comparison"
+        campaign_tool = self.component_study_enabled and name == "get_component_campaign"
         baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"
         if baseline_plan_tool:
             if arguments.keys() - {"plan"} or ("plan" in arguments and not isinstance(arguments["plan"],dict)):
@@ -1413,6 +1415,9 @@ class ResearchServer(FastMCP):
             if arguments.keys() != {"study_key"} or type(arguments.get("study_key")) is not str:
                 study = "factor grid" if grid_tool else "component comparison"
                 return tool_error(f"Supply exactly one declared {study} study key.")
+        elif campaign_tool:
+            if arguments.keys() != {"campaign_key"} or type(arguments.get("campaign_key")) is not str:
+                return tool_error("Supply exactly one component campaign key.")
         elif plan_tool:
             if (arguments.keys() != PLANNING_FIELDS or type(arguments.get("budget_units")) is not int
                     or type(arguments.get("candidates")) is not list):
@@ -1436,7 +1441,9 @@ class ResearchServer(FastMCP):
                     or ("measure_resources" in arguments and type(arguments["measure_resources"]) is not bool)):
                 return tool_error("Supply only the optional boolean measure_resources flag.")
         elif run_fields is not None:
-            if arguments.keys() != run_fields:
+            optional = {"component_campaign"} if name == "submit_research" else set()
+            if (arguments.keys() - optional != run_fields or "component_campaign" in arguments
+                    and type(arguments["component_campaign"]) is not str):
                 return tool_error("Supply exactly the declared synthetic research arguments.")
         elif history_fields is not None:
             if arguments.keys() - history_fields or any(value is None for value in arguments.values()):
@@ -1461,6 +1468,8 @@ class ResearchServer(FastMCP):
                     return tool_error("Invalid factor grid study key. Check the tool schema.")
                 if component_tool:
                     return tool_error("Invalid component comparison study key. Check the tool schema.")
+                if campaign_tool:
+                    return tool_error("Invalid component campaign key. Check the tool schema.")
                 if plan_tool:
                     return tool_error("Invalid research planning arguments. Check the tool schema.")
                 if cancel_tool:
@@ -2203,7 +2212,8 @@ def matches_run_manifest(
     )
 
 
-def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan", "component_study"]) -> Any:
+def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan",
+                                     "component_study", "component_campaign"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -2241,6 +2251,8 @@ def project_run_receipt(
         run.attempt_number > 1 or run.budget.limit_units != 1
         or canonical_metadata_sha256(value["definition"]) != run.definition_sha256
     ):
+        raise run_schema_error()
+    if definition.fixture not in COMPONENT_SUFFIX and "component_campaign" in definition.execution_admission:
         raise run_schema_error()
     if run.attempts:
         latest = run.attempts[-1]
@@ -2281,6 +2293,17 @@ def project_run_receipt(
         projected["cancellation"] = {"receipt":{key:item for key,item in cancellation.items() if key != "cancellation_sha256"},
                                      "sha256":run.cancellation.sha256}
     projected["definition"] = project_run_definition(definition)
+    if submission is not None:
+        binding = projected["definition"]["execution_admission"].get("component_campaign")
+        requested_campaign = submission.get("component_campaign")
+        if ((binding is None) != (requested_campaign is None)
+                or binding is not None and (
+                    binding["campaign_key"] != requested_campaign
+                    or submission["idempotency_key"] != (
+                        f"{requested_campaign}.r{binding['round']}{COMPONENT_SUFFIX[definition.fixture]}"
+                    )
+                )):
+            raise run_schema_error()
     projected["result"] = project_run_calculation(
         run.result, definition.fixture, run.manifest.status if run.manifest else run.status, definition,
     )
@@ -2306,7 +2329,7 @@ def project_run_receipt(
                 load_local_adapter("component_study").check_attempt_evidence(definition, manifest)
             except (TypeError, ValueError, KeyError):
                 raise run_schema_error() from None
-        elif attempt.manifest.error in ("component_cpu_limit", "component_wall_limit"):
+        elif attempt.manifest.error in ("component_cpu_limit", "component_wall_limit", "campaign_evidence_mismatch"):
             raise run_schema_error()
         rendered["manifest"] = manifest
         rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status, definition)
@@ -3342,6 +3365,9 @@ def build_server(
         load_local_adapter("component_study").register_tool(
             server, runs, loopback_error=LoopbackError, tool_error=tool_error,
         )
+        load_local_adapter("component_campaign").register_tool(
+            server, runs, loopback_error=LoopbackError, tool_error=tool_error,
+        )
 
     if catalog is not None:
         @server.tool(annotations=READ_ONLY)
@@ -3374,6 +3400,7 @@ def build_server(
         @server.tool(annotations=SUBMIT_RUN)
         async def submit_research(
             idempotency_key: RunKey, question: RunQuestion, fixture: SyntheticRunFixture, budget_units: RunBudget,
+            component_campaign: ComponentCampaignKey | None = None,
         ) -> CallToolResult:
             """Create or read one synthetic research run. Owner approval is a separate operation."""
             if not question.strip() or any(unicodedata.category(char) == "Cc" for char in question):
@@ -3383,12 +3410,21 @@ def build_server(
                 if (budget_units != 1 or not idempotency_key.endswith(suffix)
                         or not COMPONENT_KEY.fullmatch(idempotency_key.removesuffix(suffix))):
                     return tool_error("A component run requires its fixed key suffix and exactly one budget unit.")
-            return await runs.call(submission={
+            if component_campaign is not None and (
+                fixture not in COMPONENT_SUFFIX or idempotency_key not in {
+                    f"{component_campaign}.r{repetition}{COMPONENT_SUFFIX[fixture]}" for repetition in (1, 2, 3)
+                }
+            ):
+                return tool_error("A campaign run requires a component fixture and its canonical campaign slot key.")
+            submission = {
                 "idempotency_key": idempotency_key,
                 "question": question,
                 "fixture": fixture,
                 "budget_units": budget_units,
-            })
+            }
+            if component_campaign is not None:
+                submission["component_campaign"] = component_campaign
+            return await runs.call(submission=submission)
 
         @server.tool(annotations=READ_ONLY)
         async def get_run_status(run_id: RunId) -> CallToolResult:

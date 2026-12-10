@@ -133,11 +133,24 @@ pub(crate) fn transformation(which: &str) -> Result<Value> {
 }
 
 pub(crate) fn evaluate(which: &str) -> Result<Value> {
+    evaluate_with_grant(which, None)
+}
+
+pub(crate) fn evaluate_campaign(which: &str, cpu_us: u64, wall_ns: u64) -> Result<Value> {
+    evaluate_with_grant(which, Some((cpu_us, wall_ns)))
+}
+
+fn evaluate_with_grant(which: &str, grant: Option<(u64, u64)>) -> Result<Value> {
     let (commit, worker) = identity(which)?;
-    let raw = if which == "baseline" {
-        fixed_python::run_component(baseline_worker(), PANEL.as_bytes())?
-    } else {
-        qlib_ic::evaluate_component(PANEL.as_bytes())?
+    let raw = match (which, grant) {
+        ("baseline", Some((cpu, wall))) => {
+            fixed_python::run_component_with_grant(baseline_worker(), PANEL.as_bytes(), cpu, wall)?
+        }
+        (_, Some((cpu, wall))) => {
+            qlib_ic::evaluate_component_with_grant(PANEL.as_bytes(), cpu, wall)?
+        }
+        ("baseline", None) => fixed_python::run_component(baseline_worker(), PANEL.as_bytes())?,
+        (_, None) => qlib_ic::evaluate_component(PANEL.as_bytes())?,
     };
     ensure!(
         raw["input_sha256"] == policy::hash(PANEL.as_bytes())
@@ -196,6 +209,65 @@ pub(crate) fn evaluate(which: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campaign_definition_revalidates_real_slot_bindings_before_execution() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(crate::research_runs::SCHEMA).unwrap();
+        for which in ["baseline", "current"] {
+            let fixture = format!("component_{which}_v1");
+            let body = json!({
+                "idempotency_key":format!("component-core.r1.ic_{which}"),
+                "question":"Check one frozen campaign slot",
+                "fixture":fixture,"budget_units":1,"component_campaign":"component-core",
+            });
+            let draft =
+                crate::research_runs::submit(&mut db, "component-core-owner", &body).unwrap();
+            let mut definition = draft["definition"].clone();
+            let original = definition.clone();
+            let binding = definition["execution_admission"]["component_campaign"].clone();
+            assert_eq!(binding["allocated_cpu_us"], 5_000_000);
+            assert_eq!(binding["allocated_wall_ns"], 15_000_000_000_u64);
+            crate::research_fixtures::bind_component_campaign(&mut definition, &binding).unwrap();
+            assert_eq!(definition, original);
+
+            for field in ["allocated_cpu_us", "study_instance_sha256", "unexpected"] {
+                let mut changed = definition.clone();
+                changed["execution_admission"]["component_campaign"][field] = json!(0);
+                let (result, usage) =
+                    crate::attempt_usage::measure(|| crate::research_fixtures::execute(&changed));
+                assert!(result.is_err());
+                assert!(usage["subprocesses"].as_array().unwrap().is_empty());
+            }
+            let mut replaced = binding.clone();
+            replaced["campaign_sha256"] = json!("e".repeat(64));
+            assert!(
+                crate::research_fixtures::bind_component_campaign(&mut definition, &replaced)
+                    .is_err()
+            );
+            let mut other =
+                crate::research_fixtures::definition("Unrelated fixture", "pit_ic_v1", 1).unwrap();
+            assert!(
+                crate::research_fixtures::bind_component_campaign(&mut other, &binding).is_err()
+            );
+
+            // This core test starts only the fixed calculation; durable approval
+            // and campaign debit behavior are exercised by the service tests.
+            let (result, usage) =
+                crate::attempt_usage::measure(|| crate::research_fixtures::execute(&definition));
+            let result = result.unwrap();
+            assert_eq!(result["status"], "computed");
+            assert_eq!(result["scope"], SCOPE);
+            assert_eq!(result["arm"], which);
+            assert_eq!(result["input_sha256"], policy::hash(PANEL.as_bytes()));
+            assert_eq!(usage["subprocesses"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                usage["subprocesses"][0]["worker_sha256"],
+                result["worker_sha256"]
+            );
+        }
+    }
+
     #[test]
     fn fixed_arms_compute_once_and_bind_real_process_identity() {
         let mut results = Vec::new();

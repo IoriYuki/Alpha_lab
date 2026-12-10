@@ -1,5 +1,5 @@
 //! Read the two approved, archived IC component attempts without replaying either arm.
-use crate::{policy, research_component as component, research_runs};
+use crate::{component_campaign, policy, research_component as component, research_runs};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -203,6 +203,84 @@ fn checked_panel(definition: &Value, plan: &Value) -> Result<()> {
     Ok(())
 }
 
+fn checked_campaign(
+    run: &Value,
+    arm: &Arm,
+    owner: &str,
+    study_key: &str,
+    instance: &str,
+    protocol: Protocol,
+) -> Result<Option<Value>> {
+    let Some(binding) = run["definition"]["execution_admission"].get("component_campaign") else {
+        return Ok(None);
+    };
+    ensure!(protocol == Protocol::V2, "integrity_failed");
+    component_campaign::validate_binding(binding, arm.fixture, instance)
+        .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+    let key = binding["campaign_key"]
+        .as_str()
+        .context("integrity_failed")?;
+    let round = binding["round"].as_u64().context("integrity_failed")?;
+    ensure!(
+        study_key == format!("{key}.r{round}")
+            && binding["campaign_sha256"]
+                == component_campaign::campaign_digest(owner, key)
+                    .map_err(|_| anyhow::anyhow!("integrity_failed"))?,
+        "integrity_failed"
+    );
+    Ok(Some(
+        json!({"schema_version":1,"scope":"synthetic_ic_component_campaign_pair",
+        "campaign_key":key,"campaign_sha256":binding["campaign_sha256"],"round":round}),
+    ))
+}
+
+fn checked_pair_campaign(
+    baseline: &Slot,
+    current: &Slot,
+    owner: &str,
+    study_key: &str,
+    instance: &str,
+    protocol: Protocol,
+) -> Result<Option<Value>> {
+    let mut shared: Option<Option<Value>> = None;
+    for (arm, slot) in ARMS.iter().zip([baseline, current]) {
+        if let Slot::Registered(run) = slot {
+            let campaign = checked_campaign(run, arm, owner, study_key, instance, protocol)?;
+            if let Some(prior) = &shared {
+                ensure!(*prior == campaign, "integrity_failed");
+            } else {
+                shared = Some(campaign);
+            }
+        }
+    }
+    shared.context("not_found")
+}
+
+// Campaign allocations are frozen in the approved definition. The underlying
+// component plan keeps its single-worker ceilings; it is not the effective
+// remaining allowance of a later campaign round.
+fn allocated_grant(run: &Value, plan: &Value) -> Option<Value> {
+    let admission = &run["definition"]["execution_admission"];
+    if let Some(binding) = admission.get("component_campaign") {
+        if Protocol::archived(plan).ok()? != Protocol::V2 {
+            return None;
+        }
+        component_campaign::validate_binding(
+            binding,
+            run["definition"]["fixture"].as_str()?,
+            admission["study_instance_sha256"].as_str()?,
+        )
+        .ok()?;
+        Some(json!({"cpu_us":binding["allocated_cpu_us"],"wall_ns":binding["allocated_wall_ns"]}))
+    } else {
+        let limits = &plan["worker_limits"];
+        Some(
+            json!({"cpu_us":limits["cpu_seconds"].as_u64()?.checked_mul(1_000_000)?,
+            "wall_ns":limits["wall_seconds"].as_u64()?.checked_mul(1_000_000_000)?}),
+        )
+    }
+}
+
 #[derive(Serialize)]
 struct Period {
     decision_utc_s: u64,
@@ -351,18 +429,11 @@ fn worker_cpu_us(worker: &Value) -> Option<u64> {
         .checked_add(worker["system_cpu_us"].as_u64()?)
 }
 
-fn reached_limit(worker: &Value, plan: &Value, code: &str) -> Option<bool> {
-    let limits = &plan["worker_limits"];
+fn reached_limit(worker: &Value, run: &Value, plan: &Value, code: &str) -> Option<bool> {
+    let limits = allocated_grant(run, plan)?;
     match code {
-        "component_cpu_limit" => {
-            Some(worker_cpu_us(worker)? >= limits["cpu_seconds"].as_u64()?.checked_mul(1_000_000)?)
-        }
-        "component_wall_limit" => Some(
-            worker["wall_ns"].as_u64()?
-                >= limits["wall_seconds"]
-                    .as_u64()?
-                    .checked_mul(1_000_000_000)?,
-        ),
+        "component_cpu_limit" => Some(worker_cpu_us(worker)? >= limits["cpu_us"].as_u64()?),
+        "component_wall_limit" => Some(worker["wall_ns"].as_u64()? >= limits["wall_ns"].as_u64()?),
         _ => None,
     }
 }
@@ -384,11 +455,29 @@ fn reason<'a>(
                     && reaped_worker(run, arm, plan).is_some_and(|worker| {
                         worker["sequence"] == 1
                             && worker["exit_code"].as_i64().is_some()
-                            && reached_limit(worker, plan, code) == Some(true)
+                            && reached_limit(worker, run, plan, code) == Some(true)
                     }),
                 "integrity_failed"
             );
             code
+        }
+        Some("campaign_evidence_mismatch") => {
+            ensure!(
+                protocol == Protocol::V2
+                    && run["definition"]["execution_admission"]
+                        .get("component_campaign")
+                        .is_some()
+                    && allocated_grant(run, plan).is_some()
+                    && status == "failed"
+                    && run["manifest"]["status"] == "failed"
+                    && run["manifest"]["error"] == "campaign_evidence_mismatch"
+                    && run["manifest"]["work_units"] == 0
+                    && run["manifest"]["started_at"].is_null()
+                    && run["manifest"]["result_sha256"].is_null()
+                    && run["result"].is_null(),
+                "integrity_failed"
+            );
+            "campaign_evidence_mismatch"
         }
         Some("approval_expired") => "approval_expired",
         Some("worker_build_mismatch") => "worker_build_mismatch",
@@ -439,8 +528,8 @@ fn checked_result(run: &Value, arm: &Arm, plan: &Value) -> Option<Vec<Period>> {
             resource_usage(run)?;
             if worker["sequence"] != 1
                 || worker["reason"] != Value::Null
-                || reached_limit(worker, plan, "component_cpu_limit") != Some(false)
-                || reached_limit(worker, plan, "component_wall_limit") != Some(false)
+                || reached_limit(worker, run, plan, "component_cpu_limit") != Some(false)
+                || reached_limit(worker, run, plan, "component_wall_limit") != Some(false)
             {
                 return None;
             }
@@ -454,10 +543,14 @@ fn row(
     arm: &Arm,
     plan: &Value,
     protocol: Protocol,
+    enrolled: bool,
 ) -> Result<(Value, Option<Vec<Period>>)> {
     let mut row = json!({"fixture":arm.fixture,"status":"not_submitted","reason":"not_submitted",
         "run_id":null,"attempt":null,"definition_sha256":null,"manifest_sha256":null,"result_sha256":null,
         "engine_commit":null,"worker_sha256":null,"budget":null,"resource_usage":null,"periods":null});
+    if enrolled {
+        row["allocated_grant"] = Value::Null;
+    }
     let run = match slot {
         Slot::Missing => return Ok((row, None)),
         Slot::Occupied => {
@@ -467,6 +560,9 @@ fn row(
         }
         Slot::Registered(run) => run,
     };
+    if enrolled {
+        row["allocated_grant"] = allocated_grant(run, plan).context("integrity_failed")?;
+    }
     row["budget"] = budget(run)?;
     let status = run["status"].as_str().context("integrity_failed")?;
     row["status"] = json!(status);
@@ -520,8 +616,27 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
         }
     }
     let (plan, protocol, _) = shared.context("not_found")?;
-    let (baseline_row, baseline_metrics) = row(&baseline, &ARMS[0], plan, protocol)?;
-    let (current_row, current_metrics) = row(&current, &ARMS[1], plan, protocol)?;
+    let campaign = checked_pair_campaign(
+        &baseline,
+        &current,
+        owner,
+        &request.study_key,
+        &instance,
+        protocol,
+    )?;
+    if let Some(campaign) = &campaign {
+        component_campaign::check_archived(
+            &tx,
+            owner,
+            campaign["campaign_key"]
+                .as_str()
+                .context("integrity_failed")?,
+        )?;
+    }
+    let (baseline_row, baseline_metrics) =
+        row(&baseline, &ARMS[0], plan, protocol, campaign.is_some())?;
+    let (current_row, current_metrics) =
+        row(&current, &ARMS[1], plan, protocol, campaign.is_some())?;
     let (status, reason, periods) = match (baseline_metrics, current_metrics) {
         (Some(baseline), Some(current)) => {
             let (diff, matches) = difference(&baseline, &current);
@@ -551,6 +666,10 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     });
     if protocol == Protocol::V2 {
         response["worker_limits"] = plan["worker_limits"].clone();
+    }
+    if let Some(campaign) = campaign {
+        response["policy_version"] = json!("fixed-ic-component-comparison-v3");
+        response["campaign"] = campaign;
     }
     tx.commit()?;
     Ok(response)
@@ -590,6 +709,199 @@ mod tests {
             run["definition_sha256"].as_str().unwrap(),
         )
         .unwrap();
+    }
+
+    fn enroll(db: &mut Connection, key: &str, round: u64, arm: &Arm) -> Value {
+        research_runs::submit(
+            db,
+            "owner",
+            &json!({
+                "idempotency_key":format!("{key}.r{round}.{}",arm.key_suffix),
+                "question":"Compare the predeclared IC component outputs.",
+                "fixture":arm.fixture,"budget_units":1,"component_campaign":key,
+            }),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn campaign_reports_frozen_grants_and_missing_arms_without_worker_execution() {
+        let mut db = database();
+        let run = enroll(&mut db, "campaign", 1, &ARMS[0]);
+        let binding = &run["definition"]["execution_admission"]["component_campaign"];
+        let pending = report(&db, "owner", "campaign.r1").unwrap();
+        assert_eq!(
+            pending["policy_version"],
+            "fixed-ic-component-comparison-v3"
+        );
+        assert_eq!(
+            pending["campaign"],
+            json!({"schema_version":1,
+            "scope":"synthetic_ic_component_campaign_pair","campaign_key":"campaign",
+            "campaign_sha256":binding["campaign_sha256"],"round":1})
+        );
+        assert_eq!(
+            pending["arms"]["baseline"]["allocated_grant"],
+            json!({"cpu_us":5_000_000,"wall_ns":15_000_000_000_u64})
+        );
+        assert!(pending["arms"]["current"]["allocated_grant"].is_null());
+        assert!(pending["periods"].is_null());
+        assert_eq!(pending["arms"]["baseline"]["status"], "awaiting_approval");
+        assert_eq!(pending["budget"]["spent_units"], 0);
+        assert_eq!(
+            report(&db, "other", "campaign.r1").unwrap_err().to_string(),
+            "not_found"
+        );
+
+        submit(
+            &mut db,
+            "owner",
+            "standalone.ic_current",
+            "component_current_v1",
+        );
+        let standalone = report(&db, "owner", "standalone").unwrap();
+        assert_eq!(
+            standalone["policy_version"],
+            "fixed-ic-component-comparison-v2"
+        );
+        assert!(standalone.get("campaign").is_none());
+        for arm in &ARMS {
+            assert!(standalone["arms"][arm.role]
+                .get("allocated_grant")
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn campaign_pair_rejects_mixed_enrollment_rounds_and_owner_bindings() {
+        let mut db = database();
+        let baseline = enroll(&mut db, "bound", 1, &ARMS[0]);
+        let current = enroll(&mut db, "bound", 1, &ARMS[1]);
+        let instance = research_runs::component_instance_digest("owner", "bound.r1").unwrap();
+        let check = |left: Value, right: Value| {
+            checked_pair_campaign(
+                &Slot::Registered(left),
+                &Slot::Registered(right),
+                "owner",
+                "bound.r1",
+                &instance,
+                Protocol::V2,
+            )
+        };
+        assert!(check(baseline.clone(), current.clone()).unwrap().is_some());
+        let mut standalone = current.clone();
+        standalone["definition"]["execution_admission"]
+            .as_object_mut()
+            .unwrap()
+            .remove("component_campaign");
+        assert_eq!(
+            check(baseline.clone(), standalone).unwrap_err().to_string(),
+            "integrity_failed"
+        );
+        for (field, value) in [
+            ("campaign_key", json!("other")),
+            (
+                "campaign_sha256",
+                json!(component_campaign::campaign_digest("other", "bound").unwrap()),
+            ),
+            ("round", json!(2)),
+            ("allocated_cpu_us", json!(0)),
+            ("allocated_wall_ns", json!(15_000_000_001_u64)),
+        ] {
+            let mut altered = current.clone();
+            altered["definition"]["execution_admission"]["component_campaign"][field] = value;
+            assert_eq!(
+                check(baseline.clone(), altered).unwrap_err().to_string(),
+                "integrity_failed"
+            );
+        }
+        assert!(checked_campaign(
+            &baseline,
+            &ARMS[0],
+            "owner",
+            "bound.r1",
+            &instance,
+            Protocol::V1
+        )
+        .is_err());
+
+        let plan = &baseline["definition"]["execution_admission"]["component_plan"];
+        let mut failed = baseline.clone();
+        failed["error"] = json!("campaign_evidence_mismatch");
+        failed["manifest"] = json!({"status":"failed","error":"campaign_evidence_mismatch",
+            "work_units":0,"started_at":null,"result_sha256":null});
+        assert_eq!(
+            reason("failed", &failed, &ARMS[0], plan, Protocol::V2).unwrap(),
+            "campaign_evidence_mismatch"
+        );
+        failed["manifest"]["work_units"] = json!(1);
+        assert!(reason("failed", &failed, &ARMS[0], plan, Protocol::V2).is_err());
+        failed["manifest"]["work_units"] = json!(0);
+        failed["definition"]["execution_admission"]
+            .as_object_mut()
+            .unwrap()
+            .remove("component_campaign");
+        assert!(reason("failed", &failed, &ARMS[0], plan, Protocol::V2).is_err());
+    }
+
+    #[test]
+    fn later_campaign_grants_bound_success_and_stop_evidence_below_worker_ceiling() {
+        let mut db = database();
+        let mut originals = Vec::new();
+        for arm in &ARMS {
+            let run = enroll(&mut db, "remaining", 1, arm);
+            approve(&mut db, &run);
+            assert!(research_runs::perform_next(&mut db).unwrap());
+            originals.push(
+                research_runs::status(&db, "owner", run["run_id"].as_str().unwrap()).unwrap(),
+            );
+        }
+        let complete = report(&db, "owner", "remaining.r1").unwrap();
+        assert_eq!(complete["status"], "matched");
+        assert_eq!(
+            complete["policy_version"],
+            "fixed-ic-component-comparison-v3"
+        );
+        assert_eq!(complete["budget"]["spent_units"], 2);
+        let next = enroll(&mut db, "remaining", 2, &ARMS[1]);
+        let plan = &next["definition"]["execution_admission"]["component_plan"];
+        let grant = allocated_grant(&next, plan).unwrap();
+        let cpu = grant["cpu_us"].as_u64().unwrap();
+        let wall = grant["wall_ns"].as_u64().unwrap();
+        assert!((1..5_000_000).contains(&cpu));
+        assert!((1..15_000_000_000_u64).contains(&wall));
+        let partial = report(&db, "owner", "remaining.r2").unwrap();
+        assert_eq!(partial["status"], "incomplete");
+        assert_eq!(partial["arms"]["current"]["allocated_grant"], grant);
+        assert!(partial["arms"]["baseline"]["allocated_grant"].is_null());
+
+        // Pure projector boundary checks use a completed fixed receipt with the
+        // later allocation. They create no signed evidence or persisted attempt.
+        let mut projected = originals.pop().unwrap();
+        projected["definition"] = next["definition"].clone();
+        let worker = &mut projected["manifest"]["resource_usage"]["subprocesses"][0];
+        worker["user_cpu_us"] = json!(cpu - 1);
+        worker["system_cpu_us"] = json!(0);
+        worker["wall_ns"] = json!(wall - 1);
+        assert!(checked_result(&projected, &ARMS[1], plan).is_some());
+        projected["manifest"]["resource_usage"]["subprocesses"][0]["user_cpu_us"] = json!(cpu);
+        assert!(checked_result(&projected, &ARMS[1], plan).is_none());
+        projected["error"] = json!("component_cpu_limit");
+        projected["manifest"]["error"] = json!("component_cpu_limit");
+        projected["manifest"]["status"] = json!("failed");
+        assert_eq!(
+            reason("failed", &projected, &ARMS[1], plan, Protocol::V2).unwrap(),
+            "component_cpu_limit"
+        );
+        projected["manifest"]["resource_usage"]["subprocesses"][0]["user_cpu_us"] = json!(cpu - 1);
+        assert!(reason("failed", &projected, &ARMS[1], plan, Protocol::V2).is_err());
+        projected["manifest"]["resource_usage"]["subprocesses"][0]["wall_ns"] = json!(wall);
+        projected["error"] = json!("component_wall_limit");
+        projected["manifest"]["error"] = json!("component_wall_limit");
+        assert_eq!(
+            reason("failed", &projected, &ARMS[1], plan, Protocol::V2).unwrap(),
+            "component_wall_limit"
+        );
     }
 
     #[test]

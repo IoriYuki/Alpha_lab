@@ -22,6 +22,17 @@ pub(crate) fn evaluate_component(input: &[u8]) -> Result<Value> {
     finish(crate::fixed_python::run_component(WORKER, input)?, input)
 }
 
+pub(crate) fn evaluate_component_with_grant(
+    input: &[u8],
+    cpu_us: u64,
+    wall_ns: u64,
+) -> Result<Value> {
+    finish(
+        crate::fixed_python::run_component_with_grant(WORKER, input, cpu_us, wall_ns)?,
+        input,
+    )
+}
+
 fn finish(mut result: Value, input: &[u8]) -> Result<Value> {
     ensure!(
         result["engine"] == "qlib.calc_ic"
