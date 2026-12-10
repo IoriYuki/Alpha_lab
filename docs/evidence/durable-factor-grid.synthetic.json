@@ -1,0 +1,350 @@
+{
+  "scope": "Three independently approved settings of a weighted factor on one archived synthetic cross-section",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T10:04:39+00:00",
+  "implementation_commit": "4cd5fd46af979faf4efeb079672f6972ba3d14d9",
+  "base_commit": "c6f5e1d5929870e538dfbb424e301dd76f416fe7",
+  "build": {
+    "command": "cargo build --release --locked --offline",
+    "release_sha256": "04226a7e47bab935af292269be92985a11e4cca22f866bfc8fd01ab8e5406396",
+    "prior_release_sha256": "2809f1ff57f1a9c3cfb27422a511a7f485f7b3c357c0a020b4966166d06e137e",
+    "log": {
+      "file": "logs/release.log",
+      "sha256": "ff49ff372bf1622609b4c776399cd3f0d9ae6ab4c1e7e868f874bf586f4541b9"
+    },
+    "mcp_sdk": "1.29.0",
+    "fmt": {
+      "command": "cargo fmt --all -- --check",
+      "passed": true,
+      "file": "logs/format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 274,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/cargo-tests.log",
+    "sha256": "e6b85974c32e63e4f449896cc22615bc64e9399532b83eabdf6140298078d93b"
+  },
+  "python": {
+    "passed": 104,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "command": "python3 -I -B tests/test_durable_factor_grid.py",
+        "passed": 3,
+        "file": "logs/test_durable_factor_grid.log",
+        "sha256": "a215bdda11c0a19e4f515308de41161f3c18e374e3eb449efc694467e6d9c75a"
+      },
+      {
+        "command": "python3 -I -B tests/test_factor_sensitivity.py",
+        "passed": 4,
+        "file": "logs/test_factor_sensitivity.log",
+        "sha256": "549d3da335450dc57d91c94e38ba6aff3bc277495ba1394987f9f28f4882713f"
+      },
+      {
+        "command": "python3 -I -B tests/test_factor_recipe.py",
+        "passed": 14,
+        "file": "logs/test_factor_recipe.log",
+        "sha256": "0cbea5d90f7e3ddc8310653fc50739b2319b16caae3763c91bd608431b17fb33"
+      },
+      {
+        "command": "python3 -I -B tests/test_durable_factor_recipe.py",
+        "passed": 2,
+        "file": "logs/test_durable_factor_recipe.log",
+        "sha256": "c74076c98cdccaad116d6fd30064bea96d6984699c7d0a866850fbd5be9d42c1"
+      },
+      {
+        "command": "python3 -I -B tests/test_durable_portfolio_study.py",
+        "passed": 2,
+        "file": "logs/test_durable_portfolio_study.log",
+        "sha256": "85310bb8a6a0596aaf6c79c17a5767aa3c4403e0f5e6d4cbe34c6ae861bc41b2"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_grid_mcp.py",
+        "passed": 2,
+        "file": "logs/test_research_grid_mcp.log",
+        "sha256": "a34eb511b858ccdcb36a64b4a22bec3fce242d8818fc159c1c021c19b8a1c583"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_read_tools.py",
+        "passed": 7,
+        "file": "logs/test_research_read_tools.log",
+        "sha256": "bff9633742ca1b6ad65d9ee6e49a6240a65b4393d9afd0abda81bfb48ea3a76f"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_plan_mcp.py",
+        "passed": 3,
+        "file": "logs/test_research_plan_mcp.log",
+        "sha256": "c622138873f03443cb95cae7ac2c52942c3a248863ff27f388a93b9c22333879"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_history_mcp.py",
+        "passed": 5,
+        "file": "logs/test_research_history_mcp.log",
+        "sha256": "c8dae84b401bd5d8a8259dc5e2654614c370358e3f7e47229e77a43808bc5350"
+      },
+      {
+        "command": "python3 -I -B tests/research_factor_history_http.py",
+        "passed": 6,
+        "file": "logs/research_factor_history_http.log",
+        "sha256": "33f07de91da35f30e0da06a8e4f7ae733f1cadd0da65ff059edd9ad817e9c2df"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 8,
+        "file": "logs/test_research_audit_mcp.log",
+        "sha256": "0515ec9176eaf494574b56b0cb41402cbe7fd18a3414c156273fc0eda0f029e9"
+      },
+      {
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 11,
+        "file": "logs/research_audit_http.log",
+        "sha256": "c3d269ca110a7fd95bbab83b83381b4b0abbd734ad8e9897cdb0677d109f36d2"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_cancel_mcp.py",
+        "passed": 6,
+        "file": "logs/test_research_cancel_mcp.log",
+        "sha256": "a9e1dab1cb79c658a1d24f3d6e1c4aa4ca7810dbe62704ca68ba13d93d6e6901"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_run_tools.py",
+        "passed": 2,
+        "file": "logs/test_research_run_tools.log",
+        "sha256": "183cadd485d3f21b9cbced33d0c78364222a18078f6b47086a3ef37a9330fc72"
+      },
+      {
+        "command": "python3 -I -B tests/research_runs_http.py",
+        "passed": 8,
+        "file": "logs/research_runs_http.log",
+        "sha256": "a2b109204ea7c5d47f9a931b5f05463baf121f3af9724960aa2eaaebf25fa560"
+      },
+      {
+        "command": "python3 -I -B tests/research_history_http.py",
+        "passed": 7,
+        "file": "logs/research_history_http.log",
+        "sha256": "f0f2b40f4d382d4eff4e934b385d046aa0d3e14a1f2646b11a0e13bae0e3027e"
+      },
+      {
+        "command": "python3 -I -B tests/test_rdagent_baseline.py",
+        "passed": 7,
+        "file": "logs/test_rdagent_baseline.log",
+        "sha256": "72057d308041b07d3eca4b3b35501db5ee831b0f1c7367e38198ba972288497c"
+      },
+      {
+        "command": "python3 -I -B tests/test_catalog_mcp.py",
+        "passed": 7,
+        "file": "logs/test_catalog_mcp.log",
+        "sha256": "1951a572cf4deab89f952272ddcaf131bf9143069d557cfd118a2ad29d71c510"
+      }
+    ],
+    "suite_environment": {
+      "ALPHALAB_REAL_AUDIT_TEST": "1",
+      "ALPHALAB_REAL_HISTORY_TEST": "1",
+      "ALPHALAB_BASELINE_TEST": "1",
+      "ALPHALAB_PRIOR_RUN_BINARY": "<prior-release>",
+      "ALPHALAB_SITE_ROOT": "<local prepared Site checkout>"
+    }
+  },
+  "local_bridge": {
+    "passed": 15,
+    "file": "logs/bridge.log",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "host": {
+    "service": "real loopback Rust workspace; restricted owner run grant; three separate synthetic gateway approvals",
+    "client": "Codex App Server, newly opened ephemeral MCP sessions, get_factor_grid",
+    "research_store_files_equal_after_service_restart_and_workerless_read": true,
+    "model_turns": 0,
+    "partial_rows": [
+      "succeeded",
+      "awaiting_approval",
+      "not_submitted"
+    ],
+    "partial_usage": {
+      "registered_runs": 2,
+      "recipe_attempts": 1,
+      "spent_units": 1,
+      "reserved_units": 0,
+      "retries": 0,
+      "model_calls": 0,
+      "paid_api_cost_usd": 0
+    },
+    "complete_rows": [
+      {
+        "id": "attempt-1",
+        "fixture": "factor_grid_11_v1",
+        "status": "succeeded",
+        "manifest_sha256": "714e0811582a9a61839440db7fe186ed44f9ba2682fa8377e7d56c67ca1e7fcf",
+        "result_sha256": "b821cee92bcafe7ed2256be02378f1eff2fe25c261b4db58581385f028a3fce1",
+        "metrics": {
+          "pearson_ic": {
+            "value": 0.9958705948858224,
+            "reason": null
+          },
+          "rank_ic": {
+            "value": 1.0,
+            "reason": null
+          }
+        }
+      },
+      {
+        "id": "attempt-2",
+        "fixture": "factor_grid_22_v1",
+        "status": "succeeded",
+        "manifest_sha256": "05a2051b5b7ae4755f235b3e2f2df599a879abab99b9d0a4cc9d3480284bc20c",
+        "result_sha256": "493c778bee78dd3ba59f3f33c572b0f34d9a6a55b7efec60827c41e6bd8bb6d0",
+        "metrics": {
+          "pearson_ic": {
+            "value": 0.9958705948858224,
+            "reason": null
+          },
+          "rank_ic": {
+            "value": 1.0,
+            "reason": null
+          }
+        }
+      },
+      {
+        "id": "attempt-3",
+        "fixture": "factor_grid_12_v1",
+        "status": "succeeded",
+        "manifest_sha256": "1daf99637e5f768dfef5b2c7e649e3874d461c75fccba49b2fb203b7bb4d086e",
+        "result_sha256": "406629cc8721ace6b2d762e7c4599df210da8a4ced8f9e27da317b2426ba6b21",
+        "metrics": {
+          "pearson_ic": {
+            "value": 0.2773500981126146,
+            "reason": null
+          },
+          "rank_ic": {
+            "value": 0.0,
+            "reason": null
+          }
+        }
+      }
+    ],
+    "complete_usage": {
+      "registered_runs": 3,
+      "recipe_attempts": 3,
+      "spent_units": 3,
+      "reserved_units": 0,
+      "retries": 0,
+      "model_calls": 0,
+      "paid_api_cost_usd": 0
+    },
+    "study_instance_sha256": "b00ccf95db3bfaaaaae33ce8852b2d2fcb98afcdacbf59161d9758e9102bec07",
+    "shared_worker_runtime": {
+      "python": "3.12.14",
+      "numpy": "2.3.5",
+      "pandas": "2.2.3",
+      "scipy": "1.17.0"
+    },
+    "file": "logs/app-grid.json",
+    "sha256": "f7abb80fb895cb164648fd526cee62f28473a5c31865622e94ad468f96762870"
+  },
+  "same_input_comparison": {
+    "command": "python3 -I -B integrations/factor_recipe/sensitivity.py --output <new-directory>",
+    "plan_sha256": "e5f379ac7c0257c64c6575a80c19975475b2438dd0c757c23aad89d26209b03b",
+    "engine": {
+      "binary_sha256": "04226a7e47bab935af292269be92985a11e4cca22f866bfc8fd01ab8e5406396",
+      "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77",
+      "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74"
+    },
+    "plan_equal_to_offline": true,
+    "absolute_metric_tolerance": 1e-12,
+    "exposure_correlations": [
+      {
+        "left": "attempt-1",
+        "right": "attempt-2",
+        "pearson": 1.0,
+        "rank": 0.9999999999999999,
+        "reason": null
+      },
+      {
+        "left": "attempt-1",
+        "right": "attempt-3",
+        "pearson": 0.18898223650461365,
+        "rank": 0.0,
+        "reason": null
+      },
+      {
+        "left": "attempt-2",
+        "right": "attempt-3",
+        "pearson": 0.18898223650461365,
+        "rank": 0.0,
+        "reason": null
+      }
+    ],
+    "metric_ranges": {
+      "pearson_ic": {
+        "min": 0.2773500981126146,
+        "max": 0.9958705948858224,
+        "span": 0.7185204967732078,
+        "reason": null,
+        "missing_attempts": []
+      },
+      "rank_ic": {
+        "min": 0.0,
+        "max": 1.0,
+        "span": 1.0,
+        "reason": null,
+        "missing_attempts": []
+      }
+    },
+    "distinct_cross_sections": 1,
+    "candidate_selection": null,
+    "multiplicity_adjustment": null,
+    "file": "logs/offline.log",
+    "sha256": "5631b0bef7a54c4538dd7cee24b27e3cd077fc82082186a5aa55c8fad625ff0a"
+  },
+  "prior_release_compatibility": {
+    "reviewed_weighted_factor": {
+      "research_and_audit_sqlite_bytes_equal": true,
+      "workspace_restart_change": {
+        "existing_events_unchanged": true,
+        "added_event_count": 1,
+        "added_event": {
+          "task_id": "service",
+          "actor": "system",
+          "action": "startup_recovery"
+        },
+        "other_business_tables_unchanged": [
+          "meta",
+          "tasks"
+        ],
+        "schema_unchanged": true,
+        "only_events_sequence_advanced": true
+      },
+      "file": "logs/compatibility.json",
+      "sha256": "1d7de716d5fcc336716da823032fa4b262c66aedfc876f74e148ba8de8703aaf"
+    },
+    "portfolio_pair_and_control": {
+      "http_responses_byte_equal": 6,
+      "archived_sql_tables_unchanged": 5,
+      "worker_path": "empty",
+      "file": "logs/pair-compatibility.json",
+      "sha256": "7058604412d742fd9b53006cb5d27102fca1fa94c6dc90aa09f71a7a1386b93a"
+    }
+  },
+  "reuse": {
+    "upstream_licenses": "MIT; see third_party/qlib and third_party/rdagent",
+    "qlib_ic_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "rdagent_component_regression": "index coverage evaluator, compared on fixed inputs in tests/test_rdagent_baseline.py",
+    "generating_formula": "integrations/factor_recipe/cli.py::prepare",
+    "offline_grid": "integrations/factor_recipe/sensitivity.py",
+    "generator_sha256": "c479b9301ef9e5582e24aa290e7e3f6a40b6f33f490b5cabdbfe1ec7b8d50ab2",
+    "analysis_sha256": "cb5d8f57fd14f97fab638a79fd0797e3d3376901f7cee6f686f56d4e0dec9a5f"
+  },
+  "limits": [
+    "Each invocation is predeclared and individually approved; no group-level reservation or restart of a failed grid point.",
+    "Descriptive exposure correlations and ICs concern one synthetic cross-section. No market holdout, FDR estimate or parameter selection.",
+    "Agent economic judgment, full matched RD-Agent + Qlib discovery study, market rights, production Register and deployment remain outside this validation."
+  ],
+  "research_validated": false,
+  "deployment_permitted": false
+}

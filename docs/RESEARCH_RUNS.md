@@ -8,6 +8,7 @@ The research workspace links to `/research-runs`. Choose a question, a built-in 
 | `portfolio_v1` | Replay the synthetic portfolio and reconcile its ledger with Qlib Position. |
 | `pit_ic_late_v1` | Deliver a score after the decision. The existing PIT selection rules return the blocking evidence. |
 | `weighted_difference_v1` | Generate a score from two bundled raw fields with weights (1,1), check the generated inputs against the approved version and compute one PIT cross-sectional IC. |
+| `factor_grid_11_v1`, `factor_grid_22_v1`, `factor_grid_12_v1` | Generate one weighted score per approval on the shared three-member PIT cross-section. |
 | `portfolio_study_baseline_v1` | Replay the fixed baseline scores on the synthetic holdout. |
 | `portfolio_study_candidate_v1` | Replay the baseline plus a fixed overlay on the same holdout with the same capital, lots and fees. |
 
@@ -51,8 +52,32 @@ Read the expression, weights and input bindings before approving the returned
 After execution, read `get_backtest_results` with the run ID and attempt number in
 a session with research read tools enabled. A retry of a failed attempt requires
 remaining budget and a fresh owner approval. Resubmitting the same request with
-the same key retrieves the existing run. The three-setting parameter grid has
-its own offline budget.
+the same key retrieves the existing run.
+
+### Read a three-setting factor study
+
+Choose one owner, study key and question. Submit each point with
+`budget_units: 1`. For example, use these three keys.
+
+| Fixture | Key | Weights on the two raw fields |
+| --- | --- | --- |
+| `factor_grid_11_v1` | `spread-demo.w11` | (1,1) |
+| `factor_grid_22_v1` | `spread-demo.w22` | (2,2) |
+| `factor_grid_12_v1` | `spread-demo.w12` | (1,2) |
+
+Each definition binds the shared plan, the owner’s study instance, the
+archived engine version and the point’s eight input documents. Review and
+approve each point separately. Each claimed invocation costs one unit.
+The plan allows zero retries. Only approved work can reserve units.
+
+In a grid-enabled owner session, call `get_factor_grid({"study_key":"spread-demo"})`.
+The report lists all three points, individual ICs, pairwise exposure
+correlations and the range across all settings. Missing or failed points
+retain their reasons. A pair can be measured when both members are available.
+The range requires all three measurements. A study without any registered
+member for this owner returns HTTP 404. The standalone
+[sensitivity script](RESEARCH_EXPERIMENTS.md) checks the same plan on the
+same executable. The grid read uses archived evidence and issues no review signature.
 
 ### Compare two approved portfolio arms
 
@@ -86,6 +111,7 @@ and remains available for checking the numbers.
 | Request to the Rust backend | Meaning |
 | --- | --- |
 | `POST /v1/workspace/research/runs` | Submit `{idempotency_key,question,fixture,budget_units}`. An identical owner/key/request retrieves the stored run. A changed request under that key conflicts. |
+| `POST /v1/workspace/research/runs/factor-grid` | Read one owner’s registered study with `{study_key}` on the read-only research connection. |
 | `GET /v1/workspace/research/runs/{id}` | Retrieve that owner's definition, status, attempts, measured use and stored outcome. |
 | `POST /v1/workspace/research/runs/{id}/approve` | Submit `{definition_sha256}` to approve the initial attempt. Explicitly retry a failed or interrupted attempt by also supplying its `expected_attempt` number. |
 

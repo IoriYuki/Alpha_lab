@@ -77,3 +77,5 @@ Preserve the owner's approval for each arm and each run's first attempt. Once bo
 have finished, use `compare_factors` to report candidate minus baseline. Cite
 the two manifests. A missing or failed arm leaves the net contribution unknown.
 [Paired study contract](../../../docs/RESEARCH_RUNS.md)
+
+For a registered three-setting factor study, use the same owner, study key and question for the three approved definitions. Retrieve the complete grid with `get_factor_grid`. Cite missing points and unavailable ranges as recorded. Report the single synthetic cross-section and retain all weights. [Grid contract](../../../docs/RESEARCH_RUNS.md)

@@ -6,7 +6,7 @@
 
 ## 从原始字段复算因子
 
-固定权重 `(1,1)` 可以通过研究 MCP 提交为 `weighted_difference_v1`。所有者批准后，Rust 服务从固化的原始字段重新生成评分，调用现有 Qlib 计算，并将结果与具体尝试一同入账。需要调整权重或检查整组参数时使用下面的离线入口。[提交、审批与读回](RESEARCH_RUNS.md)
+固定权重 `(1,1)` 可以通过研究 MCP 提交为 `weighted_difference_v1`。所有者批准后，Rust 服务从固化的原始字段重新生成评分，调用现有 Qlib 计算，并将结果与具体尝试一同入账。三组预设权重也可分别审批、按尝试计费，完成后按研究编号读取整个网格。[提交、审批与读回](RESEARCH_RUNS.md)
 
 从工程根目录运行，输出目录须尚未存在。命令保存两项原始字段、时钟、名册、表达式、参数、生成的评分快照、执行回执和文件摘要。复核命令读取保存的原件。
 
@@ -23,6 +23,8 @@ python3 -I -B integrations/factor_recipe/cli.py verify "$study_dir/factor"
 ```sh
 python3 -I -B integrations/factor_recipe/sensitivity.py --output "$study_dir/grid"
 ```
+
+为核对持久化结果，在同一个 release 上运行上述离线命令，再将 `plan.json`、各点 IC、三对暴露相关和指标范围与 `get_factor_grid` 的归档结果逐项比较。未完成的组仍占原位，涉及缺失值的全组范围保留为空。[归档验收](evidence/durable-factor-grid.synthetic.json)
 
 固定网格是 `(1,1)`、`(2,2)` 和 `(1,2)`。每组共用同一决策时点、三只合成标的、引擎和收益定义，并保留各自的原始文件和复核回执。前两组的分数成比例，暴露 Pearson 相关与秩相关均为 1。第三组与第一组的暴露 Pearson 相关约为 0.189，秩相关为 0。三组的 Rank IC 从 0 到 1。报告保留整个网格，不选择最佳参数。一个截面不足以估计多重检验的错误发现率或跨市场状态的稳定性。
 

@@ -111,3 +111,5 @@ invocation per arm, and zero retries. Report paired effects only from the
 archived first attempts of that instance. [Run contract](docs/RESEARCH_RUNS.md)
 For planning and cancellation, keep owner scope, the exact attempt, its authority and
 the difference between a pre-execution cancellation and an interrupted worker.
+
+For the three fixed factor weights, bind each separately approved invocation to the same owner and frozen grid plan. Retain missing and failed points in reports. The descriptive range and exposure correlations concern one synthetic cross-section. [Grid contract](docs/RESEARCH_RUNS.md)
