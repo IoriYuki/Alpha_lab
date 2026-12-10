@@ -23,6 +23,12 @@ struct Cli {
 enum Action {
     /// Check one synthetic research draft from stdin; never opens a state database.
     ResearchEvaluate,
+    /// Count all frozen synthetic order intents across a reference and two quote interventions.
+    ResearchOrderAudit {
+        /// Inspect the pinned order protocol without running a numerical worker.
+        #[arg(long)]
+        plan_only: bool,
+    },
     /// Check a proposed two-arm synthetic comparison from stdin before execution.
     ResearchBaselinePlan,
     /// Check frozen panel availability claims against a synthetic PIT recipe's original records.
@@ -192,6 +198,9 @@ fn stdin_json() -> Result<Value> {
 }
 fn execute(cli: Cli) -> Result<Option<Value>> {
     match cli.command {
+        Action::ResearchOrderAudit { plan_only } => {
+            return Ok(Some(alpha_lab::order_audit::evaluate(plan_only)?));
+        }
         Action::ResearchSignalControls { plan_only } => {
             return Ok(Some(alpha_lab::signal_controls::evaluate(plan_only)?));
         }

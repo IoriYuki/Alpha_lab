@@ -96,3 +96,9 @@ When proposing a PIT IC fixture with `plan_research`, request
 `include_source_clocks: true`. For a conflict cite the instrument, decision
 cutoff, claimed availability, source receipt time, row reason and effective
 score-input digest. Treat the plan as read-only advice. [Clock evidence](../../../docs/RESEARCH_ASOF.md#compare-a-panels-reported-availability-with-the-source-clocks)
+
+For the fixed portfolio order test, call `inspect_portfolio_orders` in an
+explicitly enabled session. Cite the protocol digest, each case's order counts
+and the Qlib ledger proof. Keep missing quotes separate from a known constraint
+failure. Leave the fully known fill rate null when any intention is unresolved.
+[Counting rules](../../../docs/PORTFOLIO_REPLAY.md#audit-the-denominator-of-the-synthetic-order-test)

@@ -6,6 +6,7 @@ mod component_campaign;
 mod fixed_python;
 pub mod hooks;
 pub mod native;
+pub mod order_audit;
 pub mod policy;
 pub mod qlib_ic;
 pub mod research;

@@ -130,3 +130,41 @@ sellability while retaining that worker and its cash behavior. The prior
 for later work. This example declares its calendar and rule windows. Market calendar
 authenticity, historical publication, cash settlement changes, intraday inventory lots,
 real-market rules and adoption remain outside the evidence.
+
+## Audit the denominator of the synthetic order test
+
+The [protocol](../examples/research/order-audit/protocol.synthetic.json) fixes six
+order intentions for each of three paths before execution. They are the purchases
+of A and B at 310, the sale of A and purchase of C at 510, and liquidation of B
+and C at 600. Holding existing positions at 410 generates no order intention.
+Each path starts with the same cash, scores, historical rosters, calendar, fees
+and lot sizes. Two interventions change a single revision at C's purchase.
+
+```sh
+target/release/alpha-lab research-order-audit --plan-only
+target/release/alpha-lab research-order-audit
+```
+
+The first command verifies the input hashes and prints the frozen design. The
+second follows the normal portfolio replay. Each successful path or filled
+prefix is reconciled to the pinned Qlib position worker before its orders
+count as filled. For a rejection or missing quote the original replay supplies
+the block reason. Each assessed order carries a SHA-256 over the complete
+execution record or block in canonical JSON. Each case also identifies the
+effective query and quote documents, the ledger input and the worker version.
+
+| Order status | Meaning |
+| --- | --- |
+| `filled` | The replay executed the order and the ledger agreed on cash and holdings after each fill. |
+| `rejected` | The attempted order failed a measured constraint. The zero-capacity fixture has an observed price and zero available lots. |
+| `unknown` | The attempted order lacks evidence. Removing C's ask price leaves the capacity observation intact. |
+| `unreached` | The path stopped earlier. This intention stays in the frozen denominator. |
+| `unassessed` | The replay or independent ledger check was unavailable. Every intention for that path stays unassessed. |
+
+`confirmed_fill_fraction` uses all intentions in its denominator. It is null
+when no path could be assessed. `fully_known_fill_rate` is available only when
+every intention was either filled or rejected. Both fractions retain the raw
+counts. The aggregate counts an intention once per scenario; the paths share
+orders and inputs. The sample measures these synthetic constraints. Actual
+market feasibility requires dated rules, representative orders and authorized
+market data. [Recorded acceptance](evidence/order-audit.synthetic.json)

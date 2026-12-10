@@ -138,6 +138,21 @@ fn blocked(mut receipt: Value, failure: Value) -> Value {
     receipt
 }
 
+#[derive(Default)]
+struct OrderTrace {
+    rows: Vec<Value>,
+    worker_fills: Vec<Value>,
+    expected_ledger: Vec<(u64, BTreeMap<String, u64>)>,
+}
+
+fn ledger_proof(verified: &Value, fill_count: usize) -> Value {
+    json!({
+        "status": "verified", "fill_count": fill_count,
+        "engine": verified["engine"], "engine_commit": verified["engine_commit"],
+        "input_sha256": verified["input_sha256"], "worker_sha256": verified["worker_sha256"],
+    })
+}
+
 struct Portfolio<'a> {
     query: &'a Query,
     quotes: &'a Snapshot,
@@ -151,10 +166,60 @@ struct Portfolio<'a> {
     executions: Vec<Value>,
     worker_fills: Vec<Value>,
     expected_ledger: Vec<(u64, BTreeMap<String, u64>)>,
+    order_trace: Option<&'a mut OrderTrace>,
 }
 
 impl Portfolio<'_> {
     fn trade(
+        &mut self,
+        instrument: &str,
+        side: Side,
+        tick: u64,
+        period: Option<usize>,
+        market: Option<settlement::Acquisition>,
+    ) -> Result<Option<Value>> {
+        // Record only orders that actually enter the existing trading path.
+        // Internal errors leave the outcome unset and propagate to the caller;
+        // they never become a claimed fill or a synthetic trading rejection.
+        let trace_index = self.order_trace.as_mut().map(|trace| {
+            let index = trace.rows.len();
+            trace.rows.push(json!({
+                "period": period, "tick_utc_s": tick, "instrument": instrument,
+                "side": if matches!(side, Side::Buy) { "buy" } else { "sell" },
+                "execution": null, "failure": null,
+            }));
+            index
+        });
+        let outcome = self.trade_inner(instrument, side, tick, period, market);
+        if let (Some(index), Some(trace), Ok(failure)) =
+            (trace_index, self.order_trace.as_mut(), &outcome)
+        {
+            if let Some(failure) = failure {
+                trace.rows[index]["failure"] = failure.clone();
+            } else {
+                trace.rows[index]["execution"] = self
+                    .executions
+                    .last()
+                    .expect("successful trade appended execution")
+                    .clone();
+                trace.worker_fills.push(
+                    self.worker_fills
+                        .last()
+                        .expect("successful trade appended worker fill")
+                        .clone(),
+                );
+                trace.expected_ledger.push(
+                    self.expected_ledger
+                        .last()
+                        .expect("successful trade appended expected ledger")
+                        .clone(),
+                );
+            }
+        }
+        outcome
+    }
+
+    fn trade_inner(
         &mut self,
         instrument: &str,
         side: Side,
@@ -280,6 +345,64 @@ pub fn evaluate_with_settlement(
     quote_bytes: &[u8],
     settlement_bytes: Option<&[u8]>,
 ) -> Result<Value> {
+    evaluate_impl(
+        query_bytes,
+        roster_bytes,
+        score_bytes,
+        quote_bytes,
+        settlement_bytes,
+        None,
+    )
+}
+
+/// Synthetic audit only. A blocked receipt still contains no performance result;
+/// any executed prefix is separately checked against the existing Qlib ledger.
+/// Worker errors return Err, so callers cannot mistake a trace for verification.
+pub(crate) fn evaluate_with_order_trace(
+    query_bytes: &[u8],
+    roster_bytes: &[Vec<u8>],
+    score_bytes: &[u8],
+    quote_bytes: &[u8],
+    settlement_bytes: Option<&[u8]>,
+) -> Result<(Value, Vec<Value>, Value)> {
+    let mut trace = OrderTrace::default();
+    let receipt = evaluate_impl(
+        query_bytes,
+        roster_bytes,
+        score_bytes,
+        quote_bytes,
+        settlement_bytes,
+        Some(&mut trace),
+    )?;
+    let fill_count = trace.worker_fills.len();
+    let proof = if fill_count == 0 {
+        json!({
+            "status": "no_fills", "fill_count": 0,
+            "engine": null, "engine_commit": null,
+            "input_sha256": null, "worker_sha256": null,
+        })
+    } else if receipt["status"] == "computed" {
+        // The normal path already ran verify_path. Do not execute it twice.
+        ledger_proof(&receipt["result"], fill_count)
+    } else {
+        let initial_cash = receipt["bindings"]["initial_cash_minor"]
+            .as_u64()
+            .context("portfolio receipt is missing initial cash")?;
+        let verified =
+            execution::verify_path(initial_cash, &trace.worker_fills, &trace.expected_ledger)?;
+        ledger_proof(&verified, fill_count)
+    };
+    Ok((receipt, trace.rows, proof))
+}
+
+fn evaluate_impl(
+    query_bytes: &[u8],
+    roster_bytes: &[Vec<u8>],
+    score_bytes: &[u8],
+    quote_bytes: &[u8],
+    settlement_bytes: Option<&[u8]>,
+    order_trace: Option<&mut OrderTrace>,
+) -> Result<Value> {
     ensure!(
         query_bytes.len() <= 65_536,
         "portfolio replay query too large"
@@ -398,6 +521,7 @@ pub fn evaluate_with_settlement(
         executions: Vec::with_capacity(max_fills),
         worker_fills: Vec::with_capacity(max_fills),
         expected_ledger: Vec::with_capacity(max_fills),
+        order_trace,
     };
     let mut periods = Vec::with_capacity(query.periods.len());
     let mut selection_hashes = Vec::with_capacity(query.periods.len());
@@ -605,4 +729,212 @@ pub fn evaluate_with_settlement(
     receipt["status"] = json!("computed");
     receipt["result"] = result;
     Ok(receipt)
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+    use crate::attempt_usage;
+
+    const QUERY: &[u8] = include_bytes!("../../examples/research/portfolio/query.synthetic.json");
+    const SCORES: &[u8] = include_bytes!("../../examples/research/portfolio/scores.synthetic.json");
+    const QUOTES: &[u8] = include_bytes!("../../examples/research/portfolio/quotes.synthetic.json");
+    const SETTLEMENT: &[u8] =
+        include_bytes!("../../examples/research/portfolio/settlement.synthetic.json");
+
+    fn rosters() -> Vec<Vec<u8>> {
+        [
+            include_bytes!("../../examples/research/portfolio/roster1.synthetic.json").as_slice(),
+            include_bytes!("../../examples/research/portfolio/roster2.synthetic.json").as_slice(),
+            include_bytes!("../../examples/research/portfolio/roster3.synthetic.json").as_slice(),
+        ]
+        .into_iter()
+        .map(<[u8]>::to_vec)
+        .collect()
+    }
+
+    fn illiquid(instrument: &str, field: &str, tick: u64) -> (Vec<u8>, Vec<u8>) {
+        let mut quotes: Value = serde_json::from_slice(QUOTES).unwrap();
+        let row = quotes["records"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|row| {
+                row["key"]["instrument"] == instrument
+                    && row["key"]["field"] == field
+                    && row["key"]["period_end_utc_s"] == tick
+            })
+            .unwrap();
+        row["value"] = json!(0);
+        let quotes = serde_json::to_vec(&quotes).unwrap();
+        let mut query: Value = serde_json::from_slice(QUERY).unwrap();
+        query["quote_snapshot_sha256"] = json!(policy::hash(&quotes));
+        (serde_json::to_vec(&query).unwrap(), quotes)
+    }
+
+    #[test]
+    fn computed_trace_preserves_receipt_and_reuses_one_verified_ledger() {
+        let rosters = rosters();
+        let legacy = evaluate(QUERY, &rosters, SCORES, QUOTES).unwrap();
+        let (result, usage) = attempt_usage::measure(|| {
+            evaluate_with_order_trace(QUERY, &rosters, SCORES, QUOTES, None)
+        });
+        let (receipt, trace, proof) = result.unwrap();
+        assert_eq!(receipt, legacy);
+        assert_eq!(usage["subprocesses"].as_array().unwrap().len(), 1);
+        let executions = receipt["result"]["executions"].as_array().unwrap();
+        assert_eq!(trace.len(), executions.len());
+        assert_eq!(proof["fill_count"], trace.len());
+        assert_eq!(proof["status"], "verified");
+        for field in ["engine", "engine_commit", "input_sha256", "worker_sha256"] {
+            assert_eq!(proof[field], receipt["result"][field]);
+        }
+        for (row, execution) in trace.iter().zip(executions) {
+            assert_eq!(row["execution"], *execution);
+            assert!(row["failure"].is_null());
+            assert_eq!(row["period"], execution["period"]);
+            assert_eq!(row["tick_utc_s"], execution["execution_utc_s"]);
+            assert_eq!(row["instrument"], execution["instrument"]);
+            assert_eq!(row["side"], execution["side"]);
+        }
+        assert!(trace.last().unwrap()["period"].is_null());
+        assert_eq!(trace.last().unwrap()["tick_utc_s"], 600);
+    }
+
+    #[test]
+    fn blocked_orders_verify_only_actual_prefix_including_before_liquidation() {
+        for (instrument, field, tick, period) in [
+            ("SYNTHETIC_B", "ask_lots", 310, json!(1)),
+            ("SYNTHETIC_B", "bid_lots", 600, Value::Null),
+        ] {
+            let (query, quotes) = illiquid(instrument, field, tick);
+            let rosters = rosters();
+            let (legacy, legacy_usage) =
+                attempt_usage::measure(|| evaluate(&query, &rosters, SCORES, &quotes));
+            assert!(legacy_usage["subprocesses"].as_array().unwrap().is_empty());
+            let (result, usage) = attempt_usage::measure(|| {
+                evaluate_with_order_trace(&query, &rosters, SCORES, &quotes, None)
+            });
+            let (receipt, trace, proof) = result.unwrap();
+            assert_eq!(receipt, legacy.unwrap());
+            assert_eq!(receipt["status"], "blocked");
+            assert!(receipt["result"].is_null());
+            assert_eq!(usage["subprocesses"].as_array().unwrap().len(), 1);
+            assert_eq!(proof["status"], "verified");
+            assert_eq!(proof["fill_count"], trace.len() - 1);
+            let last = trace.last().unwrap();
+            assert_eq!(last["period"], period);
+            assert_eq!(last["tick_utc_s"], tick);
+            assert_eq!(last["instrument"], instrument);
+            assert_eq!(last["failure"], receipt["block"]);
+            assert!(last["execution"].is_null());
+            assert_eq!(last["failure"]["reason"], "insufficient_liquidity");
+            let fills: Vec<_> = trace[..trace.len() - 1]
+                .iter()
+                .map(|row| {
+                    let execution = &row["execution"];
+                    assert!(row["failure"].is_null());
+                    json!({"instrument":execution["instrument"],"side":execution["side"],
+                    "quantity":execution["quantity"],"price":execution["price_minor"],
+                    "fee":execution["fee_minor"]})
+                })
+                .collect();
+            let input = serde_json::to_vec(&json!({"initial_cash":2000,"fills":fills})).unwrap();
+            assert_eq!(proof["input_sha256"], policy::hash(&input));
+        }
+    }
+
+    #[test]
+    fn no_fill_paths_do_not_invoke_a_worker_or_invent_an_order() {
+        let (query, quotes) = illiquid("SYNTHETIC_A", "ask_lots", 310);
+        let (result, usage) = attempt_usage::measure(|| {
+            evaluate_with_order_trace(&query, &rosters(), SCORES, &quotes, None)
+        });
+        let (receipt, trace, proof) = result.unwrap();
+        assert_eq!(trace.len(), 1);
+        assert_eq!(trace[0]["failure"], receipt["block"]);
+        assert!(usage["subprocesses"].as_array().unwrap().is_empty());
+        assert_eq!(
+            proof,
+            json!({"status":"no_fills","fill_count":0,"engine":null,
+            "engine_commit":null,"input_sha256":null,"worker_sha256":null})
+        );
+        let mut query: Value = serde_json::from_slice(QUERY).unwrap();
+        query["settlement_sha256"] = json!(policy::hash(SETTLEMENT));
+        let (result, usage) = attempt_usage::measure(|| {
+            evaluate_with_order_trace(
+                &serde_json::to_vec(&query).unwrap(),
+                &rosters(),
+                SCORES,
+                QUOTES,
+                None,
+            )
+        });
+        let (receipt, trace, empty_proof) = result.unwrap();
+        assert_eq!(receipt["block"]["reason"], "settlement_document_missing");
+        assert!(trace.is_empty());
+        assert_eq!(empty_proof, proof);
+        assert!(usage["subprocesses"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn settlement_rejection_keeps_original_failure_and_checks_earlier_fills() {
+        let mut calendar: Value = serde_json::from_slice(SETTLEMENT).unwrap();
+        calendar["days"] = json!([
+            {"from_utc_s":250,"until_utc_s":650,"sessions":[
+                {"open_utc_s":300,"close_utc_s":320},{"open_utc_s":400,"close_utc_s":420},
+                {"open_utc_s":500,"close_utc_s":520},{"open_utc_s":600,"close_utc_s":620}]},
+            {"from_utc_s":650,"until_utc_s":700,"sessions":[{"open_utc_s":650,"close_utc_s":680}]}
+        ]);
+        let calendar = serde_json::to_vec(&calendar).unwrap();
+        let mut query: Value = serde_json::from_slice(QUERY).unwrap();
+        query["settlement_sha256"] = json!(policy::hash(&calendar));
+        let query = serde_json::to_vec(&query).unwrap();
+        let legacy =
+            evaluate_with_settlement(&query, &rosters(), SCORES, QUOTES, Some(&calendar)).unwrap();
+        let (receipt, trace, proof) =
+            evaluate_with_order_trace(&query, &rosters(), SCORES, QUOTES, Some(&calendar)).unwrap();
+        assert_eq!(receipt, legacy);
+        assert_eq!(trace.len(), 3);
+        assert_eq!(proof["fill_count"], 2);
+        assert_eq!(proof["status"], "verified");
+        assert_eq!(trace[2]["failure"], receipt["block"]);
+        assert_eq!(
+            trace[2]["failure"]["reason"],
+            "insufficient_sellable_quantity"
+        );
+        assert!(trace[0]["execution"]["acquisition"].is_object());
+    }
+
+    #[test]
+    fn prefix_worker_failure_returns_error_in_an_isolated_process() {
+        const CHILD: &str = "ALPHA_PORTFOLIO_TRACE_FAILURE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let (query, quotes) = illiquid("SYNTHETIC_B", "ask_lots", 310);
+            assert!(evaluate(&query, &rosters(), SCORES, &quotes).is_ok());
+            let (result, usage) = attempt_usage::measure(|| {
+                evaluate_with_order_trace(&query, &rosters(), SCORES, &quotes, None)
+            });
+            assert!(result.is_err());
+            assert_eq!(usage["subprocesses"].as_array().unwrap().len(), 1);
+            // The fixed GNU timeout supervisor starts successfully, then
+            // reports the unavailable python3 as its real exit status 127.
+            assert_eq!(usage["subprocesses"][0]["state"], "exited");
+            assert_eq!(usage["subprocesses"][0]["exit_code"], 127);
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "asof::portfolio::trace_tests::prefix_worker_failure_returns_error_in_an_isolated_process"])
+            .env(CHILD, "1")
+            .env("PATH", directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }

@@ -172,3 +172,18 @@ its next round and how much CPU and elapsed time it has left. Supply
 The existing `check_data_admission` accepts the optional `synthetic_source_admission` mode for the bundled source/roster pair, with an explicit decision cutoff and use time. It returns the four source checks and exact evidence references. Omitting `input` retains the draft contract preflight. [Input and evidence](RESEARCH_ASOF.md#source-admission)
 
 `ALPHALAB_BASELINE_PLAN_TOOLS=1` enables the read-only `check_baseline_plan` on a trusted local host. It checks two planned arms against the bundled synthetic source and pinned comparator. The plan check requires no run credential or model call. [Example and scope](BASELINE_PROTOCOL.md#check-the-proposed-arms-before-execution)
+
+## Inspect the frozen portfolio order test
+
+On the trusted local host, enable both `ALPHALAB_RESEARCH_READ_TOOLS=1` and
+`ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS=1` to expose `inspect_portfolio_orders`.
+It takes no arguments and computes the three registered synthetic paths through
+the Rust CLI. Each case identifies the original inputs, intervention and
+Qlib ledger proof. Report the confirmed fraction and the fully known rate
+separately, and keep unknown, unreached and unassessed intentions in the
+denominator. [Orders and counting rules](PORTFOLIO_REPLAY.md#audit-the-denominator-of-the-synthetic-order-test)
+
+The MCP command has a 30-second overall timeout. If the transport fails or the
+whole command times out, the caller receives a tool error without order counts.
+When the Rust command returns a receipt, all 18 intentions are present, including
+any case whose numerical worker failed.

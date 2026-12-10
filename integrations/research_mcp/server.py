@@ -1348,6 +1348,7 @@ class ResearchServer(FastMCP):
         baseline_enabled: bool = False, history_enabled: bool = False, read_tools_enabled: bool = False,
         cancel_enabled: bool = False, planning_enabled: bool = False, grid_enabled: bool = False,
         baseline_plan_enabled: bool = False, component_study_enabled: bool = False,
+        order_audit_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
@@ -1389,6 +1390,7 @@ class ResearchServer(FastMCP):
         self.grid_enabled = grid_enabled
         self.baseline_plan_enabled = baseline_plan_enabled
         self.component_study_enabled = component_study_enabled
+        self.order_audit_enabled = order_audit_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -1406,9 +1408,13 @@ class ResearchServer(FastMCP):
         plan_tool = self.planning_enabled and name == "plan_research"
         grid_tool = self.grid_enabled and name in ("get_factor_grid", "get_factor_grid_outcomes")
         component_tool = self.component_study_enabled and name == "get_component_comparison"
+        order_audit_tool = self.order_audit_enabled and name == "inspect_portfolio_orders"
         campaign_tool = self.component_study_enabled and name == "get_component_campaign"
         baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"
-        if baseline_plan_tool:
+        if order_audit_tool:
+            if arguments:
+                return tool_error("The fixed portfolio order audit takes no arguments.")
+        elif baseline_plan_tool:
             if arguments.keys() - {"plan"} or ("plan" in arguments and not isinstance(arguments["plan"],dict)):
                 return tool_error("Supply only the optional baseline plan object.")
         elif grid_tool or component_tool:
@@ -2215,7 +2221,7 @@ def matches_run_manifest(
 
 
 def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan",
-                                     "component_study", "component_campaign", "panel_clocks"]) -> Any:
+                                     "component_study", "component_campaign", "panel_clocks", "order_audit"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -3026,6 +3032,30 @@ async def check_panel_clock_admission(binary: Path, supplied: dict[str, Any]) ->
         return tool_error("The synthetic panel clock input or receipt is invalid.")
 
 
+async def inspect_fixed_portfolio_orders(binary: Path) -> CallToolResult:
+    try:
+        adapter = load_local_adapter("order_audit")
+        with TemporaryDirectory(prefix="alphalab-order-audit-mcp-") as directory:
+            work = Path(directory)
+            with open(os.devnull, "rb") as stdin:
+                code, stdout, stderr = await run_process([str(binary), "research-order-audit"], work, stdin)
+            if any(work.iterdir()):
+                raise ReplayError("Portfolio order audit unexpectedly created runtime files.")
+        if code != 0:
+            if b"unrecognized subcommand" in stderr and b"research-order-audit" in stderr:
+                raise ReplayError("Portfolio order audit is unavailable in the configured Rust executable.")
+            raise ReplayError("The Rust order audit could not evaluate the fixed synthetic study.")
+        if len(stdout) > MAX_QUERY_BYTES:
+            raise ReplayError("The portfolio order audit receipt exceeded its bound.")
+        projection = adapter.project_receipt(archive_json(stdout.decode("utf-8")), read_registered_source)
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+                              structuredContent=projection)
+    except ReplayError as error:
+        return tool_error(str(error))
+    except (OSError, UnicodeError, ValueError, RecursionError, KeyError, TypeError):
+        return tool_error("The synthetic portfolio order audit receipt is invalid.")
+
+
 async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
     if isinstance(supplied, dict) and supplied.get("mode") == "synthetic_source_admission":
         return await check_source_admission(binary,supplied)
@@ -3320,6 +3350,7 @@ def build_server(
     cancellation: LoopbackService | None = None,
     planning_enabled: bool = False, grid_enabled: bool = False, baseline_plan_enabled: bool = False,
     component_study_enabled: bool = False,
+    order_audit_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
@@ -3329,6 +3360,7 @@ def build_server(
         grid_enabled=grid_enabled and runs is not None,
         baseline_plan_enabled=baseline_plan_enabled,
         component_study_enabled=component_study_enabled and runs is not None,
+        order_audit_enabled=read_tools_enabled and order_audit_enabled,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -3361,6 +3393,12 @@ def build_server(
         )
 
     if read_tools_enabled:
+        if order_audit_enabled:
+            @server.tool(annotations=READ_ONLY)
+            async def inspect_portfolio_orders() -> CallToolResult:
+                """Read the fixed synthetic portfolio order audit."""
+                return await inspect_fixed_portfolio_orders(binary)
+
         @server.tool(annotations=READ_ONLY)
         async def check_data_admission(input: dict[str, Any] | None = None) -> CallToolResult:
             """Check a synthetic contract; omit input for the bundled draft.
@@ -3601,6 +3639,7 @@ def main() -> None:
     )
     history_enabled = os.environ.get("ALPHALAB_RESEARCH_HISTORY_TOOLS") == "1"
     read_tools_enabled = os.environ.get("ALPHALAB_RESEARCH_READ_TOOLS") == "1"
+    order_audit_enabled = os.environ.get("ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS") == "1"
     cancellation = None
     if os.environ.get("ALPHALAB_RESEARCH_CANCEL_TOOLS") == "1":
         try:
@@ -3615,7 +3654,7 @@ def main() -> None:
     component_study_enabled = os.environ.get("ALPHALAB_COMPONENT_STUDY_TOOLS") == "1"
     build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled,
                  cancellation, planning_enabled, grid_enabled, baseline_plan_enabled,
-                 component_study_enabled).run(transport="stdio")
+                 component_study_enabled, order_audit_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":
