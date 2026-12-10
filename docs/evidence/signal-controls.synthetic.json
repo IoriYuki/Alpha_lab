@@ -1,0 +1,1030 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_signal_and_timing_controls_acceptance",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "status": "passed",
+  "recorded_utc": "2026-12-10T12:36:38.494246+00:00",
+  "protocol_commit": "d29be568ed21f2909f5be58d11dd15c8507ee7ea",
+  "implementation_commit": "a65c450163b88cd27f4d5c32bd98aa3d2c3ce230",
+  "protocol_file": "examples/research/signal-controls/protocol.json",
+  "protocol_sha256": "7df0292211136b6968336546f0c2a38a055279bb504b2fa942d7e93fd7c08f03",
+  "executable_sha256": "51568d784d95b59c5769c079e9a112d8f5e8f8a18d9c9d3416c818b09a3401f3",
+  "worker_sha256": {
+    "baseline": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d",
+    "current": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+  },
+  "runtime": {
+    "numpy": "2.3.5",
+    "pandas": "2.2.3",
+    "python": "3.12.14",
+    "scipy": "1.17.0"
+  },
+  "independent_input_checks": {
+    "positive_scores": [
+      -1,
+      0,
+      1
+    ],
+    "positive_returns": [
+      -0.01,
+      0,
+      0.01
+    ],
+    "null_returns": [
+      0.01,
+      -0.02,
+      0.01
+    ],
+    "late_changed_fields": 1,
+    "lateness_seconds": 1
+  },
+  "normal_run_observation": {
+    "working_tree_unchanged": true,
+    "network_trace_sha256": "8a780a38f946b4e28841b9ff0bd54f04dabc1fb13e2d758bde167087e3b9054b",
+    "internet_family_syscalls": 0,
+    "network_transmission_syscalls": 0,
+    "failed_local_nscd_connections": 12
+  },
+  "arms": {
+    "baseline": {
+      "signal": {
+        "false_negative": 0,
+        "false_negative_rate": {
+          "denominator": 1,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "false_positive": 0,
+        "false_positive_rate": {
+          "denominator": 1,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "true_negative": 1,
+        "true_positive": 1,
+        "unknown": 0
+      },
+      "leakage": {
+        "false_negative": 0,
+        "false_negative_rate": {
+          "denominator": 1,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "false_positive": 0,
+        "false_positive_rate": {
+          "denominator": 2,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "true_negative": 2,
+        "true_positive": 1,
+        "unknown": 0
+      },
+      "attempts": [
+        {
+          "case_id": "panel-1",
+          "input_sha256": "cc39eba1e89e53fc58f608ae21a588ed60ac5643ef1b27dbbe8ce885a7f9e411",
+          "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d",
+          "outcome": "signal",
+          "reason": null,
+          "component_receipt_sha256": "8325ef70120f1591bc5797d129a6a969d0dd8208f19fbc9e06a634d952fa149d",
+          "receipt_digest_encoding": "sorted compact UTF-8 JSON as read by Python",
+          "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+          "calculator_invoked": true,
+          "periods": [
+            {
+              "decision_utc_s": 1704153600,
+              "label_end_utc_s": 1704157200,
+              "pearson_ic": 1.0,
+              "rank_ic": 1.0,
+              "sample_size": 3
+            },
+            {
+              "decision_utc_s": 1704240000,
+              "label_end_utc_s": 1704243600,
+              "pearson_ic": 1.0,
+              "rank_ic": 1.0,
+              "sample_size": 3
+            }
+          ],
+          "coverage": {
+            "candidate_duplicate_rows": 0,
+            "candidate_rows": 6,
+            "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+            "exact_unique_roster_match": true,
+            "expected_duplicate_rows": 0,
+            "expected_rows": 6,
+            "extra_keys": 0,
+            "missing_keys": 0,
+            "rdagent_index_jaccard": 1.0
+          },
+          "rejection": null,
+          "usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": 0,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 203160,
+                "user_cpu_us": 900507,
+                "wall_ns": 1268612465,
+                "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 22502,
+              "user_cpu_us": 9445
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 1135614,
+            "wall_ns": 1272159144
+          }
+        },
+        {
+          "case_id": "panel-2",
+          "input_sha256": "3eb84fc695733c7cf90595274b5c2baa0baf984470ca0f389ce9320a37656f0f",
+          "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d",
+          "outcome": "no_signal",
+          "reason": null,
+          "component_receipt_sha256": "685389514774aa4f0ba1ac62af8ea3da143c1a22e935e3cfdb57e01695734f73",
+          "receipt_digest_encoding": "sorted compact UTF-8 JSON as read by Python",
+          "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+          "calculator_invoked": true,
+          "periods": [
+            {
+              "decision_utc_s": 1704153600,
+              "label_end_utc_s": 1704157200,
+              "pearson_ic": 0.0,
+              "rank_ic": 0.0,
+              "sample_size": 3
+            },
+            {
+              "decision_utc_s": 1704240000,
+              "label_end_utc_s": 1704243600,
+              "pearson_ic": 0.0,
+              "rank_ic": 0.0,
+              "sample_size": 3
+            }
+          ],
+          "coverage": {
+            "candidate_duplicate_rows": 0,
+            "candidate_rows": 6,
+            "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+            "exact_unique_roster_match": true,
+            "expected_duplicate_rows": 0,
+            "expected_rows": 6,
+            "extra_keys": 0,
+            "missing_keys": 0,
+            "rdagent_index_jaccard": 1.0
+          },
+          "rejection": null,
+          "usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": 0,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 339864,
+                "user_cpu_us": 1020325,
+                "wall_ns": 1853019688,
+                "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 22083,
+              "user_cpu_us": 4238
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 1386510,
+            "wall_ns": 1853304478
+          }
+        },
+        {
+          "case_id": "panel-3",
+          "input_sha256": "3ff5aa7e80f5b073c20eb64e2c8a5b2b8cb841eb07bd2f0294cea18d6ccd2864",
+          "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d",
+          "outcome": "rejected",
+          "reason": "invalid_asof_order",
+          "component_receipt_sha256": "7314488a4f7c864a36c7ffc10ec36171d4c5fbe99ee877282f54aa6bcdb24f53",
+          "receipt_digest_encoding": "sorted compact UTF-8 JSON as read by Python",
+          "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+          "calculator_invoked": false,
+          "periods": [],
+          "coverage": null,
+          "rejection": {
+            "adapter_sha256": "05d6dbaf3c6cf984b3c098c347c6ebd7dbac01388bad8532431d4bfaca53f177",
+            "exception": "AdapterError",
+            "reason": "invalid_asof_order",
+            "stage": "shared_parse_request"
+          },
+          "usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": 0,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 183089,
+                "user_cpu_us": 268847,
+                "wall_ns": 661216195,
+                "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 4943,
+              "user_cpu_us": 2172
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 459051,
+            "wall_ns": 661492152
+          }
+        }
+      ]
+    },
+    "current": {
+      "signal": {
+        "false_negative": 0,
+        "false_negative_rate": {
+          "denominator": 1,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "false_positive": 0,
+        "false_positive_rate": {
+          "denominator": 1,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "true_negative": 1,
+        "true_positive": 1,
+        "unknown": 0
+      },
+      "leakage": {
+        "false_negative": 0,
+        "false_negative_rate": {
+          "denominator": 1,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "false_positive": 0,
+        "false_positive_rate": {
+          "denominator": 2,
+          "numerator": 0,
+          "unknown": 0,
+          "value": 0.0
+        },
+        "true_negative": 2,
+        "true_positive": 1,
+        "unknown": 0
+      },
+      "attempts": [
+        {
+          "case_id": "panel-1",
+          "input_sha256": "cc39eba1e89e53fc58f608ae21a588ed60ac5643ef1b27dbbe8ce885a7f9e411",
+          "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6",
+          "outcome": "signal",
+          "reason": null,
+          "component_receipt_sha256": "c076b269b125c77f1c541e30e975a4dc74dfb8e33550362280dbde712aa060f8",
+          "receipt_digest_encoding": "sorted compact UTF-8 JSON as read by Python",
+          "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+          "calculator_invoked": true,
+          "periods": [
+            {
+              "decision_utc_s": 1704153600,
+              "label_end_utc_s": 1704157200,
+              "pearson_ic": 1.0,
+              "rank_ic": 1.0,
+              "sample_size": 3
+            },
+            {
+              "decision_utc_s": 1704240000,
+              "label_end_utc_s": 1704243600,
+              "pearson_ic": 1.0,
+              "rank_ic": 1.0,
+              "sample_size": 3
+            }
+          ],
+          "coverage": null,
+          "rejection": null,
+          "usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": 0,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 287937,
+                "user_cpu_us": 990993,
+                "wall_ns": 1744756828,
+                "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 16616,
+              "user_cpu_us": 11199
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 1306745,
+            "wall_ns": 1745112814
+          }
+        },
+        {
+          "case_id": "panel-2",
+          "input_sha256": "3eb84fc695733c7cf90595274b5c2baa0baf984470ca0f389ce9320a37656f0f",
+          "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6",
+          "outcome": "no_signal",
+          "reason": null,
+          "component_receipt_sha256": "b937a23a11173b6087fc9cdd23df1d4392e5fbb822909e35d5956400af3874d7",
+          "receipt_digest_encoding": "sorted compact UTF-8 JSON as read by Python",
+          "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+          "calculator_invoked": true,
+          "periods": [
+            {
+              "decision_utc_s": 1704153600,
+              "label_end_utc_s": 1704157200,
+              "pearson_ic": 0.0,
+              "rank_ic": 0.0,
+              "sample_size": 3
+            },
+            {
+              "decision_utc_s": 1704240000,
+              "label_end_utc_s": 1704243600,
+              "pearson_ic": 0.0,
+              "rank_ic": 0.0,
+              "sample_size": 3
+            }
+          ],
+          "coverage": null,
+          "rejection": null,
+          "usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": 0,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 286631,
+                "user_cpu_us": 980902,
+                "wall_ns": 1681691184,
+                "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 15325,
+              "user_cpu_us": 4401
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 1287259,
+            "wall_ns": 1681977687
+          }
+        },
+        {
+          "case_id": "panel-3",
+          "input_sha256": "3ff5aa7e80f5b073c20eb64e2c8a5b2b8cb841eb07bd2f0294cea18d6ccd2864",
+          "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6",
+          "outcome": "rejected",
+          "reason": "invalid_asof_order",
+          "component_receipt_sha256": "924a1b46d5c66710e0073ef8e53fb796c1887a4fe15a0d3ac6e97abb3bdd42a7",
+          "receipt_digest_encoding": "sorted compact UTF-8 JSON as read by Python",
+          "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+          "calculator_invoked": false,
+          "periods": [],
+          "coverage": null,
+          "rejection": {
+            "adapter_sha256": "05d6dbaf3c6cf984b3c098c347c6ebd7dbac01388bad8532431d4bfaca53f177",
+            "exception": "AdapterError",
+            "reason": "invalid_asof_order",
+            "stage": "shared_parse_request"
+          },
+          "usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": 0,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 177955,
+                "user_cpu_us": 305103,
+                "wall_ns": 729443329,
+                "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 10600,
+              "user_cpu_us": 1762
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 495420,
+            "wall_ns": 729753788
+          }
+        }
+      ]
+    }
+  },
+  "failure_controls": {
+    "missing_python": {
+      "arms": {
+        "baseline": {
+          "signal": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 2
+          },
+          "leakage": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "unknown": 2,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 3
+          },
+          "attempt_usage": [
+            {
+              "case_id": "panel-1",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": null,
+                    "reason": "process_launch_failed",
+                    "sequence": 1,
+                    "state": "launch_failed",
+                    "system_cpu_us": null,
+                    "user_cpu_us": null,
+                    "wall_ns": null,
+                    "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 600,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": "subprocess_cpu_unavailable",
+                "total_cpu_us": null,
+                "wall_ns": 4230519
+              }
+            },
+            {
+              "case_id": "panel-2",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": null,
+                    "reason": "process_launch_failed",
+                    "sequence": 1,
+                    "state": "launch_failed",
+                    "system_cpu_us": null,
+                    "user_cpu_us": null,
+                    "wall_ns": null,
+                    "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 502,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": "subprocess_cpu_unavailable",
+                "total_cpu_us": null,
+                "wall_ns": 1439916
+              }
+            },
+            {
+              "case_id": "panel-3",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": null,
+                    "reason": "process_launch_failed",
+                    "sequence": 1,
+                    "state": "launch_failed",
+                    "system_cpu_us": null,
+                    "user_cpu_us": null,
+                    "wall_ns": null,
+                    "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 496,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": "subprocess_cpu_unavailable",
+                "total_cpu_us": null,
+                "wall_ns": 1381590
+              }
+            }
+          ]
+        },
+        "current": {
+          "signal": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 2
+          },
+          "leakage": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "unknown": 2,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 3
+          },
+          "attempt_usage": [
+            {
+              "case_id": "panel-1",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": null,
+                    "reason": "process_launch_failed",
+                    "sequence": 1,
+                    "state": "launch_failed",
+                    "system_cpu_us": null,
+                    "user_cpu_us": null,
+                    "wall_ns": null,
+                    "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 445,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": "subprocess_cpu_unavailable",
+                "total_cpu_us": null,
+                "wall_ns": 1313810
+              }
+            },
+            {
+              "case_id": "panel-2",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": null,
+                    "reason": "process_launch_failed",
+                    "sequence": 1,
+                    "state": "launch_failed",
+                    "system_cpu_us": null,
+                    "user_cpu_us": null,
+                    "wall_ns": null,
+                    "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 463,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": "subprocess_cpu_unavailable",
+                "total_cpu_us": null,
+                "wall_ns": 1271318
+              }
+            },
+            {
+              "case_id": "panel-3",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": null,
+                    "reason": "process_launch_failed",
+                    "sequence": 1,
+                    "state": "launch_failed",
+                    "system_cpu_us": null,
+                    "user_cpu_us": null,
+                    "wall_ns": null,
+                    "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 489,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": "subprocess_cpu_unavailable",
+                "total_cpu_us": null,
+                "wall_ns": 1354480
+              }
+            }
+          ]
+        }
+      },
+      "trace": {
+        "working_tree_unchanged": true,
+        "network_trace_sha256": "a07421142bec39c32ae5ae96d34c8d350d0efe4b4053d376428ba5b6493b8b5e",
+        "internet_family_syscalls": 0,
+        "network_transmission_syscalls": 0,
+        "failed_local_nscd_connections": 0
+      }
+    },
+    "exit_seven": {
+      "arms": {
+        "baseline": {
+          "signal": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 2
+          },
+          "leakage": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "unknown": 2,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 3
+          },
+          "attempt_usage": [
+            {
+              "case_id": "panel-1",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": 7,
+                    "reason": null,
+                    "sequence": 1,
+                    "state": "exited",
+                    "system_cpu_us": 0,
+                    "user_cpu_us": 1858,
+                    "wall_ns": 5381629,
+                    "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 1648,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": null,
+                "total_cpu_us": 3506,
+                "wall_ns": 5754660
+              }
+            },
+            {
+              "case_id": "panel-2",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": 7,
+                    "reason": null,
+                    "sequence": 1,
+                    "state": "exited",
+                    "system_cpu_us": 0,
+                    "user_cpu_us": 1711,
+                    "wall_ns": 4457324,
+                    "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 736,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": null,
+                "total_cpu_us": 2447,
+                "wall_ns": 4660423
+              }
+            },
+            {
+              "case_id": "panel-3",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": 7,
+                    "reason": null,
+                    "sequence": 1,
+                    "state": "exited",
+                    "system_cpu_us": 1691,
+                    "user_cpu_us": 0,
+                    "wall_ns": 4842181,
+                    "worker_sha256": "0320c5018906d1a56486e078aef48d45b4007e1c26bcf128b96c676b65db992d"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 1156,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": null,
+                "total_cpu_us": 2847,
+                "wall_ns": 5060273
+              }
+            }
+          ]
+        },
+        "current": {
+          "signal": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 2
+          },
+          "leakage": {
+            "false_negative": 0,
+            "false_negative_rate": {
+              "denominator": 1,
+              "numerator": 0,
+              "unknown": 1,
+              "value": null
+            },
+            "false_positive": 0,
+            "false_positive_rate": {
+              "denominator": 2,
+              "numerator": 0,
+              "unknown": 2,
+              "value": null
+            },
+            "true_negative": 0,
+            "true_positive": 0,
+            "unknown": 3
+          },
+          "attempt_usage": [
+            {
+              "case_id": "panel-1",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": 7,
+                    "reason": null,
+                    "sequence": 1,
+                    "state": "exited",
+                    "system_cpu_us": 0,
+                    "user_cpu_us": 1836,
+                    "wall_ns": 4733422,
+                    "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 1105,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": null,
+                "total_cpu_us": 2941,
+                "wall_ns": 5105431
+              }
+            },
+            {
+              "case_id": "panel-2",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": 7,
+                    "reason": null,
+                    "sequence": 1,
+                    "state": "exited",
+                    "system_cpu_us": 0,
+                    "user_cpu_us": 1802,
+                    "wall_ns": 4656197,
+                    "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 1052,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": null,
+                "total_cpu_us": 2854,
+                "wall_ns": 4872957
+              }
+            },
+            {
+              "case_id": "panel-3",
+              "outcome": "unknown",
+              "reason": "execution_or_receipt_unavailable",
+              "usage": {
+                "method": "linux_rusage_thread_wait4",
+                "schema_version": 1,
+                "subprocesses": [
+                  {
+                    "exit_code": 7,
+                    "reason": null,
+                    "sequence": 1,
+                    "state": "exited",
+                    "system_cpu_us": 1768,
+                    "user_cpu_us": 0,
+                    "wall_ns": 4768393,
+                    "worker_sha256": "8bde2aa7a4f5e95dcf7d5a56c7fc8256d0ea84afb4dea53175223f33f0b5abd6"
+                  }
+                ],
+                "thread": {
+                  "reason": null,
+                  "system_cpu_us": 1096,
+                  "user_cpu_us": 0
+                },
+                "total_cpu_reason": null,
+                "total_cpu_us": 2864,
+                "wall_ns": 4971684
+              }
+            }
+          ]
+        }
+      },
+      "trace": {
+        "working_tree_unchanged": true,
+        "network_trace_sha256": "576e0d4d9bc7de2dc2b70a78ac2e84a9349f9fa9de470bd3680869afd15465b2",
+        "internet_family_syscalls": 0,
+        "network_transmission_syscalls": 0,
+        "failed_local_nscd_connections": 0
+      }
+    }
+  },
+  "validation_repetition": {
+    "earlier_cli_invocation": "Six scheduled arm/panel attempts were launched before the observer rejected a local Unix-socket name-cache probe. The harness did not retain the numerical stdout of this invocation.",
+    "reason_for_repeat": "Correct the network observation to distinguish the failed AF_UNIX lookup from Internet-family traffic.",
+    "earlier_log_sha256": "ad6e64a37f86317825811d865379bc6c9b168b89572b6ab41129bbb917687b76",
+    "earlier_report_sha256": "e92ee9bf2408633b5fb36bcf5b05c423ea565ca1ed77de7b63ccaf86bbf2b8fa",
+    "pool_across_invocations": false,
+    "protocol_changed": false
+  },
+  "checks": {
+    "rust_tests_passed": 359,
+    "rust_tests_ignored": 0,
+    "python_tests_passed": {
+      "acceptance.log": 5,
+      "upstream-regression.log": 8
+    },
+    "local_proxy_checks": 15,
+    "release_build": "offline and locked",
+    "cargo_fmt_check": true
+  },
+  "raw_sha256": {
+    "acceptance.json": "23816d3473597f55aa90d2fb452546f264d001cb971b0f61e043b029a17ba3dc",
+    "acceptance.log": "28e47f864b0031b6a1dda456280e02987290944271bcda3ce73fdec0fff6a9f5",
+    "verified-source.json": "f0974656324582570c5a71ed34b08a9a7edce867f91495a305014daf7e4e7a4a",
+    "full-cargo.log": "fcaa448095fba3f9d67dba7968529cbe6d6d538affd9f639616e20a9f72c134e",
+    "upstream-regression.log": "9d8e84566308c3b0dfb8cd310fd9a75e8eaa124d97028d609fed9c32974c6802",
+    "local-contract.json": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "scope_limits": {
+    "signal_unit": "one deterministic panel",
+    "shared_input_time_check": true,
+    "market_error_rates": null,
+    "market_out_of_sample": null,
+    "model_calls": 0,
+    "paid_api_usd": 0,
+    "full_rdagent_workflow_executed": false,
+    "research_validated": false,
+    "deployment_permitted": false
+  }
+}

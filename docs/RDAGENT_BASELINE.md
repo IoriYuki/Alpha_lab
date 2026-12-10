@@ -26,6 +26,11 @@ tolerance of `1e-12`. Status 1 preserves a metric disagreement in the output rec
 Status 2 reports a provenance, compatibility, input or execution error on stderr.
 Source verification works without the numerical packages or the Rust binary.
 
+The Rust command `research-signal-controls` exercises this pinned reference
+component alongside AlphaLab’s IC worker on three preregistered panels.
+Use `--plan-only` to inspect their hashes and matched budgets before execution.
+[Known-truth controls and scoring](BASELINE_PROTOCOL.md#run-the-frozen-synthetic-signal-controls)
+
 ## Source and license
 
 The read-only GitHub checks resolved the exact commits, located the files in their Git

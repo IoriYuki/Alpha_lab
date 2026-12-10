@@ -176,6 +176,52 @@ protocol, including matched model settings, market and cost rules, independent
 custody, precision analysis and measured resource accounting.
 [Engineering acceptance](evidence/baseline-plan.synthetic.json)
 
+## Run the frozen synthetic signal controls
+
+The protocol and its three input files were committed at `d29be56` before
+executing either arm. Run the release from an ordinary Linux checkout with
+the pinned Python environment on `PATH`. The binary embeds the panels and
+the pinned component code. It prints a JSON receipt to stdout.
+
+```sh
+target/release/alpha-lab research-signal-controls --plan-only
+target/release/alpha-lab research-signal-controls
+```
+
+Each arm gets one attempt per panel, with a ceiling of five CPU seconds and
+fifteen elapsed seconds for its single worker. These limits apply within one
+CLI invocation. Retain its stdout to archive that experiment. The JSON panel is the only
+worker input. The Rust evaluator keeps the truth label, records failed
+attempts and scores the outputs after execution. The reference worker uses
+the pinned RD-Agent index evaluator and Qlib on admitted inputs. The current
+worker uses AlphaLab’s existing Qlib adapter. Both use the same input time
+check and share the upstream `calc_ic` implementation.
+
+| Frozen panel | Construction | Scored outcome |
+| --- | --- | --- |
+| 1, timely positive | Scores and returns have the same ordering on each of two dates. | Positive signal and no timing rejection. |
+| 2, timely null | Returns are symmetric around the middle score, with tied outer returns. | No positive signal and no timing rejection. |
+| 3, late input | Same scores and returns as panel 1. Exactly one score becomes available one second after its decision. | Explicit rejection by the shared input time check. |
+
+The unit of evaluation is one panel. The signed rank IC must reach 0.9 on
+**both** dates to call a signal. Only the two timely panels enter signal
+classification. All three enter the timing check. A missing worker, invalid
+receipt or timeout leaves its outcome unknown. Each reported error rate
+keeps its planned denominator and withholds its value if any member of that
+truth class is unscored. A timing rejection of a timely panel counts as a
+timing false positive and leaves its signal unscored. The per-attempt
+usage records the execution thread and reaped worker. Launch failure and
+missing CPU measurements retain their reasons. An unavailable host-thread
+measurement alone leaves the resource total unknown. A complete, validated
+component verdict remains eligible for classification.
+
+This deterministic calibration measures the behavior of these two component
+paths on constructed inputs. The threshold has no market calibration, the
+three panels supply no statistical estimate of population error rates, and
+the adapters share the timing check. Independent market holdout, adaptive
+factor discovery and an independently replicated research outcome remain
+separate milestones. [Frozen design and input hashes](../examples/research/signal-controls/protocol.json) · [Measured component and failure controls](evidence/signal-controls.synthetic.json)
+
 ## Analysis and acceptance plan
 
 Before real runs, select a primary outcome and minimally relevant effect, justify the sample
