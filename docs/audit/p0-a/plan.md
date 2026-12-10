@@ -13,7 +13,7 @@
 
 **GitHub 复用进度。** Qlib 的 IC 计算和持仓记账已经运行，RD-Agent 的索引覆盖评估器已用固定合成输入与匹配版本的 Qlib 核对。LEAN 仍是候选；AlphaAgent 的不同分支分别核查许可，QuantaAlpha 缺少可核验的完整许可文本。全流程 RD-Agent + Qlib 对照和真实研究判断均待验证。[已运行的组件](../../RDAGENT_BASELINE.md) · [逐项目许可与适配评估](../../REUSE_ASSESSMENT.md)
 
-Cloud 分支 `feature/research-mcp` 的 `4cd5fd4` 实现了三点网格，`22759e3` 新增合成来源准入核验。上一轮 GitHub 接口读取的 [main](https://github.com/IoriYuki/Alpha_lab/commit/8c1c583b0bbea6ad8a89f1fad2c7ab4951a61514) 指向 `8c1c583`，按名称查询未返回该开发分支。本轮交付为 Cloud 提交与可恢复的源码包。
+Cloud 分支 `feature/research-mcp` 的 `4cd5fd4` 实现了三点网格，`22759e3` 新增合成来源准入核验，`51c8e84` 接入对照计划匹配核验。此前 GitHub 接口读取的 [main](https://github.com/IoriYuki/Alpha_lab/commit/8c1c583b0bbea6ad8a89f1fad2c7ab4951a61514) 指向 `8c1c583`，按名称查询未返回该开发分支。本轮交付为 Cloud 提交与可恢复的源码包。
 
 ## 对照最初的七个产品方向
 
@@ -80,6 +80,8 @@ P1 已将历史检索、默认权重因子和指定尝试比较接入现有账�
 | P1 | 扩展证据索引与 `search_research`、`compare_factors`、组合边际贡献、样外和参数稳定性；`submit_backtest`、`validate_factor`、`cancel_run` 采用 P0-C 同一持久机制；前台复用现有页面 | 比较必须共享数据、成本、预算和样外口径。不满足时返回差异，禁止排名。新依赖或执行生成代码前，另验证许可证、隔离及预算执行。 |
 | P1／待批准 | `propose_registry_update` 仅产生待审候选；MLflow 若需要仅导出已确认事件 | 确认正式指针、授权主体和回执合同后再决定写路径。单一事实源可回放，关闭导出不改正式状态。 |
 | P2 | 在版本化运行历史上评估因子衰减、重验证、停止与退出。仅在有独立服务间任务时评估 A2A | 需要可观测的失效事件、授权的持续运行预算及去重。退出时关闭订阅，保留历史。 |
+
+两组数据原件、引擎版本、时间切分、预算及尝试上限的事前匹配可通过 Rust、工作区 API 和研究 MCP 检查；回执的适用范围是合成计划一致性。[操作与验收](../../BASELINE_PROTOCOL.md#check-the-proposed-arms-before-execution)
 
 按交接文档，发现效率、虚假发现与泄漏、交易约束满足率、重复实验率、成本后样外表现和单个有效成果成本，均待完整匹配基线后评价。
 

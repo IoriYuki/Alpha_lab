@@ -85,5 +85,7 @@ backend commands and outcomes. The original preflight checks are documented in t
 separately retained `RESEARCH_VALIDATION.md`. Usage is in [RESEARCH_PREFLIGHT.md](RESEARCH_PREFLIGHT.md). Earlier `VALIDATION*`,
 `ROLE_VALIDATION*`, `WORKSPACE_VALIDATION*` and their evidence remain historical records.
 
+The [baseline plan check](BASELINE_PROTOCOL.md#check-the-proposed-arms-before-execution) covers declared data versions, upstream pins, time windows and resource or attempt limits. A full matched market study remains gated by source rights, historical data, independent custody and a research budget.
+
 See [architecture](ARCHITECTURE_INCREMENT.md), [reuse assessment](REUSE_ASSESSMENT.md) and
 [baseline protocol](BASELINE_PROTOCOL.md).

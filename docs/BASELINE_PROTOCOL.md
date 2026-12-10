@@ -93,6 +93,53 @@ analyses, with their search history. Do not infer capacity from daily turnover a
 executable fills from end-of-day bars. Recheck final optimizer weights after any fallback,
 rounding or normalization; relaxing a hard constraint does not count as success.
 
+## Check the proposed arms before execution
+
+`research-baseline-plan` reads one bounded JSON plan from stdin. It checks the
+proposed unmodified RD-Agent arm and the AlphaLab arm against one another and
+against the bundled source and upstream references.
+
+```sh
+cargo build --release --locked --offline
+target/release/alpha-lab research-baseline-plan < examples/research/baseline/plan.synthetic.json
+```
+
+The [example](../examples/research/baseline/plan.synthetic.json) declares the
+source snapshot, roster, decision cutoff and planned use time for each arm.
+The check calls [source admission](RESEARCH_ASOF.md#source-admission) on the
+bundled originals and compares each arm with the known RD-Agent commit, its
+upstream Qlib pin and the retained Dockerfile. Matching the same wrong pin or
+the same missing value in both arms blocks the plan.
+
+The search, validation and holdout windows describe intended decision times
+in half-open intervals. Their decision times must lie inside the historical membership interval for the synthetic fixture, and the initial input cutoff must be no later than the first search decision. For integer seconds, the last decision is `end - 1`.
+Its label must end strictly before the next decision window starts. A separate
+exclusive upper bound applies to labels in the final window. These are checks
+on the submitted schedule. Observed label timestamps, completeness across
+all three periods and evaluator custody require separate evidence.
+
+Choose the comparison denominator before looking at results:
+
+| Plan mode | Primary denominator | Meaning of the submitted caps |
+| --- | --- | --- |
+| `fixed_resource` | CPU seconds | Both arms have the same resource ceilings. Actual attempt counts and resource use must be measured, including failures. |
+| `fixed_attempts` | Attempts | Both arms declare the same attempt target and safety ceilings. Later accounting must show how many attempts each arm actually completed. |
+
+The synthetic plan declares attempts, retries, CPU and wall-clock limits;
+model calls and monetary spend must both be zero. A matched receipt records
+agreement on those declarations. A blocked receipt identifies fields to correct.
+Keep the plan digest with any revision. This check writes no budget reservation,
+runs no discovery engine and issues no market-data permission.
+
+An authenticated workspace client can post the same JSON to
+`/v1/workspace/research/baseline-plan`. A trusted project MCP host can enable
+`ALPHALAB_BASELINE_PLAN_TOOLS=1` and call `check_baseline_plan` with the same
+plan or omit the argument for the bundled example. The component benchmark
+remains independently enabled. Real study approval still requires the full
+protocol, including matched model settings, market and cost rules, independent
+custody, precision analysis and measured resource accounting.
+[Engineering acceptance](evidence/baseline-plan.synthetic.json)
+
 ## Analysis and acceptance plan
 
 Before real runs, select a primary outcome and minimally relevant effect, justify the sample
@@ -108,5 +155,5 @@ a complete outcome. Report measured effects with uncertainty and practical limit
 negative results and rejected candidates reviewable. Independent review accepts the study's
 evidence; research adoption and deployment remain separate decisions under separate authority.
 
-Current status: **protocol only; study NOT_RUN; superiority NOT_ESTABLISHED**. See
+Current status: **comparison-plan checks implemented for the bundled synthetic fixture; market study NOT_RUN; superiority NOT_ESTABLISHED**. See
 [REUSE_ASSESSMENT.md](REUSE_ASSESSMENT.md) and [ROADMAP.md](ROADMAP.md).
