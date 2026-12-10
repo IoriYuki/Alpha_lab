@@ -442,17 +442,41 @@ fn dispatch_scoped(
                         .cancellation_owner(candidate)
                         .map(|id| (id.to_owned(), "canceller"))
                 })
+                .or_else(|| {
+                    service
+                        .evidence_reader(candidate)
+                        .map(|(id, role)| (id.to_owned(), role))
+                })
         })
     };
     let reviewer_grant = agent.as_ref().is_some_and(|(_, role)| *role == "reviewer");
     let cancellation_grant = agent.as_ref().is_some_and(|(_, role)| *role == "canceller");
+    let evidence_role = agent
+        .as_ref()
+        .map(|(_, role)| *role)
+        .filter(|role| ["research_reader", "review_reader"].contains(role));
     let owner = if gateway {
         if users.len() != 1 || !owner_valid(users[0]) {
             return reply(401, json!({"error":"identity_required"}));
         }
         users[0]
     } else if let Some((owner, _)) = agent.as_ref() {
-        let in_scope = if cancellation_grant {
+        let in_scope = if let Some(role) = evidence_role {
+            let prefix = if role == "research_reader" {
+                research_service::ENDPOINT
+            } else {
+                REVIEWS
+            };
+            method == "GET"
+                && body.is_empty()
+                && path
+                    .strip_prefix(prefix)
+                    .and_then(|tail| tail.strip_prefix('/'))
+                    .is_some_and(valid_id)
+                && ["x-alpha-role", "x-alpha-principal", "x-alpha-owner"]
+                    .iter()
+                    .all(|header| values(header).is_empty())
+        } else if cancellation_grant {
             path.strip_prefix(research_service::ENDPOINT)
                 .and_then(|s| s.strip_prefix('/'))
                 .and_then(|s| s.strip_suffix("/cancel"))
@@ -489,6 +513,16 @@ fn dispatch_scoped(
     }
     let result = (|| -> Result<Value> {
         if review_path {
+            if evidence_role == Some("review_reader") {
+                let id = path
+                    .strip_prefix(REVIEWS)
+                    .and_then(|tail| tail.strip_prefix('/'))
+                    .context("not_found")?;
+                return research
+                    .as_ref()
+                    .context("audit_disabled")?
+                    .read_review_evidence(owner, id);
+            }
             return research.as_mut().context("audit_disabled")?.review(
                 owner,
                 reviewer_grant,
@@ -686,6 +720,41 @@ pub fn serve_with_research_controls(
     cancel_owner: Option<&str>,
     audit: Option<AuditOptions<'_>>,
 ) -> Result<()> {
+    serve_with_evidence_readers(
+        root,
+        cwd,
+        port,
+        enabled,
+        research_path,
+        agent_owner,
+        cancel_owner,
+        audit,
+        false,
+    )
+}
+
+/// Separate, opt-in credentials for owner run receipts and assigned review archives.
+pub fn serve_with_evidence_readers(
+    root: &Path,
+    cwd: &Path,
+    port: u16,
+    enabled: bool,
+    research_path: Option<&Path>,
+    agent_owner: Option<&str>,
+    cancel_owner: Option<&str>,
+    audit: Option<AuditOptions<'_>>,
+    evidence_readers: bool,
+) -> Result<()> {
+    if evidence_readers {
+        let author = agent_owner.context("evidence readers require a research agent owner")?;
+        let reviewer = audit
+            .context("evidence readers require an audit reviewer")?
+            .reviewer;
+        ensure!(
+            owner_valid(author) && owner_valid(reviewer) && author != reviewer,
+            "evidence readers require distinct research and audit principals"
+        );
+    }
     let research_root = research_path
         .map(|p| research_service::separate_path(p, root))
         .transpose()?;
@@ -715,7 +784,20 @@ pub fn serve_with_research_controls(
         Server::http(("127.0.0.1", port)).map_err(|_| anyhow::anyhow!("workspace_bind_failed"))?;
     let mut research = research_root
         .as_deref()
-        .map(|p| ResearchService::start_with_controls(p, &token, agent_owner, cancel_owner, audit))
+        .map(|p| {
+            if evidence_readers {
+                ResearchService::start_with_evidence_readers(
+                    p,
+                    &token,
+                    agent_owner,
+                    cancel_owner,
+                    audit,
+                    true,
+                )
+            } else {
+                ResearchService::start_with_controls(p, &token, agent_owner, cancel_owner, audit)
+            }
+        })
         .transpose()?;
     state.recover_after_exclusive_lock()?;
     let root = state.root.clone();
@@ -783,6 +865,10 @@ pub fn serve_with_research_controls(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "workspace_evidence_tests.rs"]
+mod evidence_tests;
 
 #[cfg(test)]
 mod tests {

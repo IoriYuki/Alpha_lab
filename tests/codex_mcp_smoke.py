@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import tempfile
 import tomllib
 
@@ -15,6 +16,11 @@ TOOLS = {"research_pit_ic", "research_portfolio_replay"}
 CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
 STUDY_FIXTURES = {"portfolio_study_baseline_v1", "portfolio_study_candidate_v1"}
 GRID_FIXTURES = {"factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"}
+EVIDENCE_TOOLS = {
+    "researcher": ("get_run_status", "run_id"),
+    "reviewer": ("get_audit_evidence", "review_id"),
+}
+EVIDENCE_ENV = ("ALPHALAB_EVIDENCE_URL", "ALPHALAB_EVIDENCE_TOKEN")
 
 
 async def verify(profile, project, options):
@@ -24,6 +30,8 @@ async def verify(profile, project, options):
     use_history = bool(history_fixture or options.study_pair)
     use_runs = bool(run_key or use_history or reads_fixture or options.plan or options.factor_grid)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
+    if options.evidence_read:
+        env.update({name: os.environ[name] for name in EVIDENCE_ENV})
     if catalog_fixture:
         for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
             env[name] = os.environ[name]
@@ -74,6 +82,8 @@ async def verify(profile, project, options):
                     continue
                 if frame.get("id") == request_id:
                     if "error" in frame:
+                        if options.evidence_read:
+                            raise RuntimeError(f"App Server rejected {method}")
                         raise RuntimeError(f"{method}: {frame['error']}")
                     return frame["result"]
         raise RuntimeError(f"App Server closed the pipe during {method}")
@@ -112,7 +122,13 @@ async def verify(profile, project, options):
             expected |= {"compare_upstream_fixture"}
         if options.baseline_plan:
             expected.add("check_baseline_plan")
+        if options.evidence_read:
+            role, evidence_id = options.evidence_read
+            tool, argument = EVIDENCE_TOOLS[role]
+            expected = {tool}
         if len(servers) != 1 or set(servers[0]["tools"]) != expected:
+            if options.evidence_read:
+                raise RuntimeError("Unexpected evidence role tool inventory")
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
 
         async def call(tool, arguments):
@@ -122,6 +138,32 @@ async def verify(profile, project, options):
             if response.get("isError"):
                 raise RuntimeError(f"{tool} returned an MCP error")
             return response["structuredContent"]
+
+        if options.evidence_read:
+            receipt = await call(tool, {argument: evidence_id})
+            assert receipt[argument] == evidence_id
+            assert receipt["research_validated"] is False and receipt["deployment_permitted"] is False
+            if role == "researcher":
+                assert receipt["scope"] == "synthetic_research_run"
+                assert receipt["definition"]["synthetic_only"] is True
+                assert receipt["attempts"], "No archived attempt to read"
+                archived = receipt["attempts"][-1]
+            else:
+                assert receipt["scope"] == "synthetic_independent_audit"
+                assert receipt["synthetic_only"] is True
+                archived = receipt
+            summary = {
+                "tools": sorted(expected), "run_id": receipt["run_id"],
+                "definition_sha256": receipt["definition_sha256"],
+                "manifest_sha256": archived["manifest_sha256"], "attempt": archived["attempt"],
+                "model_turns": 0,
+            }
+            assert re.fullmatch(r"[0-9a-f]{32}", summary["run_id"])
+            for name in ("definition_sha256", "manifest_sha256"):
+                assert re.fullmatch(r"[0-9a-f]{64}", summary[name])
+            assert type(summary["attempt"]) is int and 1 <= summary["attempt"] <= 30
+            print(json.dumps(summary))
+            return
 
         if options.baseline_plan:
             matched = await call("check_baseline_plan", {})
@@ -336,7 +378,19 @@ def main():
     parser.add_argument("--plan", action="store_true", help="Ask for advice on the known late fixture using the owner grant")
     parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
                         help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")
+    parser.add_argument("--evidence-read", nargs=2, metavar=("ROLE", "ID"),
+                        help="Read archived evidence with the researcher run grant or reviewer review grant")
     args = parser.parse_args()
+    if args.evidence_read:
+        role, evidence_id = args.evidence_read
+        if role not in EVIDENCE_TOOLS or not re.fullmatch(r"[0-9a-f]{32}", evidence_id):
+            parser.error("--evidence-read requires researcher or reviewer and a lowercase 32-digit hexadecimal ID")
+        if any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid,
+                args.catalog_fixture, args.run_fixture, args.audit_fixture, args.baseline,
+                args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
+            parser.error("--evidence-read requires a separate role-scoped session")
+        if any(not os.environ.get(name) for name in EVIDENCE_ENV):
+            parser.error("--evidence-read requires ALPHALAB_EVIDENCE_URL and ALPHALAB_EVIDENCE_TOKEN")
     if args.source_admission and args.baseline_plan:
         parser.error("Select one standalone check")
     if (args.source_admission or args.baseline_plan) and any((args.study_pair, args.factor_grid, args.catalog_fixture,
@@ -349,6 +403,10 @@ def main():
             args.baseline, args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
         parser.error("Stored studies are checked in a separate read-only session")
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
+    if args.evidence_read:
+        registration.pop("enabled_tools", None)
+        registration["args"] = [*registration["args"], "--evidence-role", role]
+        registration["env_vars"] = list(EVIDENCE_ENV)
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
         profile, project = Path(tmp) / "profile", Path(tmp) / "project"
         profile.mkdir()

@@ -29,12 +29,20 @@ const CANCEL_FORMAT: &str = "alphalab-synthetic-research-runs-v2";
 const DATABASE: &str = "runs.sqlite3";
 const GRANT: &str = "research-agent-grant.json";
 const CANCEL_GRANT: &str = "research-cancel-grant.json";
+const EVIDENCE_READERS: &str = "research-evidence-readers.json";
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct AgentGrant {
     owner: String,
     token: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct EvidenceReaders {
+    researcher: AgentGrant,
+    reviewer: AgentGrant,
 }
 
 pub(crate) struct ResearchService {
@@ -43,6 +51,7 @@ pub(crate) struct ResearchService {
     history: Connection,
     grant: Option<AgentGrant>,
     cancel_grant: Option<AgentGrant>,
+    evidence_readers: Option<EvidenceReaders>,
     wake: Option<SyncSender<()>>,
     worker: Option<JoinHandle<Result<()>>>,
     // Held for the full worker lifetime, including crash recovery and graceful shutdown.
@@ -74,6 +83,7 @@ fn connect(root: &Path) -> Result<Connection> {
             "runs.sqlite3-shm",
             GRANT,
             CANCEL_GRANT,
+            EVIDENCE_READERS,
         ],
     )?;
     let db = Connection::open_with_flags(
@@ -203,10 +213,38 @@ impl ResearchService {
         cancel_owner: Option<&str>,
         options: Option<AuditOptions<'_>>,
     ) -> Result<Self> {
+        Self::start_with_evidence_readers(
+            root,
+            workspace_token,
+            agent_owner,
+            cancel_owner,
+            options,
+            false,
+        )
+    }
+
+    pub(crate) fn start_with_evidence_readers(
+        root: &Path,
+        workspace_token: &str,
+        agent_owner: Option<&str>,
+        cancel_owner: Option<&str>,
+        options: Option<AuditOptions<'_>>,
+        evidence_readers_enabled: bool,
+    ) -> Result<Self> {
         ensure!(
             agent_owner.is_none_or(owner_valid) && cancel_owner.is_none_or(owner_valid),
             "invalid research agent owner"
         );
+        if evidence_readers_enabled {
+            let author = agent_owner.context("evidence readers require a research agent owner")?;
+            let reviewer = options
+                .context("evidence readers require an audit reviewer")?
+                .reviewer;
+            ensure!(
+                owner_valid(reviewer) && author != reviewer,
+                "evidence readers require distinct research and audit principals"
+            );
+        }
         let lock = lock_directory(root)?;
         let marker_path = root.join("research-run-format.json");
         let fresh = !marker_path.exists();
@@ -324,6 +362,78 @@ impl ResearchService {
         };
         let history = connect_reader(root)?;
         let audit = options.map(|cfg| AuditHost::open(cfg, root)).transpose()?;
+        let evidence_readers = if evidence_readers_enabled {
+            let owner = agent_owner.context("missing research owner")?;
+            let reviewer = options.context("missing audit reviewer")?.reviewer;
+            let path = root.join(EVIDENCE_READERS);
+            if !path.exists() {
+                let readers = EvidenceReaders {
+                    researcher: AgentGrant {
+                        owner: owner.into(),
+                        token: format!("{}{}", id(), id()),
+                    },
+                    reviewer: AgentGrant {
+                        owner: reviewer.into(),
+                        token: format!("{}{}", id(), id()),
+                    },
+                };
+                write_new(&path, &serde_json::to_vec(&readers)?)?;
+                lock.sync_all()?;
+            }
+            let raw = secure_read(&path)?;
+            let metadata = fs::symlink_metadata(&path)?;
+            ensure!(
+                metadata.mode() & 0o777 == 0o600 && metadata.uid() == unsafe { libc::geteuid() },
+                "evidence reader credentials must be private to the service host"
+            );
+            let value: Value = serde_json::from_slice(&raw)?;
+            // Keep named objects while typed parsing below rejects duplicate or
+            // unknown fields; serde structs otherwise accept positional arrays.
+            ensure!(
+                value["researcher"].is_object() && value["reviewer"].is_object(),
+                "invalid evidence reader credential shape"
+            );
+            let readers: EvidenceReaders = request_object(&raw)?;
+            ensure!(
+                readers.researcher.owner == owner && readers.reviewer.owner == reviewer,
+                "evidence reader principal binding mismatch"
+            );
+            // Even an inactive cancellation credential must not become a reader.
+            let old_cancel = if root.join(CANCEL_GRANT).exists() {
+                Some(request_object::<AgentGrant>(&secure_read(
+                    &root.join(CANCEL_GRANT),
+                )?)?)
+            } else {
+                None
+            };
+            for reader in [&readers.researcher, &readers.reviewer] {
+                ensure!(
+                    reader.token.len() == 64
+                        && reader
+                            .token
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                        && reader.token != workspace_token
+                        && grant
+                            .as_ref()
+                            .is_none_or(|grant| grant.token != reader.token)
+                        && old_cancel
+                            .as_ref()
+                            .is_none_or(|grant| grant.token != reader.token)
+                        && audit
+                            .as_ref()
+                            .is_some_and(|audit| audit.principal(&reader.token).is_none()),
+                    "invalid or reused evidence reader token"
+                );
+            }
+            ensure!(
+                readers.researcher.token != readers.reviewer.token,
+                "evidence reader tokens must differ"
+            );
+            Some(readers)
+        } else {
+            None
+        };
         research_runs::recover(&mut db)?;
         let mut worker_db = connect(root)?;
         let (wake, receiver) = mpsc::sync_channel(1);
@@ -342,6 +452,7 @@ impl ResearchService {
             history,
             grant,
             cancel_grant,
+            evidence_readers,
             wake: Some(wake),
             worker: Some(worker),
             _directory_lock: lock,
@@ -376,6 +487,30 @@ impl ResearchService {
 
     pub(crate) fn audit_principal(&self, candidate: &str) -> Option<&str> {
         self.audit.as_ref()?.principal(candidate)
+    }
+
+    pub(crate) fn evidence_reader(&self, candidate: &str) -> Option<(&str, &'static str)> {
+        let readers = self.evidence_readers.as_ref()?;
+        for (grant, role) in [
+            (&readers.researcher, "research_reader"),
+            (&readers.reviewer, "review_reader"),
+        ] {
+            if bool::from(
+                hash(grant.token.as_bytes())
+                    .as_bytes()
+                    .ct_eq(hash(candidate.as_bytes()).as_bytes()),
+            ) {
+                return Some((grant.owner.as_str(), role));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn read_review_evidence(&self, reviewer: &str, id: &str) -> Result<Value> {
+        self.audit
+            .as_ref()
+            .context("audit_disabled")?
+            .read_assigned(reviewer, id)
     }
 
     pub(crate) fn review(

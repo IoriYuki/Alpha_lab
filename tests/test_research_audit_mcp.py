@@ -34,7 +34,7 @@ BINDING = {"definition_sha256": DEFINITION, "manifest_sha256": MANIFEST}
 
 
 @asynccontextmanager
-async def client(settings):
+async def client(settings, *, evidence_role=None):
     environment = {
         "PATH": os.defpath,
         "CATALOG_URL": None,
@@ -47,9 +47,12 @@ async def client(settings):
         **settings,
     }
     # The stdio client inherits only its default platform whitelist plus env.
+    args = ["-I", "-B", str(SERVER), "--binary", str(BINARY)]
+    if evidence_role is not None:
+        args.extend(["--evidence-role", evidence_role])
     parameters = StdioServerParameters(
         command=sys.executable,
-        args=["-I", "-B", str(SERVER), "--binary", str(BINARY)],
+        args=args,
         env={name: value for name, value in environment.items() if value is not None},
         cwd=ROOT,
     )

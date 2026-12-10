@@ -1343,6 +1343,43 @@ class ResearchServer(FastMCP):
                 return tool_error("Invalid tool input. Supply all required JSON text fields and no extra fields.")
 
 
+class EvidenceRoleServer(FastMCP):
+    """A separate, single-tool surface; ordinary tool grants cannot widen it."""
+
+    def __init__(self, role: Literal["researcher", "reviewer"]) -> None:
+        Settings.model_rebuild()
+        self.tool_name, self.argument_name = (
+            ("get_run_status", "run_id") if role == "researcher"
+            else ("get_audit_evidence", "review_id")
+        )
+        super().__init__(
+            "alphalab-evidence-" + role,
+            instructions="Read only the assigned synthetic evidence. This server cannot submit, approve, verify, or execute work.",
+            log_level="ERROR",
+        )
+        self.calls = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
+
+    async def list_tools(self) -> list[Tool]:
+        tools = await super().list_tools()
+        for tool in tools:
+            tool.inputSchema = {**tool.inputSchema, "additionalProperties": False}
+        return tools
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
+        if name != self.tool_name:
+            return tool_error("This evidence role does not provide the requested tool.")
+        if (not isinstance(arguments, dict) or arguments.keys() != {self.argument_name}
+                or type(arguments.get(self.argument_name)) is not str):
+            return tool_error("Supply only the declared evidence identifier.")
+        if self.calls.locked():
+            return tool_error("Both evidence read slots are busy. Retry after a call completes.")
+        async with self.calls:
+            try:
+                return await super().call_tool(name, arguments)
+            except ToolError:
+                return tool_error("Invalid evidence identifier. Check the tool schema.")
+
+
 def load_documents(
     supplied: tuple[str, ...] | None,
     fixture: str,
@@ -3130,8 +3167,29 @@ def build_server(
     return server
 
 
+def build_evidence_server(
+    role: Literal["researcher", "reviewer"], transport: SyntheticRuns | ResearchAudit,
+) -> EvidenceRoleServer:
+    server = EvidenceRoleServer(role)
+    if role == "researcher":
+        @server.tool(annotations=READ_ONLY)
+        async def get_run_status(run_id: RunId) -> CallToolResult:
+            """Read the permitted synthetic run and its archived evidence without executing work."""
+            return await transport.call(run_id=run_id)
+    else:
+        @server.tool(annotations=READ_ONLY)
+        async def get_audit_evidence(review_id: RunId) -> CallToolResult:
+            """Read the permitted review's archived evidence without creating a verification."""
+            return await transport.call(review_id)
+    return server
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--evidence-role", choices=("researcher", "reviewer"),
+        help="Expose only the role's evidence read using ALPHALAB_EVIDENCE_URL and ALPHALAB_EVIDENCE_TOKEN.",
+    )
     parser.add_argument(
         "--binary",
         type=Path,
@@ -3139,6 +3197,19 @@ def main() -> None:
         help="Host path to the trusted AlphaLab release binary.",
     )
     args = parser.parse_args()
+    if args.evidence_role is not None:
+        # Do not consult the binary or any ordinary tool/grant environment in this mode.
+        transport_type = SyntheticRuns if args.evidence_role == "researcher" else ResearchAudit
+        try:
+            transport = transport_type.configured(
+                "Evidence role", "ALPHALAB_EVIDENCE_URL", "ALPHALAB_EVIDENCE_TOKEN", HEX_DIGEST,
+            )
+        except LoopbackError as exc:
+            parser.error(str(exc))
+        if transport is None:
+            parser.error("Evidence role requires ALPHALAB_EVIDENCE_URL and ALPHALAB_EVIDENCE_TOKEN.")
+        build_evidence_server(args.evidence_role, transport).run(transport="stdio")
+        return
     binary = args.binary.expanduser().resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error("AlphaLab executable is unavailable. Build with cargo build --release --locked or set --binary.")

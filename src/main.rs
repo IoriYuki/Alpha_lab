@@ -163,6 +163,9 @@ enum Action {
         /// Read existing review evidence without accepting assignments or verification writes.
         #[arg(long, requires = "audit_state")]
         audit_read_only: bool,
+        /// Issue separate read-only credentials for owner run receipts and assigned review evidence.
+        #[arg(long, requires_all = ["research_agent_owner", "audit_reviewer"])]
+        research_evidence_readers: bool,
     },
     #[command(hide = true)]
     Worker,
@@ -274,6 +277,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             ref audit_state,
             ref audit_reviewer,
             audit_read_only,
+            research_evidence_readers,
         } => {
             let audit = audit_state.as_deref().zip(audit_reviewer.as_deref()).map(
                 |(directory, reviewer)| alpha_lab::AuditOptions {
@@ -282,7 +286,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
                     read_only: audit_read_only,
                 },
             );
-            alpha_lab::workspace::serve_with_research_controls(
+            alpha_lab::workspace::serve_with_evidence_readers(
                 directory,
                 cwd,
                 port,
@@ -291,6 +295,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
                 research_agent_owner.as_deref(),
                 research_cancel_owner.as_deref(),
                 audit,
+                research_evidence_readers,
             )?;
             return Ok(None);
         }
@@ -368,5 +373,92 @@ fn main() {
             }
             std::process::exit(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod evidence_cli_tests {
+    use super::*;
+
+    fn parse(extra: &[&str]) -> Result<Cli, clap::Error> {
+        let mut args = vec![
+            "alpha-lab",
+            "workspace",
+            "--directory",
+            "/unused/workspace",
+            "--cwd",
+            "/unused/cwd",
+        ];
+        args.extend_from_slice(extra);
+        Cli::try_parse_from(args)
+    }
+
+    #[test]
+    fn evidence_reader_flag_requires_both_explicit_principals() {
+        for args in [
+            vec!["--research-evidence-readers"],
+            vec![
+                "--research-evidence-readers",
+                "--research-state",
+                "/unused/research",
+                "--research-agent-owner",
+                "author",
+            ],
+            vec![
+                "--research-evidence-readers",
+                "--research-state",
+                "/unused/research",
+                "--audit-state",
+                "/unused/audit",
+                "--audit-reviewer",
+                "reviewer",
+            ],
+        ] {
+            assert!(parse(&args).is_err());
+        }
+        let cli = parse(&[
+            "--research-evidence-readers",
+            "--research-state",
+            "/unused/research",
+            "--research-agent-owner",
+            "author",
+            "--audit-state",
+            "/unused/audit",
+            "--audit-reviewer",
+            "reviewer",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Workspace {
+                research_evidence_readers: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn existing_workspace_invocations_leave_reader_credentials_disabled() {
+        assert!(matches!(
+            parse(&[]).unwrap().command,
+            Action::Workspace {
+                research_evidence_readers: false,
+                ..
+            }
+        ));
+        let cli = parse(&[
+            "--research-state",
+            "/unused/research",
+            "--research-agent-owner",
+            "author",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Workspace {
+                research_evidence_readers: false,
+                ..
+            }
+        ));
     }
 }

@@ -179,6 +179,14 @@ impl AuditHost {
         )
     }
 
+    /// A separate evidence credential can only read an archive assigned to this reviewer.
+    pub(crate) fn read_assigned(&self, reviewer: &str, review_id: &str) -> Result<Value> {
+        ensure!(reviewer == self.grant.principal, "not_found");
+        let receipt = research_audit::read(&self.ledger, &self.source, reviewer, review_id)?;
+        ensure!(receipt["reviewer_principal"] == reviewer, "not_found");
+        Ok(receipt)
+    }
+
     pub(crate) fn review(
         &mut self,
         principal: &str,
