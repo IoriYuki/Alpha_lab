@@ -310,7 +310,7 @@ fn runtime_versions() -> Value {
 }
 
 fn source_manifest(fixture: &str) -> Value {
-    let files: [(&str, &[u8]); 10] = [
+    let files: [(&str, &[u8]); 11] = [
         ("Cargo.toml", include_bytes!("../Cargo.toml")),
         ("Cargo.lock", include_bytes!("../Cargo.lock")),
         (
@@ -320,6 +320,7 @@ fn source_manifest(fixture: &str) -> Value {
         ("src/research.rs", include_bytes!("research.rs")),
         ("src/qlib_ic.rs", include_bytes!("qlib_ic.rs")),
         ("src/fixed_python.rs", include_bytes!("fixed_python.rs")),
+        ("src/attempt_usage.rs", include_bytes!("attempt_usage.rs")),
         ("src/asof.rs", include_bytes!("asof.rs")),
         ("src/asof/pit_ic.rs", include_bytes!("asof/pit_ic.rs")),
         ("src/asof/portfolio.rs", include_bytes!("asof/portfolio.rs")),

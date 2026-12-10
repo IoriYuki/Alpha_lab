@@ -693,7 +693,15 @@ pub(crate) fn cancel(
             "synthetic_only":true,"research_validated":false,"deployment_permitted":false
         });
         if run.status == "queued" {
-            seal(&tx, &run, "cancelled", None, Some("owner_cancelled"), at)?;
+            seal(
+                &tx,
+                &run,
+                "cancelled",
+                None,
+                Some("owner_cancelled"),
+                None,
+                at,
+            )?;
         } else {
             tx.execute(
                 "UPDATE runs SET status='cancelled',updated=? WHERE id=? AND owner=?",
@@ -721,6 +729,7 @@ fn seal(
     state: &str,
     result: Option<Value>,
     error: Option<&str>,
+    resource_usage: Option<&Value>,
     at: u64,
 ) -> Result<()> {
     let attempt = run.active.context("integrity_failed")?;
@@ -732,11 +741,15 @@ fn seal(
         raw.as_ref().is_none_or(|r| r.len() <= MAX_DOCUMENT),
         "result_too_large"
     );
-    let manifest = json!({"schema_version":1,"scope":"synthetic_research_attempt","run_id":run.id,"attempt":attempt,
+    let mut manifest = json!({"schema_version":1,"scope":"synthetic_research_attempt","run_id":run.id,"attempt":attempt,
         "definition_sha256":run.digest,"approval_sha256":approval_sha,"status":state,"approved_at":approval["approved_at"],
         "started_at":run.started,"finished_at":at,"work_units":spent,"paid_api_cost_usd":0,
         "result_sha256":raw.as_ref().map(|s|policy::hash(s.as_bytes())),"error":error,
         "synthetic_only":true,"research_validated":false,"deployment_permitted":false});
+    if let Some(usage) = resource_usage {
+        ensure!(run.started.is_some(), "integrity_failed");
+        manifest["resource_usage"] = usage.clone();
+    }
     tx_insert_attempt(db, &run.id, attempt, spent, &manifest, raw.as_deref())?;
     db.execute("UPDATE runs SET status=?,updated=?,active_attempt=NULL,lease=NULL,started=NULL,deadline=NULL WHERE id=?",params![state,at,run.id])?;
     event(db, run, state, attempt, at)?;
@@ -786,7 +799,15 @@ fn claim(db: &mut Connection, at: u64) -> Result<Option<Claim>> {
             "expires_at",
         )? <= at
         {
-            seal(&tx, &run, "failed", None, Some("approval_expired"), at)?;
+            seal(
+                &tx,
+                &run,
+                "failed",
+                None,
+                Some("approval_expired"),
+                None,
+                at,
+            )?;
             continue;
         }
         if run.definition["code"]["manifest"]["executable"]
@@ -794,7 +815,15 @@ fn claim(db: &mut Connection, at: u64) -> Result<Option<Claim>> {
         {
             // An approval names the binary that may run it. Seal before the claim
             // so an upgrade cannot consume a unit on work it cannot execute.
-            seal(&tx, &run, "failed", None, Some("worker_build_mismatch"), at)?;
+            seal(
+                &tx,
+                &run,
+                "failed",
+                None,
+                Some("worker_build_mismatch"),
+                None,
+                at,
+            )?;
             continue;
         }
         let lease = policy::id();
@@ -816,7 +845,13 @@ fn claim(db: &mut Connection, at: u64) -> Result<Option<Claim>> {
     tx.commit()?;
     Ok(None)
 }
-fn finish(db: &mut Connection, claimed: &Claim, outcome: Result<Value>, at: u64) -> Result<bool> {
+fn finish(
+    db: &mut Connection,
+    claimed: &Claim,
+    outcome: Result<Value>,
+    resource_usage: Option<&Value>,
+    at: u64,
+) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let run = load(&tx, &claimed.run.owner, &claimed.run.id)?;
     if run.status != "running"
@@ -841,7 +876,7 @@ fn finish(db: &mut Connection, claimed: &Claim, outcome: Result<Value>, at: u64)
         None
     };
     if let Some(error) = error {
-        seal(&tx, &run, "failed", None, Some(error), at)?;
+        seal(&tx, &run, "failed", None, Some(error), resource_usage, at)?;
     } else {
         match outcome {
             Ok(value)
@@ -856,9 +891,17 @@ fn finish(db: &mut Connection, claimed: &Claim, outcome: Result<Value>, at: u64)
                 } else {
                     "blocked"
                 };
-                seal(&tx, &run, state, Some(value), None, at)?;
+                seal(&tx, &run, state, Some(value), None, resource_usage, at)?;
             }
-            _ => seal(&tx, &run, "failed", None, Some("worker_failed"), at)?,
+            _ => seal(
+                &tx,
+                &run,
+                "failed",
+                None,
+                Some("worker_failed"),
+                resource_usage,
+                at,
+            )?,
         }
     }
     tx.commit()?;
@@ -869,8 +912,9 @@ pub fn perform_next(db: &mut Connection) -> Result<bool> {
         return Ok(false);
     };
     // The claim transaction has committed. No SQLite write lock covers computation.
-    let outcome = research_fixtures::execute(&claimed.run.definition);
-    finish(db, &claimed, outcome, now())?;
+    let (outcome, usage) =
+        crate::attempt_usage::measure(|| research_fixtures::execute(&claimed.run.definition));
+    finish(db, &claimed, outcome, Some(&usage), now())?;
     Ok(true)
 }
 
@@ -895,6 +939,7 @@ fn recover_at(db: &mut Connection, at: u64) -> Result<()> {
                 "interrupted",
                 None,
                 Some("service_restarted"),
+                None,
                 at,
             )?;
         } else {
@@ -904,7 +949,15 @@ fn recover_at(db: &mut Connection, at: u64) -> Result<()> {
                 "expires_at",
             )? <= at
             {
-                seal(&tx, &run, "failed", None, Some("approval_expired"), at)?;
+                seal(
+                    &tx,
+                    &run,
+                    "failed",
+                    None,
+                    Some("approval_expired"),
+                    None,
+                    at,
+                )?;
             }
         }
     }
@@ -974,7 +1027,14 @@ mod tests {
         let (id, sha) = create(&mut db, "queue-cancel", 3);
         approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
         let work = claim(&mut db, 101).unwrap().unwrap();
-        finish(&mut db, &work, Err(anyhow::anyhow!("fixture failure")), 102).unwrap();
+        finish(
+            &mut db,
+            &work,
+            Err(anyhow::anyhow!("fixture failure")),
+            None,
+            102,
+        )
+        .unwrap();
         let old = status(&db, "owner", &id).unwrap()["attempts"][0].clone();
         approve_at(&mut db, "owner", &id, &sha, Some(1), 103).unwrap();
         assert_eq!(
@@ -1072,7 +1132,7 @@ mod tests {
             "state_conflict"
         );
         assert_eq!(status(&db, "owner", &id).unwrap(), running);
-        finish(&mut db, &work, Ok(computed()), 102).unwrap();
+        finish(&mut db, &work, Ok(computed()), None, 102).unwrap();
         let finished = status(&db, "owner", &id).unwrap();
         assert_eq!(
             cancel(&mut db, "owner", &id, &sha, 1)
@@ -1087,10 +1147,17 @@ mod tests {
             let work = claim(&mut db, 101).unwrap().unwrap();
             match state {
                 "failed" => {
-                    finish(&mut db, &work, Err(anyhow::anyhow!("fixture failure")), 102).unwrap();
+                    finish(
+                        &mut db,
+                        &work,
+                        Err(anyhow::anyhow!("fixture failure")),
+                        None,
+                        102,
+                    )
+                    .unwrap();
                 }
                 "blocked" => {
-                    finish(&mut db,&work,Ok(json!({"status":"blocked","research_validated":false,"deployment_permitted":false})),102).unwrap();
+                    finish(&mut db,&work,Ok(json!({"status":"blocked","research_validated":false,"deployment_permitted":false})), None, 102).unwrap();
                 }
                 _ => recover_at(&mut db, 102).unwrap(),
             }
@@ -1389,7 +1456,7 @@ mod tests {
         let claimed = claim(&mut db, 102).unwrap().unwrap();
         assert!(db.is_autocommit());
         assert!(claim(&mut db, 103).unwrap().is_none());
-        finish(&mut db, &claimed, Ok(computed()), 104).unwrap();
+        finish(&mut db, &claimed, Ok(computed()), None, 104).unwrap();
         let done = approve_at(&mut db, "owner", &id, &sha, None, 105).unwrap();
         assert_eq!(done["status"], "succeeded");
         assert_eq!(done["attempts"].as_array().unwrap().len(), 1);
@@ -1397,7 +1464,7 @@ mod tests {
             done["budget"],
             json!({"limit_units":2,"reserved_units":0,"spent_units":1})
         );
-        assert!(!finish(&mut db, &claimed, Ok(computed()), 106).unwrap());
+        assert!(!finish(&mut db, &claimed, Ok(computed()), None, 106).unwrap());
         assert!(db
             .execute("UPDATE run_attempts SET result='{}'", [])
             .is_err());
@@ -1435,6 +1502,7 @@ mod tests {
         recover_at(&mut db, 400).unwrap();
         let expired = status(&db, "owner", &id).unwrap();
         assert_eq!(expired["error"], "approval_expired");
+        assert!(expired["manifest"].get("resource_usage").is_none());
         assert_eq!(expired["budget"]["spent_units"], 0);
         assert_eq!(expired["budget"]["reserved_units"], 0);
         assert_eq!(
@@ -1454,6 +1522,7 @@ mod tests {
         let interrupted = status(&db, "owner", &id).unwrap();
         assert_eq!(interrupted["status"], "interrupted");
         assert_eq!(interrupted["budget"]["spent_units"], 1);
+        assert!(interrupted["manifest"].get("resource_usage").is_none());
         assert_eq!(
             approve_at(&mut db, "owner", &id, &sha, None, 103).unwrap()["attempt_number"],
             1
@@ -1464,16 +1533,14 @@ mod tests {
             2
         );
         let current = claim(&mut db, 106).unwrap().unwrap();
-        assert!(!finish(&mut db, &old, Ok(computed()), 107).unwrap());
-        finish(
-            &mut db,
-            &current,
-            Err(anyhow::anyhow!("private internal detail")),
-            108,
-        )
-        .unwrap();
+        let (outcome, stale_usage) = crate::attempt_usage::measure(computed);
+        assert!(!finish(&mut db, &old, Ok(outcome), Some(&stale_usage), 107).unwrap());
+        let (failure, usage) =
+            crate::attempt_usage::measure(|| Err(anyhow::anyhow!("private internal detail")));
+        finish(&mut db, &current, failure, Some(&usage), 108).unwrap();
         let failed = status(&db, "owner", &id).unwrap();
         assert_eq!(failed["error"], "worker_failed");
+        assert_eq!(failed["manifest"]["resource_usage"], usage);
         assert!(!failed.to_string().contains("private internal detail"));
         assert_eq!(
             approve_at(&mut db, "owner", &id, &sha, Some(1), 109).unwrap()["attempt_number"],
@@ -1486,6 +1553,23 @@ mod tests {
         assert_eq!(failed["attempts"][0], interrupted["attempts"][0]);
     }
     #[test]
+    fn finished_work_keeps_its_observations_when_the_lease_expires() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "late-measurement", 1);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        let claimed = claim(&mut db, 101).unwrap().unwrap();
+        let (result, usage) = crate::attempt_usage::measure(computed);
+        finish(&mut db, &claimed, Ok(result), Some(&usage), 101 + LEASE_TTL).unwrap();
+        let run = status(&db, "owner", &id).unwrap();
+        assert_eq!(run["status"], "failed");
+        assert_eq!(run["error"], "lease_expired");
+        assert!(run["result"].is_null());
+        assert_eq!(run["manifest"]["resource_usage"], usage);
+        assert_eq!(run["manifest_sha256"], policy::digest(&run["manifest"]));
+        assert_eq!(run["budget"]["spent_units"], 1);
+    }
+
+    #[test]
     fn blocked_is_terminal_and_corrupted_artifact_is_rejected() {
         let mut db = database();
         let (id, sha) = create(&mut db, "blocked", 2);
@@ -1493,7 +1577,7 @@ mod tests {
         let claimed = claim(&mut db, 101).unwrap().unwrap();
         let result =
             json!({"status":"blocked","research_validated":false,"deployment_permitted":false});
-        finish(&mut db, &claimed, Ok(result), 102).unwrap();
+        finish(&mut db, &claimed, Ok(result), None, 102).unwrap();
         let receipt = approve_at(&mut db, "owner", &id, &sha, None, 103).unwrap();
         assert_eq!(receipt["status"], "blocked");
         assert_eq!(receipt["budget"]["spent_units"], 1);

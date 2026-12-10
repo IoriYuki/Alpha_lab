@@ -232,6 +232,67 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                 for _ in invalid:
                     self.assertTrue((await session.call_tool("compare_factors", args)).isError)
 
+    async def test_paired_comparison_preserves_legacy_and_binds_archived_resource_usage(self):
+        def arm(role, digit, status):
+            return {"run_id": digit * 32, "attempt": 1, "fixture": f"portfolio_study_{role}_v1",
+                    "attempt_status": status, "definition_sha256": "d" * 64,
+                    "manifest_sha256": digit * 64, "result_sha256": None}
+
+        baseline = arm("baseline", "a", "interrupted")
+        candidate = arm("candidate", "b", "failed")
+        keys = ("run_id", "attempt", "manifest_sha256")
+        args = {side: {key: attempt[key] for key in keys[:2]} for side, attempt in
+                (("left", candidate), ("right", baseline))}
+        checks = ("opposite_fixed_arms", "registered_originals", "study_instance", "study_question",
+                  "shared_plan_and_observations", "common_query", "frozen_code", "execution_policy",
+                  "declared_environment", "study_budget", "completed_attempts", "receipt_bindings",
+                  "ledger_accounting", "worker_identity")
+        legacy = {
+            "schema_version": 1, "scope": "synthetic_paired_portfolio_comparison",
+            "comparison_version": "fixed-paired-portfolio-study-v1", "status": "not_comparable",
+            "left": candidate, "right": baseline, "study_instance_sha256": "9" * 64,
+            "plan_sha256": "e" * 64, "observations_sha256": "f" * 64,
+            "checks": [{"id": check, "status": "matched" if index < 10 else "mismatch",
+                        "reason": "Synthetic check."} for index, check in enumerate(checks)],
+            "usage": {"scope": "selected_study_instance_all_attempts", "max_replay_invocations": 2,
+                      "max_retries": 0, "baseline": None, "candidate": None,
+                      "replay_invocations": None, "retries": None},
+            "comparison": None, "net_improved": None, "after_cost_reversal": None, "ranking": None,
+            "split_evidence": {"clock_source": "declared_synthetic_clocks",
+                               "historical_preregistration_verified": False,
+                               "independently_sealed_holdout_verified": False},
+            "limitations": ["Archived synthetic fixture only."], "synthetic_only": True,
+            "research_validated": False, "deployment_permitted": False,
+        }
+        unknown = {"status": "unknown", "method": None, "wall_ns": None, "total_cpu_us": None}
+        measured = {"status": "measured", "method": "linux_rusage_thread_wait4", "wall_ns": 120,
+                    "total_cpu_us": None}
+        resource_usage = {"scope": "selected_archived_portfolio_attempts",
+                          "baseline": {**{key: baseline[key] for key in keys}, **unknown},
+                          "candidate": {**{key: candidate[key] for key in keys}, **measured}}
+        valid = {**legacy, "resource_usage": resource_usage}
+        wrong_study = deepcopy(valid)
+        wrong_study["checks"][2]["status"] = "mismatch"
+        invalid = [{**valid, "resource_usage": None}, {**valid, "study_instance_sha256": None}, wrong_study]
+        for role, replacement in (
+                ("candidate", {"manifest_sha256": "c" * 64}), ("candidate", {"attempt": 2}),
+                ("candidate", {"run_id": "c" * 32}), ("candidate", {"wall_ns": True}),
+                ("candidate", unknown), ("baseline", measured), ("baseline", {"total_cpu_us": 0}),
+                ("candidate", resource_usage["baseline"])):
+            invalid.append({**valid, "resource_usage": {
+                **resource_usage, role: {**resource_usage[role], **replacement},
+            }})
+        replies = iter([legacy, valid, *invalid])
+        with mock_history(lambda *_: (200, next(replies))) as (origin, calls):
+            async with client(origin, TOKEN, True) as session:
+                for expected in (legacy, valid):
+                    result = await session.call_tool("compare_factors", args)
+                    self.assertFalse(result.isError, result.content)
+                    self.assertEqual(result.structuredContent, expected)
+                for _ in invalid:
+                    self.assertTrue((await session.call_tool("compare_factors", args)).isError)
+        self.assertEqual(calls, [(ENDPOINT + "/compare", args, True, None, None)] * (2 + len(invalid)))
+
     async def test_search_receipts_match_the_requested_literal_filter(self):
         item = {
             "run_id": "a" * 32, "attempt": 1, "status": "blocked", "fixture": "pit_ic_late_v1",

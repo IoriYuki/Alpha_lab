@@ -152,7 +152,7 @@ def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def archived_receipt():
+def archived_receipt(resource_usage=None):
     documents = []
     for slot in ("query", "roster", "scores", "prices"):
         source = f"examples/research/pit-ic/{slot}.synthetic.json"
@@ -183,6 +183,8 @@ def archived_receipt():
         "result_sha256": None, "error": "worker_failed", "synthetic_only": True,
         "research_validated": False, "deployment_permitted": False,
     }
+    if resource_usage is not None:
+        manifest["resource_usage"] = resource_usage
     manifest_sha256 = digest(raw_json(manifest))
     evidence = {
         "definition": definition, "manifest": manifest, "approval": approval, "result": None,
@@ -265,6 +267,16 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                                  good["evidence"]["definition"]["inputs"]["documents"][2]["content"])
                 self.assertNotIn("original_bytes", evidence)
                 self.assertNotIn("source", evidence["documents"][2])
+                self.assertNotIn("resource_usage", evidence["manifest"])
+
+                usage = {"schema_version": 1, "method": "linux_rusage_thread_wait4", "wall_ns": 1000,
+                         "thread": {"user_cpu_us": 2, "system_cpu_us": 3, "reason": None},
+                         "subprocesses": [], "total_cpu_us": 5, "total_cpu_reason": None}
+                measured = archived_receipt(usage)
+                replies["GET", ROUTE] = (200, raw_json(measured).encode())
+                reply = await session.call_tool("get_audit_evidence", {"review_id": REVIEW})
+                self.assertFalse(reply.isError, reply.content)
+                self.assertEqual(reply.structuredContent["evidence"]["manifest"], measured["evidence"]["manifest"])
 
                 malformed = archived_receipt()
                 malformed["evidence"]["original_bytes"]["definition"] += " "
@@ -272,6 +284,7 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                     raw_json({**good, "review_id": "0" * 32}).encode(),
                     raw_json({**good, "reviewer_principal": good["author_principal"]}).encode(),
                     raw_json(malformed).encode(),
+                    raw_json(archived_receipt({**usage, "total_cpu_us": 10})).encode(),
                     raw_json({**good, "research_validated": 0}).encode(),
                     raw_json({**good, "unknown": TOKEN}).encode(),
                     b" " * (2 * 1024 * 1024 + 1),
@@ -342,6 +355,8 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
             }) as session:
                 evidence = await session.call_tool("get_audit_evidence", args)
                 self.assertFalse(evidence.isError, evidence.content)
+                self.assertEqual(evidence.structuredContent["evidence"]["manifest"]["resource_usage"],
+                                 run["manifest"]["resource_usage"])
                 docs = evidence.structuredContent["evidence"]["documents"]
                 self.assertEqual(docs[2]["content"], assignment["evidence"]["definition"]["inputs"]["documents"][2]["content"])
                 if fixture == "pit_ic_late_v1":

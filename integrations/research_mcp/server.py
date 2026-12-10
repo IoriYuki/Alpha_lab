@@ -27,7 +27,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.fastmcp.server import Settings
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field, Strict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, Strict, ValidationError, model_validator
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -708,6 +708,31 @@ class StudyPairUsage(CatalogProjection):
     max_retries: Annotated[int, Strict(), Field(ge=0, le=0)]
 
 
+class StudyArmResources(CatalogProjection):
+    run_id: RunId
+    attempt: ReadAttempt
+    manifest_sha256: CatalogHash
+    status: Literal["measured", "unknown"]
+    method: Literal["linux_rusage_thread_wait4"] | None
+    wall_ns: ResourceCounter | None
+    total_cpu_us: ResourceCounter | None
+
+    @model_validator(mode="after")
+    def check_observation(self) -> Self:
+        if self.status == "measured":
+            if self.method is None or self.wall_ns is None:
+                raise ValueError("measured resource usage requires a method and elapsed time")
+        elif any(value is not None for value in (self.method, self.wall_ns, self.total_cpu_us)):
+            raise ValueError("unknown resource usage cannot include measured values")
+        return self
+
+
+class StudyPairResources(CatalogProjection):
+    scope: Literal["selected_archived_portfolio_attempts"]
+    baseline: StudyArmResources
+    candidate: StudyArmResources
+
+
 class StudyArmMetrics(CatalogProjection):
     net_pnl_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
     gross_pnl_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
@@ -763,6 +788,7 @@ class StudyPairComparison(CatalogProjection):
     observations_sha256: CatalogHash | None
     checks: Annotated[list[StudyPairCheck], Field(min_length=1, max_length=48)]
     usage: StudyPairUsage
+    resource_usage: StudyPairResources | None = None
     comparison: StudyPairResult | None
     net_improved: bool | None
     after_cost_reversal: bool | None
@@ -987,6 +1013,91 @@ class ResearchCosts(CatalogProjection):
     work_unit: Literal["fixed_synthetic_invocation"]
 
 
+ResourceCounter = Annotated[int, Field(ge=0, le=(1 << 64) - 1)]
+
+
+class ResearchThreadUsage(CatalogProjection):
+    user_cpu_us: ResourceCounter | None
+    system_cpu_us: ResourceCounter | None
+    reason: Literal["thread_cpu_sample_failed", "thread_cpu_clock_invalid"] | None
+
+
+class ResearchSubprocessUsage(CatalogProjection):
+    sequence: ResourceCounter
+    worker_sha256: CatalogHash
+    state: Literal["not_started", "launch_failed", "exited", "wait_failed"]
+    exit_code: Annotated[int, Field(ge=-(1 << 31), le=(1 << 31) - 1)] | None
+    wall_ns: ResourceCounter | None
+    user_cpu_us: ResourceCounter | None
+    system_cpu_us: ResourceCounter | None
+    reason: Literal["input_too_large", "host_path_unavailable", "process_launch_failed",
+                    "process_wait_failed", "process_cpu_clock_invalid"] | None
+
+
+class ResearchResourceUsage(CatalogProjection):
+    schema_version: Literal[1]
+    method: Literal["linux_rusage_thread_wait4"]
+    wall_ns: ResourceCounter
+    thread: ResearchThreadUsage
+    subprocesses: list[ResearchSubprocessUsage]
+    total_cpu_us: ResourceCounter | None
+    total_cpu_reason: Literal["thread_cpu_unavailable", "subprocess_cpu_unavailable", "cpu_total_overflow"] | None
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_wire_version(cls, value: Any) -> Any:
+        if isinstance(value, dict) and type(value.get("schema_version")) is not int:
+            raise ValueError("resource usage requires an integer version")
+        return value
+
+    @model_validator(mode="after")
+    def check_cpu_accounting(self) -> Self:
+        if self.thread.reason is None:
+            if self.thread.user_cpu_us is None or self.thread.system_cpu_us is None:
+                raise ValueError("incomplete thread CPU measurement")
+            total = self.thread.user_cpu_us + self.thread.system_cpu_us
+        elif self.thread.user_cpu_us is not None or self.thread.system_cpu_us is not None:
+            raise ValueError("unavailable thread CPU cannot have measurements")
+        else:
+            total = None
+        unavailable_child = False
+        for sequence, child in enumerate(self.subprocesses, start=1):
+            if child.sequence != sequence:
+                raise ValueError("resource worker sequence mismatch")
+            cpu = (child.user_cpu_us, child.system_cpu_us)
+            if child.state == "exited":
+                if child.exit_code is None or child.wall_ns is None:
+                    raise ValueError("incomplete exited worker usage")
+                if child.reason is None and None not in cpu:
+                    if total is not None:
+                        total += child.user_cpu_us + child.system_cpu_us
+                elif child.reason == "process_cpu_clock_invalid" and cpu == (None, None):
+                    unavailable_child = True
+                else:
+                    raise ValueError("invalid exited worker CPU measurement")
+            else:
+                expected_reasons = {
+                    "not_started": ("input_too_large", "host_path_unavailable"),
+                    "launch_failed": ("process_launch_failed",),
+                    "wait_failed": ("process_wait_failed",),
+                }
+                if (child.reason not in expected_reasons[child.state] or child.exit_code is not None
+                        or child.wall_ns is not None or cpu != (None, None)):
+                    raise ValueError("unexpected worker usage")
+                if child.state != "not_started":
+                    unavailable_child = True
+        reason = None
+        if total is None:
+            reason = "thread_cpu_unavailable"
+        elif unavailable_child:
+            reason = "subprocess_cpu_unavailable"
+        elif total > (1 << 64) - 1:
+            reason = "cpu_total_overflow"
+        if (self.total_cpu_us, self.total_cpu_reason) != (total if reason is None else None, reason):
+            raise ValueError("inconsistent total CPU measurement")
+        return self
+
+
 class ResearchManifest(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["synthetic_research_attempt"]
@@ -1005,6 +1116,19 @@ class ResearchManifest(CatalogProjection):
     synthetic_only: Literal[True]
     research_validated: Literal[False]
     deployment_permitted: Literal[False]
+    resource_usage: ResearchResourceUsage | None = None
+
+    @model_validator(mode="after")
+    def check_resource_usage(self) -> Self:
+        if "resource_usage" in self.model_fields_set and (
+            self.resource_usage is None or self.work_units != 1 or self.started_at is None
+            or self.status not in ("succeeded", "blocked", "failed")
+        ):
+            raise ValueError("resource usage requires a completed execution")
+        return self
+
+    def project(self) -> dict[str, Any]:
+        return self.model_dump(exclude={"resource_usage"} if self.resource_usage is None else None)
 
 
 class ActiveResearchAttempt(CatalogProjection):
@@ -1640,6 +1764,8 @@ class SyntheticRuns(LoopbackService):
                     "PIT correlation and unannualized synthetic portfolio accounting have different scopes; neither establishes real-market performance or adoption.",
                 ],
             }
+            if "resource_usage" in selected["manifest"]:
+                projection["resource_usage"] = selected["manifest"]["resource_usage"]
             return CallToolResult(content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
                                   structuredContent=projection)
         except LoopbackError as exc:
@@ -2093,6 +2219,10 @@ def project_run_receipt(
             or run.error != latest.manifest.error or run.result != latest.result
         ):
             raise run_schema_error()
+        if latest.manifest.resource_usage is not None and (
+            canonical_metadata_sha256(value["manifest"]) != run.manifest_sha256
+        ):
+            raise run_schema_error()
     elif any(item is not None for item in (run.manifest, run.manifest_sha256, run.error, run.result)):
         raise run_schema_error()
     if run.status == "cancelled":
@@ -2115,6 +2245,8 @@ def project_run_receipt(
     elif "cancellation" in value:
         raise run_schema_error()
     projected = run.model_dump(exclude={"definition", "result", "attempts", "cancellation"})
+    if run.manifest is not None:
+        projected["manifest"] = run.manifest.project()
     if run.cancellation is not None:
         projected["cancellation"] = {"receipt":{key:item for key,item in cancellation.items() if key != "cancellation_sha256"},
                                      "sha256":run.cancellation.sha256}
@@ -2123,10 +2255,17 @@ def project_run_receipt(
         run.result, definition.fixture, run.manifest.status if run.manifest else run.status, definition,
     )
     projected["attempts"] = []
-    for number, attempt in enumerate(run.attempts, start=1):
+    for number, (attempt, original) in enumerate(zip(run.attempts, value["attempts"], strict=True), start=1):
         if attempt.attempt != number or not matches_run_manifest(run, attempt):
             raise run_schema_error()
-        rendered = attempt.model_dump(exclude={"result"})
+        rendered = attempt.model_dump(exclude={"result", "manifest"})
+        manifest = attempt.manifest.project()
+        if attempt.manifest.resource_usage is not None and (
+            canonical_metadata_sha256(original["manifest"]) != attempt.manifest_sha256
+            or canonical_metadata_sha256(manifest) != attempt.manifest_sha256
+        ):
+            raise run_schema_error()
+        rendered["manifest"] = manifest
         rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status, definition)
         projected["attempts"].append(rendered)
     return projected
@@ -2333,11 +2472,25 @@ def project_study_comparison(request: dict[str, Any], value: Any) -> dict[str, A
         if (side.run_id != request[name]["run_id"] or side.attempt != request[name]["attempt"]
                 or (side.attempt_status in ("succeeded", "blocked")) != (side.result_sha256 is not None)):
             raise history_schema_error()
+    if "resource_usage" in pair.model_fields_set:
+        resources = pair.resource_usage
+        if (resources is None or pair.study_instance_sha256 is None or pair.left.run_id == pair.right.run_id
+                or {pair.left.fixture, pair.right.fixture} != set(PORTFOLIO_STUDY_ARMS)
+                or pair.checks[0].status != "matched" or pair.checks[2].status != "matched"
+                or resources.baseline.status == resources.candidate.status == "unknown"):
+            raise history_schema_error()
+        for side in (pair.left, pair.right):
+            observation = getattr(resources, PORTFOLIO_STUDY_ARMS[side.fixture])
+            if (observation.run_id != side.run_id or observation.attempt != side.attempt
+                    or observation.manifest_sha256 != side.manifest_sha256
+                    or (observation.status == "measured"
+                        and side.attempt_status not in ("succeeded", "blocked", "failed"))):
+                raise history_schema_error()
     if pair.status == "not_comparable":
         if (pair.comparison is not None or pair.net_improved is not None or pair.after_cost_reversal is not None
                 or all(check.status == "matched" for check in pair.checks)):
             raise history_schema_error()
-        return pair.model_dump()
+        return pair.model_dump(exclude_unset=True)
     if (pair.comparison is None or pair.study_instance_sha256 is None or pair.plan_sha256 is None
             or pair.observations_sha256 is None or any(check.status != "matched" for check in pair.checks)
             or pair.usage.replay_invocations != 2 or pair.usage.retries != 0
@@ -2379,7 +2532,7 @@ def project_study_comparison(request: dict[str, Any], value: Any) -> dict[str, A
     if (pair.net_improved is not (contribution.net_pnl_minor > 0)
             or pair.after_cost_reversal is not (contribution.gross_pnl_minor > 0 and contribution.net_pnl_minor < 0)):
         raise history_schema_error()
-    return pair.model_dump()
+    return pair.model_dump(exclude_unset=True)
 
 
 def audit_schema_error() -> LoopbackError:
@@ -2562,7 +2715,7 @@ def project_audit_receipt(
             "input_sha256": evidence.input_sha256,
             "approval_sha256": evidence.approval_sha256,
             "result_sha256": evidence.result_sha256,
-            "manifest": manifest.model_dump(),
+            "manifest": manifest.project(),
             "result": project_run_calculation(evidence.result, definition.fixture, manifest.status, definition),
             "documents": documents,
         }

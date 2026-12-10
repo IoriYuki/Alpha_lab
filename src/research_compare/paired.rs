@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 const BASELINE: &str = "portfolio_study_baseline_v1";
 const CANDIDATE: &str = "portfolio_study_candidate_v1";
+const RESOURCE_METHOD: &str = "linux_rusage_thread_wait4";
 const EXACT: i64 = 9_007_199_254_740_991;
 const CHECKS: [&str; 14] = [
     "opposite_fixed_arms",
@@ -125,6 +126,34 @@ fn stats(attempt: &Attempt) -> Value {
     json!({"run_id":attempt.summary["run_id"],"selected_attempt":attempt.selected["attempt"],
         "attempt_count":attempt.history["attempt_number"],"spent_units":attempt.history["budget"]["spent_units"],
         "reserved_units":attempt.history["budget"]["reserved_units"],"active_attempt":attempt.history["active_attempt"]["attempt"]})
+}
+
+fn archived_resources(attempt: &Attempt) -> Option<(u64, Option<u64>)> {
+    let usage = &attempt.selected["manifest"]["resource_usage"];
+    if attempt.selected["spent_units"] != 1
+        || attempt.selected["started_at"].as_u64().is_none()
+        || !matches!(
+            attempt.selected["status"].as_str(),
+            Some("succeeded" | "blocked" | "failed")
+        )
+        || usage["schema_version"] != 1
+        || usage["method"] != RESOURCE_METHOD
+    {
+        return None;
+    }
+    let cpu = match usage.get("total_cpu_us")? {
+        Value::Null => None,
+        value => Some(value.as_u64()?),
+    };
+    Some((usage["wall_ns"].as_u64()?, cpu))
+}
+
+fn resource_summary(attempt: &Attempt, observed: Option<(u64, Option<u64>)>) -> Value {
+    let (wall_ns, total_cpu_us) = observed.unzip();
+    json!({"run_id":attempt.summary["run_id"],"attempt":attempt.summary["attempt"],
+        "manifest_sha256":attempt.summary["manifest_sha256"],
+        "status":if observed.is_some() {"measured"} else {"unknown"},
+        "method":observed.map(|_| RESOURCE_METHOD),"wall_ns":wall_ns,"total_cpu_us":total_cpu_us.flatten()})
 }
 
 fn singleton_charge(attempt: &Attempt) -> bool {
@@ -254,6 +283,15 @@ pub(super) fn project(left: Attempt, right: Attempt) -> Value {
         response["checks"]=json!(CHECKS.iter().enumerate().map(|(i,id)|json!({"id":id,"status":if i==0 {"mismatch"} else {"blocked"},"reason":"opposite_arms_required"})).collect::<Vec<_>>());
         return response;
     };
+    if !response["study_instance_sha256"].is_null() {
+        let baseline_usage = archived_resources(baseline);
+        let candidate_usage = archived_resources(candidate);
+        if baseline_usage.is_some() || candidate_usage.is_some() {
+            response["resource_usage"] = json!({"scope":"selected_archived_portfolio_attempts",
+                "baseline":resource_summary(baseline, baseline_usage),
+                "candidate":resource_summary(candidate, candidate_usage)});
+        }
+    }
     let mut checks = vec![check(
         CHECKS[0],
         true,
@@ -443,6 +481,15 @@ mod tests {
         )
         .unwrap()
     }
+    fn legacy_selected(db: &Connection, id: &str) -> Attempt {
+        let mut attempt = selected(db, id);
+        let manifest = &mut attempt.selected["manifest"];
+        manifest.as_object_mut().unwrap().remove("resource_usage");
+        let sha = json!(policy::digest(manifest));
+        attempt.selected["manifest_sha256"] = sha.clone();
+        attempt.summary["manifest_sha256"] = sha;
+        attempt
+    }
     fn rejected(value: &Value, id: &str) {
         assert_eq!(value["scope"], "synthetic_paired_portfolio_comparison");
         assert_eq!(value["status"], "not_comparable");
@@ -473,6 +520,21 @@ mod tests {
             .all(|c| c["status"] == "matched"));
         assert_eq!(report["usage"]["replay_invocations"], 2);
         assert_eq!(report["usage"]["retries"], 0);
+        assert_eq!(
+            report["resource_usage"]["scope"],
+            "selected_archived_portfolio_attempts"
+        );
+        for (member, id) in [("baseline", &baseline), ("candidate", &candidate)] {
+            let attempt = selected(&db, id);
+            let archived = &attempt.selected["manifest"]["resource_usage"];
+            assert_eq!(
+                report["resource_usage"][member],
+                json!({
+                "run_id":id,"attempt":1,"manifest_sha256":attempt.selected["manifest_sha256"],
+                "status":"measured","method":archived["method"],"wall_ns":archived["wall_ns"],
+                "total_cpu_us":archived["total_cpu_us"]})
+            );
+        }
         let effects = &report["comparison"]["contribution"];
         assert_eq!(effects["orientation"], "candidate_minus_baseline");
         assert_eq!(effects["net_pnl_minor"], -10);
@@ -485,6 +547,30 @@ mod tests {
         let reverse = compare(&db, "owner", &request(&candidate, &baseline)).unwrap();
         assert_eq!(report["comparison"], reverse["comparison"]);
         assert_eq!(report["usage"], reverse["usage"]);
+        assert_eq!(report["resource_usage"], reverse["resource_usage"]);
+
+        let legacy = project(
+            legacy_selected(&db, &baseline),
+            legacy_selected(&db, &candidate),
+        );
+        assert!(legacy.get("resource_usage").is_none());
+        assert_eq!(
+            legacy["comparison"]["contribution"],
+            report["comparison"]["contribution"]
+        );
+        let old_candidate = legacy_selected(&db, &candidate);
+        let old_manifest_sha = old_candidate.summary["manifest_sha256"].clone();
+        let mixed = project(old_candidate, selected(&db, &baseline));
+        assert_eq!(
+            mixed["resource_usage"]["baseline"],
+            report["resource_usage"]["baseline"]
+        );
+        assert_eq!(
+            mixed["resource_usage"]["candidate"],
+            json!({
+            "run_id":candidate,"attempt":1,"manifest_sha256":old_manifest_sha,
+            "status":"unknown","method":null,"wall_ns":null,"total_cpu_us":null})
+        );
         assert_eq!(db.total_changes(), changes);
         assert_eq!(
             compare(&db, "other", &request(&baseline, &candidate))
@@ -503,18 +589,27 @@ mod tests {
     fn paired_guard_rejects_cross_instance_failures_and_hidden_retries() {
         let (mut db, baseline, candidate) = pair();
         let elsewhere = completed(&mut db, "different.candidate", CANDIDATE);
-        rejected(
-            &compare(&db, "owner", &request(&baseline, &elsewhere)).unwrap(),
-            "study_instance",
-        );
+        let cross_instance = compare(&db, "owner", &request(&baseline, &elsewhere)).unwrap();
+        rejected(&cross_instance, "study_instance");
+        assert!(cross_instance.get("resource_usage").is_none());
         let mut failed = selected(&db, &candidate);
         failed.selected["status"] = json!("failed");
         failed.selected["result"] = Value::Null;
+        failed.selected["manifest"]["status"] = json!("failed");
+        failed.selected["manifest"]["result_sha256"] = Value::Null;
+        failed.selected["manifest"]["resource_usage"]["total_cpu_us"] = Value::Null;
+        let manifest_sha = policy::digest(&failed.selected["manifest"]);
+        failed.summary["manifest_sha256"] = json!(manifest_sha);
+        failed.summary["attempt_status"] = json!("failed");
+        failed.summary["result_sha256"] = Value::Null;
         failed.history["status"] = json!("failed");
-        rejected(
-            &project(selected(&db, &baseline), failed),
-            "completed_attempts",
-        );
+        let measured_failure = project(selected(&db, &baseline), failed);
+        rejected(&measured_failure, "completed_attempts");
+        let failure_usage = &measured_failure["resource_usage"]["candidate"];
+        assert_eq!(failure_usage["manifest_sha256"], manifest_sha);
+        assert_eq!(failure_usage["status"], "measured");
+        assert!(failure_usage["wall_ns"].is_u64());
+        assert!(failure_usage["total_cpu_us"].is_null());
         // The projection must inspect all approvals/attempts, even if a future
         // archive contains a selected later success whose own cost is only one.
         let mut retried = selected(&db, &candidate);

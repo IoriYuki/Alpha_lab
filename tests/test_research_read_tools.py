@@ -499,6 +499,102 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("x-alpha-user-id",headers)
                 self.assertNotIn("origin",headers)
 
+    async def test_resource_usage_preserves_manifest_presence_and_rejects_forgery(self):
+        self.fixture.start()
+        run = self.fixture.completed("pit_ic_v1", "resource-projection", "Synthetic usage fixture")
+        real_usage = run["manifest"]["resource_usage"]
+        self.assertEqual(real_usage["method"], "linux_rusage_thread_wait4")
+        self.assertGreater(real_usage["wall_ns"], 0)
+        self.assertEqual([child["state"] for child in real_usage["subprocesses"]], ["exited"])
+        async with self.client(origin=f"http://{self.h.host}:{self.h.port}", token=self.h.agent_token) as session:
+            params = {"run_id": run["run_id"]}
+            current = self.unwrap(await session.call_tool("get_run_status", params))
+            archived = self.unwrap(await session.call_tool("get_backtest_results", {**params, "attempt": 1}))
+            self.assertEqual(current["manifest"], run["manifest"])
+            self.assertEqual(archived["manifest"], current["manifest"])
+            self.assertEqual(archived["resource_usage"], real_usage)
+        self.h.stop()
+
+        def rehash(value):
+            manifest = value["manifest"]
+            raw = json.dumps(manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            sha = hashlib.sha256(raw).hexdigest()
+            value["attempts"][0]["manifest"] = copy.deepcopy(manifest)
+            value["manifest_sha256"] = value["attempts"][0]["manifest_sha256"] = sha
+
+        legacy = copy.deepcopy(run)
+        legacy["manifest"].pop("resource_usage", None)
+        rehash(legacy)
+        measured = copy.deepcopy(run)
+        usage = {"schema_version": 1, "method": "linux_rusage_thread_wait4", "wall_ns": 1000,
+                 "thread": {"user_cpu_us": 2, "system_cpu_us": 3, "reason": None},
+                 "subprocesses": [{"sequence": 1, "worker_sha256": "a" * 64, "state": "exited",
+                                   "exit_code": 0, "wall_ns": 500, "user_cpu_us": 4, "system_cpu_us": 6,
+                                   "reason": None}],
+                 "total_cpu_us": 15, "total_cpu_reason": None}
+        measured["manifest"]["resource_usage"] = usage
+        rehash(measured)
+        launch_failed = {**usage["subprocesses"][0], "state": "launch_failed",
+                         "exit_code": None, "wall_ns": None, "user_cpu_us": None, "system_cpu_us": None,
+                         "reason": "process_launch_failed"}
+        unstarted = {**launch_failed, "state": "not_started", "reason": "host_path_unavailable"}
+        partial_usages = (
+            {**usage, "subprocesses": [launch_failed], "total_cpu_us": None,
+             "total_cpu_reason": "subprocess_cpu_unavailable"},
+            {**usage, "subprocesses": [unstarted], "total_cpu_us": 5},
+            {**usage, "subprocesses": [launch_failed], "total_cpu_us": None,
+             "thread": {"user_cpu_us": None, "system_cpu_us": None, "reason": "thread_cpu_sample_failed"},
+             "total_cpu_reason": "thread_cpu_unavailable"},
+        )
+        partial_receipts = []
+        for partial_usage in partial_usages:
+            partial = copy.deepcopy(measured)
+            partial["manifest"]["resource_usage"] = partial_usage
+            rehash(partial)
+            partial_receipts.append(partial)
+        invalid = []
+        for replacement in (None, {**usage, "schema_version": True}, {**usage, "wall_ns": True},
+                            {**usage, "total_cpu_us": 9},
+                            {**usage, "extra": TOKEN},
+                            {**usage, "subprocesses": [{**usage["subprocesses"][0], "sequence": 2}]},
+                            {**usage, "subprocesses": [{**usage["subprocesses"][0], "state": "wait_failed"}]},
+                            {**usage, "subprocesses": [launch_failed], "total_cpu_us": 5}):
+            forged = copy.deepcopy(measured)
+            forged["manifest"]["resource_usage"] = replacement
+            rehash(forged)
+            invalid.append(forged)
+        stale_hash = copy.deepcopy(measured)
+        stale_hash["manifest"]["resource_usage"]["wall_ns"] += 1
+        stale_hash["attempts"][0]["manifest"] = copy.deepcopy(stale_hash["manifest"])
+        invalid.append(stale_hash)
+
+        for tool, params in (
+            ("get_run_status", {"run_id": run["run_id"]}),
+            ("get_backtest_results", {"run_id": run["run_id"], "attempt": 1}),
+        ):
+            responses = iter([legacy, measured, *partial_receipts, *invalid])
+            with transport.endpoint(lambda *_: (200, next(responses))) as (origin, _):
+                async with self.client(origin=origin, token=TOKEN) as session:
+                    historical = self.unwrap(await session.call_tool(tool, params))
+                    latest = self.unwrap(await session.call_tool(tool, params))
+                    self.assertNotIn("resource_usage", historical)
+                    self.assertNotIn("resource_usage", historical["manifest"])
+                    self.assertEqual(latest["manifest"]["resource_usage"], usage)
+                    self.assertEqual(historical["manifest_sha256"], legacy["manifest_sha256"])
+                    self.assertEqual(latest["manifest_sha256"], measured["manifest_sha256"])
+                    if tool == "get_backtest_results":
+                        self.assertEqual(latest["resource_usage"], usage)
+                        self.assertEqual(latest["attempt_costs"], {"work_units": 1, "paid_api_cost_usd": 0})
+                    else:
+                        self.assertNotIn("resource_usage", historical["attempts"][0]["manifest"])
+                        self.assertEqual(latest["attempts"][0]["manifest"]["resource_usage"], usage)
+                    for partial_usage in partial_usages:
+                        partial = self.unwrap(await session.call_tool(tool, params))
+                        self.assertEqual(partial["manifest"]["resource_usage"], partial_usage)
+                    for _ in invalid:
+                        error = await self.rejected(session, tool, params)
+                        self.assertNotIn(TOKEN, error.model_dump_json())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
