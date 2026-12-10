@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "policy_version": "fixed-order-denominator-v1",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "synthetic_fixed_portfolio_order_intents",
+  "source_sha256": {
+    "query": "5b64d4846384d8f2129b13bc6460babe7e674edb4cf4ba92c3b110a486293389",
+    "roster1": "01b12534ad29107ef24d47105baf40ab9a1f4ce29f7d7e8ce36ec1e2fbd8c9a4",
+    "roster2": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de",
+    "roster3": "7cf1bf9ecb5aecb003e3ef0c7a9a74240f60b7096d4b429e8c1dc3f4c7b91cdf",
+    "quotes": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+    "scores": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+    "settlement": "2035e93a8b7dabafc7f40c6462c9a75c01068f133795ce1ba7f30f15c98f8651"
+  },
+  "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+  "orders": [
+    {
+      "ordinal": 1,
+      "period": 1,
+      "tick_utc_s": 310,
+      "instrument": "SYNTHETIC_A",
+      "side": "buy"
+    },
+    {
+      "ordinal": 2,
+      "period": 1,
+      "tick_utc_s": 310,
+      "instrument": "SYNTHETIC_B",
+      "side": "buy"
+    },
+    {
+      "ordinal": 3,
+      "period": 3,
+      "tick_utc_s": 510,
+      "instrument": "SYNTHETIC_A",
+      "side": "sell"
+    },
+    {
+      "ordinal": 4,
+      "period": 3,
+      "tick_utc_s": 510,
+      "instrument": "SYNTHETIC_C",
+      "side": "buy"
+    },
+    {
+      "ordinal": 5,
+      "period": null,
+      "tick_utc_s": 600,
+      "instrument": "SYNTHETIC_B",
+      "side": "sell"
+    },
+    {
+      "ordinal": 6,
+      "period": null,
+      "tick_utc_s": 600,
+      "instrument": "SYNTHETIC_C",
+      "side": "sell"
+    }
+  ],
+  "cases": [
+    {
+      "id": "reference",
+      "change": "original",
+      "field": null,
+      "query_sha256": "0ca516288a54a4dbe3179706dab1c12e05c4a42088df6b13090c14c68b930e37",
+      "quotes_sha256": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6"
+    },
+    {
+      "id": "zero_capacity",
+      "change": "set_zero",
+      "field": "ask_lots",
+      "query_sha256": "da6e348ed103a2de9562aafc3fe5f7a64e08c4dc1a5c89b8cc20f6fff5ce06c7",
+      "quotes_sha256": "19cb804ccda759a5ee688d61dac1001dfca3962780d3e08a07dac6a30156e56c"
+    },
+    {
+      "id": "missing_ask",
+      "change": "remove_record",
+      "field": "ask_minor",
+      "query_sha256": "713b8454d59951cb7196454e692e92f893733cd867a55869a90bb314d4a1fc7c",
+      "quotes_sha256": "ddc3beb76e252d61b6aa72d4c828f82da07ca41abd38ffd5e88604e04f5ba46f"
+    }
+  ],
+  "intervention": {
+    "instrument": "SYNTHETIC_C",
+    "tick_utc_s": 510,
+    "revision": 1
+  },
+  "counting": {
+    "unit": "one predeclared order intent per path, including terminal liquidation",
+    "confirmed_fill_fraction": "Qlib-reconciled fills divided by all frozen intents; null if all unassessed",
+    "fully_known_fill_rate": "fills divided by all frozen intents only when each is filled or rejected",
+    "after_first_block": "retain the unattempted suffix as unreached",
+    "unavailable_replay": "retain every intent as unassessed if the replay or prefix reconciliation fails"
+  },
+  "synthetic_only": true,
+  "real_market_validated": false,
+  "research_validated": false,
+  "deployment_permitted": false
+}
