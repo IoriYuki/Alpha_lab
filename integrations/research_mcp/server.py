@@ -1,4 +1,4 @@
-"""Local stdio MCP adapter for fixed research replays and an optional factor catalog."""
+"""Local stdio MCP adapter for fixed replays, catalog reads, and synthetic runs."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ import os
 import re
 import signal
 import sys
+import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Any, BinaryIO, Literal
+from typing import Annotated, Any, BinaryIO, Literal, Self
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -34,8 +35,8 @@ MAX_STDOUT_BYTES = 4 * 1024 * 1024
 MAX_STDERR_BYTES = 4096
 COMMAND_TIMEOUT = 30
 MAX_CONCURRENT_CALLS = 2
-CATALOG_TIMEOUT = 5
-MAX_CATALOG_BYTES = 512 * 1024
+LOOPBACK_TIMEOUT = 5
+MAX_LOOPBACK_BYTES = 512 * 1024
 CATALOG_FIELDS = {
     "search_factors": {"keyword", "limit", "cursor"},
     "get_factor": {"factor_ref"},
@@ -50,12 +51,33 @@ CATALOG_HTTP_ERRORS = {
     429: "Factor catalog rate limit exceeded.",
     503: "Factor catalog reader is unavailable.",
 }
+RUN_FIELDS = {
+    "submit_research": {"idempotency_key", "question", "fixture", "budget_units"},
+    "get_run_status": {"run_id"},
+}
+RUNS_PATH = "/v1/workspace/research/runs"
+RUN_HTTP_ERRORS = {
+    400: "Synthetic research service rejected the input.",
+    401: "Synthetic research service rejected the configured credential.",
+    403: "Synthetic research service denied the configured grant.",
+    404: "Synthetic research run not_found.",
+    409: "Synthetic research submission conflicts with an existing definition.",
+    429: "Synthetic research service quota or capacity exceeded.",
+    503: "Synthetic research service unavailable.",
+}
 LOOPBACK_ORIGIN = re.compile(
     r"https?://(?P<host>127(?:\.[0-9]{1,3}){3}|\[::1\])(?::(?P<port>[0-9]{1,5}))?"
 )
 BEARER_TOKEN = re.compile(r"[!-~]{32,512}")
+HEX_DIGEST = re.compile(r"[a-f0-9]{64}")
 READ_ONLY = ToolAnnotations(
     readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
+SUBMIT_RUN = ToolAnnotations(
+    readOnlyHint=False,
     destructiveHint=False,
     idempotentHint=True,
     openWorldHint=False,
@@ -81,6 +103,16 @@ CatalogResultCursor = Annotated[
 CatalogHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 CatalogId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 CatalogTimestamp = Annotated[str, Field(max_length=64)]
+RunId = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{32}$")]
+RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"]
+RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
+RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
+RunQuestion = Annotated[str, Strict(), Field(min_length=1, max_length=500)]
+RunStatus = Literal["awaiting_approval", "queued", "running", "succeeded", "blocked", "failed", "interrupted"]
+AttemptStatus = Literal["succeeded", "blocked", "failed", "interrupted"]
+RunCounter = Annotated[int, Field(ge=0)]
+RunUsage = Annotated[int, Field(ge=0, le=10)]
+RunErrorCode = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,80}$")]
 
 
 class PitIcInput(BaseModel):
@@ -203,12 +235,105 @@ class EvidenceReceipt(CatalogReceipt):
     evidence: ReplayEvidence
 
 
+class ResearchBudget(CatalogProjection):
+    limit_units: RunBudget
+    reserved_units: RunUsage
+    spent_units: RunUsage
+
+
+class ResearchCosts(CatalogProjection):
+    currency: Literal["USD"]
+    paid_api_cost: Literal[0]
+    work_unit: Literal["fixed_synthetic_invocation"]
+
+
+class ResearchManifest(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_research_attempt"]
+    run_id: RunId
+    attempt: RunCounter
+    definition_sha256: CatalogHash
+    approval_sha256: CatalogHash
+    status: AttemptStatus
+    approved_at: RunCounter
+    started_at: RunCounter | None
+    finished_at: RunCounter
+    work_units: Literal[0, 1]
+    paid_api_cost_usd: Literal[0]
+    result_sha256: CatalogHash | None
+    error: RunErrorCode | None
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+class ActiveResearchAttempt(CatalogProjection):
+    attempt: RunCounter
+    approved_at: RunCounter
+    approval_expires_at: RunCounter
+    started_at: RunCounter | None
+
+
+class ResearchAttempt(CatalogProjection):
+    attempt: RunCounter
+    status: AttemptStatus
+    approved_at: RunCounter
+    started_at: RunCounter | None
+    finished_at: RunCounter
+    spent_units: Literal[0, 1]
+    result: dict[str, Any] | None
+    manifest: ResearchManifest
+    manifest_sha256: CatalogHash
+
+
+class ResearchDefinition(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_research_recipe"]
+    provenance: Literal["RECONSTRUCTED_FROM_CHAT"]
+    question: RunQuestion
+    fixture: RunFixture
+    budget_units: RunBudget
+    recipe: dict[str, Any]
+    inputs: dict[str, Any]
+    code: dict[str, Any]
+    environment: dict[str, Any]
+    policy: dict[str, Any]
+    preflight: dict[str, Any]
+    execution_admission: dict[str, Any]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+class ResearchRunReceipt(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_research_run"]
+    run_id: RunId
+    definition_sha256: CatalogHash
+    status: RunStatus
+    definition: ResearchDefinition
+    budget: ResearchBudget
+    owner_budget: ResearchBudget
+    attempt_number: RunCounter
+    active_attempt: ActiveResearchAttempt | None
+    attempts: list[ResearchAttempt]
+    result: dict[str, Any] | None
+    manifest: ResearchManifest | None
+    manifest_sha256: CatalogHash | None
+    error: RunErrorCode | None
+    created_at: RunCounter
+    updated_at: RunCounter
+    costs: ResearchCosts
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
 class ReplayError(Exception):
     """A bounded input or execution error suitable for the MCP client."""
 
 
-class CatalogError(Exception):
-    """A static catalog diagnostic suitable for the MCP client."""
+class LoopbackError(Exception):
+    """A static service diagnostic suitable for the MCP client."""
 
 
 def tool_error(message: str) -> CallToolResult:
@@ -216,12 +341,14 @@ def tool_error(message: str) -> CallToolResult:
 
 
 class ResearchServer(FastMCP):
-    def __init__(self, catalog_enabled: bool = False) -> None:
+    def __init__(self, catalog_enabled: bool = False, runs_enabled: bool = False) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
         instructions = "Run fixed AlphaLab synthetic replays. Omit input to run the bundled fixture."
         if catalog_enabled:
             instructions += " Read definitions and stored replay evidence from the configured factor catalog."
+        if runs_enabled:
+            instructions += " Submit and read synthetic research runs. The owner approves each run separately."
         super().__init__(
             "alphalab-research",
             instructions=instructions,
@@ -229,6 +356,7 @@ class ResearchServer(FastMCP):
         )
         self.calls = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
         self.catalog_enabled = catalog_enabled
+        self.runs_enabled = runs_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -238,7 +366,11 @@ class ResearchServer(FastMCP):
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         catalog_fields = CATALOG_FIELDS.get(name) if self.catalog_enabled else None
-        if catalog_fields is not None:
+        run_fields = RUN_FIELDS.get(name) if self.runs_enabled else None
+        if run_fields is not None:
+            if arguments.keys() != run_fields:
+                return tool_error("Supply exactly the declared synthetic research arguments.")
+        elif catalog_fields is not None:
             if arguments.keys() - catalog_fields:
                 return tool_error("Supply only the declared factor catalog arguments.")
         else:
@@ -246,12 +378,14 @@ class ResearchServer(FastMCP):
             if arguments.keys() - {"input"} or (data is not None and not isinstance(data, dict)):
                 return tool_error("Supply only the optional input object or null.")
         if self.calls.locked():
-            slots = "tool" if self.catalog_enabled else "replay"
+            slots = "tool" if self.catalog_enabled or self.runs_enabled else "replay"
             return tool_error(f"Both {slots} slots are busy. Retry after a call completes.")
         async with self.calls:
             try:
                 return await super().call_tool(name, arguments)
             except ToolError:
+                if run_fields is not None:
+                    return tool_error("Invalid synthetic research arguments. Check the tool schema.")
                 if catalog_fields is not None:
                     return tool_error("Invalid factor catalog arguments. Check the tool schema.")
                 return tool_error("Invalid tool input. Supply all required JSON text fields and no extra fields.")
@@ -368,19 +502,21 @@ def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class FactorCatalog:
+class LoopbackService:
     origin: str
     token: str = field(repr=False)
 
     @classmethod
-    def from_environment(cls) -> FactorCatalog | None:
-        origin = os.environ.get("CATALOG_URL")
-        token = os.environ.get("CATALOG_READER_TOKEN")
+    def configured(
+        cls, name: str, origin_env: str, token_env: str, token_pattern: re.Pattern[str] = BEARER_TOKEN,
+    ) -> Self | None:
+        origin = os.environ.get(origin_env)
+        token = os.environ.get(token_env)
         if origin is None and token is None:
             return None
         if origin is not None and len(origin) <= 64 and token is not None and len(token) <= 512:
             match = LOOPBACK_ORIGIN.fullmatch(origin)
-            if match is not None and BEARER_TOKEN.fullmatch(token):
+            if match is not None and token_pattern.fullmatch(token):
                 try:
                     address = ipaddress.ip_address(match["host"].strip("[]"))
                     port = int(match["port"] or "80")
@@ -389,60 +525,99 @@ class FactorCatalog:
                 else:
                     if address.is_loopback and 1 <= port <= 65_535:
                         return cls(origin, token)
-        raise CatalogError(
-            "Factor catalog disabled. Set CATALOG_URL to a bare loopback origin "
-            "and CATALOG_READER_TOKEN to a dedicated bearer token."
+        raise LoopbackError(
+            f"{name} disabled. Set {origin_env} to a bare loopback origin "
+            f"and {token_env} to a dedicated bearer token."
         )
 
-    async def read(self, tool: str, parameters: dict[str, str | int]) -> CallToolResult:
+    async def receive(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        name: str,
+        errors: dict[int, str],
+        *,
+        parameters: dict[str, str | int] | None = None,
+        submission: dict[str, str | int] | None = None,
+    ) -> tuple[str, Any]:
         try:
-            async with asyncio.timeout(CATALOG_TIMEOUT):
+            async with asyncio.timeout(LOOPBACK_TIMEOUT):
                 async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
                     async with client.stream(
-                        "GET",
-                        f"{self.origin}/api/factor-catalog",
-                        params={"tool": tool, **parameters},
+                        method,
+                        f"{self.origin}{path}",
+                        params=parameters,
+                        json=submission,
                         headers={
                             "Authorization": f"Bearer {self.token}",
                             "Accept": "application/json",
                             "Accept-Encoding": "identity",
                         },
                     ) as response:
-                        if response.status_code != 200:
-                            raise CatalogError(CATALOG_HTTP_ERRORS.get(
-                                response.status_code, "Factor catalog returned an unsuccessful response."
+                        if response.status_code != (201 if method == "POST" else 200):
+                            raise LoopbackError(errors.get(
+                                response.status_code, f"{name} returned an unsuccessful response."
                             ))
                         if response.headers.get("content-encoding", "identity").lower() != "identity":
-                            raise CatalogError("Factor catalog returned an unsupported response encoding.")
+                            raise LoopbackError(f"{name} returned an unsupported response encoding.")
                         data = bytearray()
                         async for chunk in response.aiter_raw():
-                            if len(data) + len(chunk) > MAX_CATALOG_BYTES:
-                                raise CatalogError("Factor catalog response exceeded 512 KiB.")
+                            if len(data) + len(chunk) > MAX_LOOPBACK_BYTES:
+                                raise LoopbackError(f"{name} response exceeded 512 KiB.")
                             data.extend(chunk)
-            try:
-                text = data.decode("utf-8")
-                receipt = json.loads(
-                    text,
-                    parse_float=finite_number,
-                    parse_constant=finite_number,
-                    object_pairs_hook=unique_fields,
-                )
-            except (UnicodeError, ValueError, RecursionError):
-                raise CatalogError("Factor catalog returned an invalid JSON response.") from None
-            if not valid_catalog_receipt(tool, parameters, receipt):
-                raise CatalogError("Factor catalog returned an unexpected response schema.")
+        except (TimeoutError, httpx.TimeoutException):
+            raise LoopbackError(f"{name} request timed out.") from None
+        except (httpx.HTTPError, OSError, UnicodeError, ValueError):
+            raise LoopbackError(f"{name} request failed.") from None
+        try:
+            text = data.decode("utf-8")
+            receipt = json.loads(
+                text, parse_float=finite_number, parse_constant=finite_number, object_pairs_hook=unique_fields,
+            )
+        except (UnicodeError, ValueError, RecursionError):
+            raise LoopbackError(f"{name} returned an invalid JSON response.") from None
+        try:
             if self.token in text or contains_token(receipt, self.token):
-                raise CatalogError("Factor catalog returned an unexpected response schema.")
+                raise LoopbackError(f"{name} returned an unexpected response schema.")
+        except RecursionError:
+            raise LoopbackError(f"{name} returned an unexpected response schema.") from None
+        return text, receipt
+
+
+class FactorCatalog(LoopbackService):
+    async def read(self, tool: str, parameters: dict[str, str | int]) -> CallToolResult:
+        try:
+            text, receipt = await self.receive(
+                "GET", "/api/factor-catalog", "Factor catalog", CATALOG_HTTP_ERRORS,
+                parameters={"tool": tool, **parameters},
+            )
+            if not valid_catalog_receipt(tool, parameters, receipt):
+                raise LoopbackError("Factor catalog returned an unexpected response schema.")
             return CallToolResult(
                 content=[TextContent(type="text", text=text)],
                 structuredContent=receipt,
             )
-        except CatalogError as exc:
+        except LoopbackError as exc:
             return tool_error(str(exc))
-        except (TimeoutError, httpx.TimeoutException):
-            return tool_error("Factor catalog request timed out.")
-        except (httpx.HTTPError, OSError, UnicodeError, ValueError):
-            return tool_error("Factor catalog request failed.")
+
+
+class SyntheticRuns(LoopbackService):
+    async def call(
+        self, *, submission: dict[str, str | int] | None = None, run_id: str | None = None,
+    ) -> CallToolResult:
+        try:
+            _, receipt = await self.receive(
+                "GET" if submission is None else "POST",
+                f"{RUNS_PATH}/{run_id}" if run_id is not None else RUNS_PATH,
+                "Synthetic research service", RUN_HTTP_ERRORS, submission=submission,
+            )
+            projection = project_run_receipt(receipt, submission, run_id)
+            return CallToolResult(
+                content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+                structuredContent=projection,
+            )
+        except LoopbackError as exc:
+            return tool_error(str(exc))
 
 
 def contains_token(value: Any, token: str) -> bool:
@@ -486,6 +661,158 @@ def valid_catalog_receipt(tool: str, parameters: dict[str, str | int], receipt: 
         )
     except ValidationError:
         return False
+
+
+def run_schema_error() -> LoopbackError:
+    return LoopbackError("Synthetic research service returned an unexpected response schema.")
+
+
+def result_fields(value: Any, *fields: str) -> dict[str, Any]:
+    """Select known scalar evidence fields from the nested calculation."""
+    if not isinstance(value, dict):
+        raise run_schema_error()
+    selected = {name: value[name] for name in fields if name in value}
+    if any(item is not None and type(item) not in (str, int, float, bool) for item in selected.values()):
+        raise run_schema_error()
+    return selected
+
+
+def project_run_calculation(value: Any, fixture: RunFixture, status: str) -> Any:
+    if value is None:
+        if status in ("succeeded", "blocked"):
+            raise run_schema_error()
+        return None
+    scope = "synthetic_portfolio_replay" if fixture == "portfolio_v1" else "synthetic_pit_ic"
+    expected_status = "computed" if status == "succeeded" else "blocked"
+    result = result_fields(
+        value, "schema_version", "scope", "policy_version", "provenance", "status",
+        "query_sha256", "synthetic_only", "research_validated", "deployment_permitted",
+    )
+    if (
+        type(result.get("schema_version")) is not int
+        or result.get("schema_version") != 1
+        or status not in ("succeeded", "blocked")
+        or result.get("scope") != scope
+        or result.get("status") != expected_status
+        or result.get("synthetic_only") is not True
+        or result.get("research_validated") is not False
+        or result.get("deployment_permitted") is not False
+    ):
+        raise run_schema_error()
+    if status == "blocked":
+        result["block"] = result_fields(value.get("block"), "stage", "reason", "instrument", "period", "tick_utc_s")
+    elif fixture == "portfolio_v1":
+        result["result"] = result_fields(
+            value.get("result"), "ending_cash_minor", "total_fees_minor", "gross_pnl_minor",
+            "net_pnl_minor", "gross_return", "net_return", "max_drawdown", "ledger_verified",
+            "engine", "engine_commit", "input_sha256", "worker_sha256",
+        )
+    else:
+        calculation = value.get("calculation")
+        ic = result_fields(calculation, "engine", "engine_commit", "observation_count", "input_sha256", "worker_sha256")
+        periods = calculation.get("periods")
+        if not isinstance(periods, list) or len(periods) != 1:
+            raise run_schema_error()
+        ic["periods"] = [
+            result_fields(
+                period, "decision_utc_s", "label_end_utc_s", "sample_size",
+                "pearson_ic", "rank_ic", "pearson_reason", "rank_reason",
+            )
+            for period in periods
+        ]
+        result["calculation"] = ic
+        result.update(result_fields(value, "member_count"))
+    return result
+
+
+def project_run_definition(definition: ResearchDefinition) -> dict[str, Any]:
+    output = definition.model_dump(exclude={"recipe", "inputs", "code", "environment", "policy", "preflight", "execution_admission"})
+    for name in ("recipe", "inputs", "code", "policy"):
+        digest = getattr(definition, name).get("sha256")
+        if not isinstance(digest, str) or not HEX_DIGEST.fullmatch(digest):
+            raise run_schema_error()
+        output[name] = {"sha256": digest}
+    output["environment"] = result_fields(
+        definition.environment, "os", "arch", "qlib_commit", "requirements_sha256",
+        "version_evidence_at_definition", "execution_version_policy",
+    )
+    output["preflight"] = {"receipt": result_fields(
+        definition.preflight.get("receipt"), "schema_version", "scope",
+        "status", "contract_status", "policy_version", "validated", "deployment_permitted",
+    )}
+    output["execution_admission"] = result_fields(
+        definition.execution_admission, "scope", "units_per_attempt",
+        "requires_store_approval_and_budget_reservation", "scientific_execution_permitted",
+    )
+    if (
+        output["preflight"]["receipt"].get("validated") is not False
+        or output["preflight"]["receipt"].get("deployment_permitted") is not False
+        or output["execution_admission"].get("scientific_execution_permitted") is not False
+        or output["execution_admission"].get("requires_store_approval_and_budget_reservation") is not True
+    ):
+        raise run_schema_error()
+    return output
+
+
+def matches_run_manifest(
+    run: ResearchRunReceipt, attempt: ResearchAttempt,
+) -> bool:
+    manifest = attempt.manifest
+    return (
+        manifest.run_id == run.run_id
+        and manifest.definition_sha256 == run.definition_sha256
+        and manifest.attempt == attempt.attempt
+        and manifest.status == attempt.status
+        and manifest.work_units == attempt.spent_units
+        and manifest.approved_at == attempt.approved_at
+        and manifest.started_at == attempt.started_at
+        and manifest.finished_at == attempt.finished_at
+    )
+
+
+def project_run_receipt(
+    value: Any, submission: dict[str, str | int] | None, run_id: str | None,
+) -> dict[str, Any]:
+    try:
+        run = ResearchRunReceipt.model_validate(value)
+    except ValidationError:
+        raise run_schema_error() from None
+    definition = run.definition
+    if (
+        (run_id is not None and run.run_id != run_id)
+        or (submission is not None and (
+            definition.question != submission["question"]
+            or definition.fixture != submission["fixture"]
+            or definition.budget_units != submission["budget_units"]
+        ))
+        or run.budget.limit_units != definition.budget_units
+        or run.budget.reserved_units + run.budget.spent_units > run.budget.limit_units
+        or run.owner_budget.reserved_units + run.owner_budget.spent_units > run.owner_budget.limit_units
+        or run.attempt_number != len(run.attempts) + (run.active_attempt is not None)
+    ):
+        raise run_schema_error()
+    if run.attempts:
+        latest = run.attempts[-1]
+        if (
+            run.manifest != latest.manifest or run.manifest_sha256 != latest.manifest_sha256
+            or run.error != latest.manifest.error or run.result != latest.result
+        ):
+            raise run_schema_error()
+    elif any(item is not None for item in (run.manifest, run.manifest_sha256, run.error, run.result)):
+        raise run_schema_error()
+    projected = run.model_dump(exclude={"definition", "result", "attempts"})
+    projected["definition"] = project_run_definition(definition)
+    projected["result"] = project_run_calculation(
+        run.result, definition.fixture, run.manifest.status if run.manifest else run.status,
+    )
+    projected["attempts"] = []
+    for number, attempt in enumerate(run.attempts, start=1):
+        if attempt.attempt != number or not matches_run_manifest(run, attempt):
+            raise run_schema_error()
+        rendered = attempt.model_dump(exclude={"result"})
+        rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status)
+        projected["attempts"].append(rendered)
+    return projected
 
 
 async def replay(
@@ -539,8 +866,10 @@ async def replay(
         return tool_error("Could not read the bundled fixture, prepare scratch files, or start the configured Rust binary.")
 
 
-def build_server(binary: Path, catalog: FactorCatalog | None = None) -> ResearchServer:
-    server = ResearchServer(catalog_enabled=catalog is not None)
+def build_server(
+    binary: Path, catalog: FactorCatalog | None = None, runs: SyntheticRuns | None = None,
+) -> ResearchServer:
+    server = ResearchServer(catalog_enabled=catalog is not None, runs_enabled=runs is not None)
 
     @server.tool(annotations=READ_ONLY)
     async def research_pit_ic(input: PitIcInput | None = None) -> CallToolResult:
@@ -598,6 +927,26 @@ def build_server(binary: Path, catalog: FactorCatalog | None = None) -> Research
                 return tool_error("Supply a valid calendar day in YYYY-MM-DD form.")
             return await catalog.read("get_replay_evidence", {"factor_ref": factor_ref, "day": day})
 
+    if runs is not None:
+        @server.tool(annotations=SUBMIT_RUN)
+        async def submit_research(
+            idempotency_key: RunKey, question: RunQuestion, fixture: RunFixture, budget_units: RunBudget,
+        ) -> CallToolResult:
+            """Create or read one synthetic research run. Owner approval is a separate operation."""
+            if not question.strip() or any(unicodedata.category(char) == "Cc" for char in question):
+                return tool_error("Supply a nonblank research question without control characters.")
+            return await runs.call(submission={
+                "idempotency_key": idempotency_key,
+                "question": question,
+                "fixture": fixture,
+                "budget_units": budget_units,
+            })
+
+        @server.tool(annotations=READ_ONLY)
+        async def get_run_status(run_id: RunId) -> CallToolResult:
+            """Read a synthetic research run and its available evidence."""
+            return await runs.call(run_id=run_id)
+
     return server
 
 
@@ -614,11 +963,18 @@ def main() -> None:
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error("AlphaLab executable is unavailable. Build with cargo build --release --locked or set --binary.")
     try:
-        catalog = FactorCatalog.from_environment()
-    except CatalogError as exc:
+        catalog = FactorCatalog.configured("Factor catalog", "CATALOG_URL", "CATALOG_READER_TOKEN")
+    except LoopbackError as exc:
         print(str(exc), file=sys.stderr)
         catalog = None
-    build_server(binary, catalog).run(transport="stdio")
+    try:
+        runs = SyntheticRuns.configured(
+            "Synthetic research tools", "SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN", HEX_DIGEST,
+        )
+    except LoopbackError as exc:
+        print(str(exc), file=sys.stderr)
+        runs = None
+    build_server(binary, catalog, runs).run(transport="stdio")
 
 
 if __name__ == "__main__":

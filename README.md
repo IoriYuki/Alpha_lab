@@ -19,3 +19,5 @@ target/release/alpha-lab research-portfolio-replay --roster "$p/roster1.syntheti
 [Portfolio contract](docs/PORTFOLIO_REPLAY.md) | [Cost replay](docs/COST_REPLAY.md) | [Point-in-time IC](docs/PIT_IC.md) | [Project instructions](AGENTS.md) | [Qlib license](third_party/qlib/LICENSE)
 
 The research fixtures and receipts in this snapshot cover synthetic engineering checks. Store private runtime data and credentials separately.
+
+Use the [recoverable synthetic research run](docs/RESEARCH_RUNS.md) to submit a fixed Rust/Qlib calculation, approve its budget, and recover its stored evidence and attempt history by ID.

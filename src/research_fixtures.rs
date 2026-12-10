@@ -1,0 +1,476 @@
+//! Frozen, embedded synthetic recipes. This is not a scientific admission authority.
+use crate::{asof, policy, research, PROVENANCE};
+use anyhow::{ensure, Context, Result};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{fs::File, io::Read, sync::OnceLock};
+
+const POLICY_VERSION: &str = "synthetic-research-recipes-v1";
+const QLIB_COMMIT: &str = "8a165037314818e6d6b93dc165841e5582063a74";
+const REQUIREMENTS: &str = include_str!("../workers/qlib_ic/requirements.txt");
+const PIT_QUERY: &str = include_str!("../examples/research/pit-ic/query.synthetic.json");
+const PIT_ROSTER: &str = include_str!("../examples/research/pit-ic/roster.synthetic.json");
+const PIT_SCORES: &str = include_str!("../examples/research/pit-ic/scores.synthetic.json");
+const PIT_PRICES: &str = include_str!("../examples/research/pit-ic/prices.synthetic.json");
+static EXECUTABLE: OnceLock<Value> = OnceLock::new();
+
+struct Document {
+    slot: &'static str,
+    source: &'static str,
+    original: &'static str,
+    content: String,
+}
+
+impl Document {
+    fn new(slot: &'static str, source: &'static str, original: &'static str) -> Self {
+        Self {
+            slot,
+            source,
+            original,
+            content: original.to_owned(),
+        }
+    }
+
+    fn manifest(&self) -> Value {
+        json!({"slot": self.slot, "source": self.source,
+            "embedded_source_sha256": policy::hash(self.original.as_bytes()),
+            "sha256": policy::hash(self.content.as_bytes()), "bytes": self.content.len(),
+            "encoding": "utf-8", "content": self.content})
+    }
+}
+
+struct Recipe {
+    calculator: &'static str,
+    documents: Vec<Document>,
+    transformation: Value,
+}
+
+fn recipe(fixture: &str) -> Result<Recipe> {
+    let mut result = match fixture {
+        "pit_ic_v1" | "pit_ic_late_v1" => Recipe {
+            calculator: "asof::pit_ic::evaluate",
+            documents: vec![
+                Document::new(
+                    "query",
+                    "examples/research/pit-ic/query.synthetic.json",
+                    PIT_QUERY,
+                ),
+                Document::new(
+                    "roster",
+                    "examples/research/pit-ic/roster.synthetic.json",
+                    PIT_ROSTER,
+                ),
+                Document::new(
+                    "scores",
+                    "examples/research/pit-ic/scores.synthetic.json",
+                    PIT_SCORES,
+                ),
+                Document::new(
+                    "prices",
+                    "examples/research/pit-ic/prices.synthetic.json",
+                    PIT_PRICES,
+                ),
+            ],
+            transformation: Value::Null,
+        },
+        "portfolio_v1" => Recipe {
+            calculator: "asof::portfolio::evaluate",
+            documents: vec![
+                Document::new(
+                    "query",
+                    "examples/research/portfolio/query.synthetic.json",
+                    include_str!("../examples/research/portfolio/query.synthetic.json"),
+                ),
+                Document::new(
+                    "roster1",
+                    "examples/research/portfolio/roster1.synthetic.json",
+                    include_str!("../examples/research/portfolio/roster1.synthetic.json"),
+                ),
+                Document::new(
+                    "roster2",
+                    "examples/research/portfolio/roster2.synthetic.json",
+                    include_str!("../examples/research/portfolio/roster2.synthetic.json"),
+                ),
+                Document::new(
+                    "roster3",
+                    "examples/research/portfolio/roster3.synthetic.json",
+                    include_str!("../examples/research/portfolio/roster3.synthetic.json"),
+                ),
+                Document::new(
+                    "scores",
+                    "examples/research/portfolio/scores.synthetic.json",
+                    include_str!("../examples/research/portfolio/scores.synthetic.json"),
+                ),
+                Document::new(
+                    "quotes",
+                    "examples/research/portfolio/quotes.synthetic.json",
+                    include_str!("../examples/research/portfolio/quotes.synthetic.json"),
+                ),
+            ],
+            transformation: Value::Null,
+        },
+        _ => anyhow::bail!("unsupported synthetic research fixture"),
+    };
+    if fixture == "pit_ic_late_v1" {
+        // Change only one literal clock in the embedded bytes, then rebind its digest.
+        // No caller can supply a mutation, data, path, executable or worker program.
+        let query: Value = serde_json::from_str(PIT_QUERY)?;
+        let decision = query["decision_utc_s"]
+            .as_u64()
+            .context("embedded decision missing")?;
+        let late = decision.checked_add(1).context("embedded clock overflow")?;
+        let original = "\"received_at_utc_s\": 210";
+        ensure!(
+            PIT_SCORES.matches(original).count() == 3,
+            "embedded negative recipe drift"
+        );
+        let scores = PIT_SCORES.replacen(original, &format!("\"received_at_utc_s\": {late}"), 1);
+        let old_hash = policy::hash(PIT_SCORES.as_bytes());
+        ensure!(
+            PIT_QUERY.matches(&old_hash).count() == 1,
+            "embedded score binding drift"
+        );
+        result.documents[0].content =
+            PIT_QUERY.replacen(&old_hash, &policy::hash(scores.as_bytes()), 1);
+        result.documents[2].content = scores;
+        result.transformation = json!({"version": 1, "kind": "first_score_received_after_decision",
+            "base_fixture": "pit_ic_v1", "record_index": 0, "received_at_utc_s": late,
+            "serialization": "single_literal_replacement_preserving_other_source_bytes",
+            "query_digest_rebound": true});
+    }
+    Ok(result)
+}
+
+fn executable_identity() -> Result<Value> {
+    if let Some(value) = EXECUTABLE.get() {
+        return Ok(value.clone());
+    }
+    // Linux /proc refers to the running executable inode, even after pathname replacement.
+    // The cache is process-local: a restarted/upgraded executable must measure itself again.
+    let mut file =
+        File::open("/proc/self/exe").context("running executable identity unavailable")?;
+    let size = file.metadata()?.len();
+    ensure!(
+        size > 0 && size <= 512 * 1024 * 1024,
+        "executable identity size limit"
+    );
+    let mut digest = Sha256::new();
+    let mut seen = 0_u64;
+    let mut buffer = [0_u8; 65536];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        seen += count as u64;
+        ensure!(seen <= size, "executable changed during identity read");
+        digest.update(&buffer[..count]);
+    }
+    ensure!(seen == size, "incomplete executable identity");
+    let value = json!({"sha256": format!("{:x}", digest.finalize()), "bytes": size,
+        "kind": "running_linux_executable_bytes", "verification": "measured_in_current_process"});
+    let _ = EXECUTABLE.set(value);
+    Ok(EXECUTABLE
+        .get()
+        .context("executable identity cache unavailable")?
+        .clone())
+}
+
+fn runtime_versions() -> Value {
+    json!({"python": "3.12.14", "numpy": "2.3.5", "pandas": "2.2.3", "scipy": "1.17.0"})
+}
+
+fn source_manifest() -> Value {
+    let files: [(&str, &[u8]); 10] = [
+        ("Cargo.toml", include_bytes!("../Cargo.toml")),
+        ("Cargo.lock", include_bytes!("../Cargo.lock")),
+        (
+            "src/research_fixtures.rs",
+            include_bytes!("research_fixtures.rs"),
+        ),
+        ("src/research.rs", include_bytes!("research.rs")),
+        ("src/qlib_ic.rs", include_bytes!("qlib_ic.rs")),
+        ("src/fixed_python.rs", include_bytes!("fixed_python.rs")),
+        ("src/asof.rs", include_bytes!("asof.rs")),
+        ("src/asof/pit_ic.rs", include_bytes!("asof/pit_ic.rs")),
+        ("src/asof/portfolio.rs", include_bytes!("asof/portfolio.rs")),
+        ("src/asof/execution.rs", include_bytes!("asof/execution.rs")),
+    ];
+    json!(files
+        .into_iter()
+        .map(|(path, bytes)| json!({"path":path, "sha256":policy::hash(bytes)}))
+        .collect::<Vec<_>>())
+}
+
+fn environment(fixture: &str) -> Value {
+    let files: [(&str, &[u8]); 5] = [
+        (
+            "workers/qlib_ic/calc_ic.py",
+            include_bytes!("../workers/qlib_ic/calc_ic.py"),
+        ),
+        (
+            "workers/qlib_ic/adapter.py",
+            include_bytes!("../workers/qlib_ic/adapter.py"),
+        ),
+        (
+            "workers/qlib_cost/position.py",
+            include_bytes!("../workers/qlib_cost/position.py"),
+        ),
+        (
+            "workers/qlib_cost/adapter.py",
+            include_bytes!("../workers/qlib_cost/adapter.py"),
+        ),
+        (
+            "third_party/qlib/LICENSE",
+            include_bytes!("../third_party/qlib/LICENSE"),
+        ),
+    ];
+    let mut manifest = json!({"os":std::env::consts::OS, "arch":std::env::consts::ARCH,
+        "qlib_commit":QLIB_COMMIT, "requirements_sha256":policy::hash(REQUIREMENTS.as_bytes()),
+        "requirements_text":REQUIREMENTS, "declared_versions":runtime_versions(),
+        "version_evidence_at_definition":"declared_only_no_worker_started",
+        "execution_version_policy":if fixture == "portfolio_v1" {"not_reported_by_existing_ledger_worker"} else {"require_exact_actual_ic_worker_versions_if_invoked"},
+        "worker_sources":files.into_iter().map(|(path, bytes)| json!({"path":path,"sha256":policy::hash(bytes)})).collect::<Vec<_>>(),
+        "limitations":["Dependency source/binary content and host image are not attested.",
+            "The existing portfolio ledger worker reports no runtime versions; its dependencies remain declared only.",
+            "The fixed Python runner uses host PATH, isolated Python and a 20-second GNU timeout; it is not hostile-code isolation."]});
+    manifest["sha256"] = json!(policy::digest(&manifest));
+    manifest
+}
+
+/// Freeze an allowlisted engineering recipe without opening a database or starting a worker.
+/// The persisted Value is readable after upgrades; only executing it requires an exact match.
+pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Value> {
+    ensure!(
+        !question.trim().is_empty()
+            && question.chars().count() <= 2000
+            && question.len() <= 8000
+            && !question.contains('\0'),
+        "invalid research question"
+    );
+    ensure!(
+        (1..=10).contains(&budget_units),
+        "invalid synthetic invocation budget"
+    );
+    let recipe = recipe(fixture)?;
+    let documents = json!(recipe
+        .documents
+        .iter()
+        .map(Document::manifest)
+        .collect::<Vec<_>>());
+    let inputs = json!({"sha256":policy::digest(&documents), "documents":documents});
+    let recipe_body = json!({"id":fixture, "version":1, "calculator":recipe.calculator,
+        "inputs_sha256":inputs["sha256"], "transformation":recipe.transformation});
+    let recipe = json!({"sha256":policy::digest(&recipe_body), "manifest":recipe_body});
+    let code_body = json!({"package":env!("CARGO_PKG_NAME"), "package_version":env!("CARGO_PKG_VERSION"),
+        "executable":executable_identity()?, "embedded_source_manifest":source_manifest()});
+    let code = json!({"sha256":policy::digest(&code_body), "manifest":code_body});
+    let environment = environment(fixture);
+    let policy_body = json!({"version":POLICY_VERSION, "preflight_version":research::POLICY_VERSION,
+        "fixture":fixture, "work_unit":"one_fixed_synthetic_invocation", "units_per_attempt":1,
+        "question_sha256":policy::hash(question.as_bytes()), "budget_units":budget_units,
+        "budget_enforcement":"caller_store_reserves_and_charges_before_execute",
+        "scientific_admission":"blocked_until_independent_real_evidence_and_authority",
+        "recipe_sha256":recipe["sha256"], "code_sha256":code["sha256"],
+        "environment_sha256":environment["sha256"]});
+    let policy = json!({"sha256":policy::digest(&policy_body), "manifest":policy_body});
+    let mut request: Value =
+        serde_json::from_str(include_str!("../examples/research/draft.synthetic.json"))?;
+    request["candidate"] = json!({"id":fixture,"hypothesis":question});
+    request["profile"]["market"] = json!("OTHER");
+    request["profile"]["universe"] = json!("EMBEDDED_SYNTHETIC_FIXTURE_ONLY");
+    request["profile"]["strategy"] = json!(if fixture == "portfolio_v1" {
+        "portfolio_long_only"
+    } else {
+        "factor_long_only"
+    });
+    request["bindings"] = json!({"code_sha256":code["sha256"], "data_sha256":inputs["sha256"], "protocol_sha256":policy["sha256"]});
+    // Never replace unknown scientific assertions with fabricated passes. The zero
+    // declared monetary cost is separate from the store's synthetic invocation units.
+    for assertion in research::ASSERTIONS {
+        request["assertions"][assertion] = json!("unknown");
+    }
+    let preflight = json!({"request":request, "receipt":research::evaluate(&request)?});
+    Ok(
+        json!({"schema_version":1, "scope":"synthetic_research_recipe", "provenance":PROVENANCE,
+        "question":question, "fixture":fixture, "budget_units":budget_units,
+        "recipe":recipe, "inputs":inputs, "code":code, "environment":environment,
+        "policy":policy, "preflight":preflight,
+        "execution_admission":{"scope":"explicit_builtin_synthetic_recipe", "units_per_attempt":1,
+            "requires_store_approval_and_budget_reservation":true,
+            "question_role":"provenance_only_does_not_change_embedded_calculation",
+            "scientific_execution_permitted":false,
+            "reason":"A fixed engineering regression can exercise blocked cases; scientific preflight remains unchanged."},
+        "synthetic_only":true, "research_validated":false, "deployment_permitted":false}),
+    )
+}
+
+/// Execute only the current binary's exact embedded recipe, never archived arbitrary data.
+/// The caller must enforce identity, approval, budget reservation and attempt persistence.
+pub fn execute(frozen: &Value) -> Result<Value> {
+    ensure!(
+        serde_json::to_vec(frozen)?.len() <= 256 * 1024,
+        "research definition too large"
+    );
+    let question = frozen["question"]
+        .as_str()
+        .context("missing research question")?;
+    let fixture = frozen["fixture"]
+        .as_str()
+        .context("missing research fixture")?;
+    let budget = frozen["budget_units"]
+        .as_u64()
+        .context("missing research budget")?;
+    let current = definition(question, fixture, budget)?;
+    ensure!(
+        *frozen == current,
+        "frozen research definition drift or corruption"
+    );
+    let recipe = recipe(fixture)?;
+    let bytes: Vec<_> = recipe
+        .documents
+        .iter()
+        .map(|doc| doc.content.as_bytes())
+        .collect();
+    let receipt = if fixture == "portfolio_v1" {
+        let rosters = bytes[1..4]
+            .iter()
+            .map(|bytes| bytes.to_vec())
+            .collect::<Vec<_>>();
+        asof::portfolio::evaluate(bytes[0], &rosters, bytes[4], bytes[5])?
+    } else {
+        asof::pit_ic::evaluate(bytes[0], bytes[1], bytes[2], bytes[3])?
+    };
+    ensure!(
+        matches!(receipt["status"].as_str(), Some("computed" | "blocked"))
+            && receipt["synthetic_only"] == true
+            && receipt["research_validated"] == false
+            && receipt["deployment_permitted"] == false,
+        "unexpected calculator receipt"
+    );
+    if receipt["status"] == "computed" && fixture != "portfolio_v1" {
+        let versions = &receipt["calculation"]["runtime"];
+        ensure!(
+            *versions == current["environment"]["declared_versions"],
+            "actual worker runtime version drift"
+        );
+        ensure!(
+            receipt["calculation"]["engine_commit"] == QLIB_COMMIT,
+            "actual worker source pin drift"
+        );
+    }
+    // Preserve the calculator receipt byte-for-byte at the Value level. The caller's
+    // attempt manifest binds this receipt to the frozen definition and its preflight.
+    Ok(receipt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frozen_manifest_round_trips_and_preserves_unknown_scientific_gates() {
+        let definition = definition("Check the fixed PIT recipe", "pit_ic_v1", 2).unwrap();
+        assert_eq!(
+            definition,
+            serde_json::from_slice::<Value>(&serde_json::to_vec(&definition).unwrap()).unwrap()
+        );
+        assert_eq!(
+            definition["preflight"]["receipt"]["contract_status"],
+            "blocked"
+        );
+        assert_eq!(definition["preflight"]["receipt"]["validated"], false);
+        assert_eq!(definition["inputs"]["documents"][0]["content"], PIT_QUERY);
+        assert_eq!(
+            definition["inputs"]["documents"][2]["sha256"],
+            policy::hash(PIT_SCORES.as_bytes())
+        );
+    }
+
+    #[test]
+    fn changed_or_corrupt_manifest_is_rejected_before_calculation() {
+        let original = definition("Fixed recipe", "pit_ic_v1", 1).unwrap();
+        for pointer in [
+            "/inputs/documents/0/content",
+            "/code/manifest/executable/sha256",
+            "/environment/declared_versions/python",
+            "/policy/sha256",
+            "/preflight/receipt/contract_status",
+            "/recipe/manifest/transformation",
+        ] {
+            let mut changed = original.clone();
+            *changed.pointer_mut(pointer).unwrap() = json!("corrupt");
+            assert!(execute(&changed).is_err(), "{pointer}");
+        }
+        let mut extra = original;
+        extra["arbitrary_command"] = json!("not_allowed");
+        assert!(execute(&extra).is_err());
+        let mut changed_budget = definition("Fixed recipe", "pit_ic_v1", 1).unwrap();
+        changed_budget["budget_units"] = json!(2);
+        assert!(execute(&changed_budget).is_err());
+    }
+
+    #[test]
+    fn embedded_late_recipe_blocks_without_calling_qlib() {
+        let frozen = definition("Exercise late evidence", "pit_ic_late_v1", 1).unwrap();
+        let receipt = execute(&frozen).unwrap();
+        assert_eq!(receipt["status"], "blocked");
+        assert_eq!(receipt["block"]["stage"], "score");
+        assert_eq!(receipt["calculation"], Value::Null);
+        assert_eq!(frozen["preflight"]["receipt"]["contract_status"], "blocked");
+    }
+
+    #[test]
+    fn existing_pit_and_portfolio_calculators_produce_unchanged_results() {
+        let frozen = definition("Fixed PIT calculation", "pit_ic_v1", 2).unwrap();
+        let wrapped = execute(&frozen).unwrap();
+        let direct = asof::pit_ic::evaluate(
+            PIT_QUERY.as_bytes(),
+            PIT_ROSTER.as_bytes(),
+            PIT_SCORES.as_bytes(),
+            PIT_PRICES.as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(wrapped, direct);
+        assert_eq!(wrapped["calculation"]["runtime"], runtime_versions());
+        assert_eq!(frozen["preflight"]["receipt"]["contract_status"], "blocked");
+        let portfolio =
+            execute(&definition("Fixed portfolio calculation", "portfolio_v1", 1).unwrap())
+                .unwrap();
+        assert_eq!(portfolio["status"], "computed");
+        assert_eq!(portfolio["result"]["ending_cash_minor"], 2070);
+        assert_eq!(portfolio["result"]["runtime"], Value::Null);
+        let recipe = recipe("portfolio_v1").unwrap();
+        let documents: Vec<_> = recipe
+            .documents
+            .iter()
+            .map(|doc| doc.content.as_bytes())
+            .collect();
+        let rosters = documents[1..4]
+            .iter()
+            .map(|bytes| bytes.to_vec())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            portfolio,
+            asof::portfolio::evaluate(documents[0], &rosters, documents[4], documents[5]).unwrap()
+        );
+    }
+
+    #[test]
+    fn only_bounded_questions_budgets_and_named_recipes_are_accepted() {
+        for fixture in ["", "../pit_ic_v1", "native_agent"] {
+            assert!(definition("q", fixture, 1).is_err());
+        }
+        for budget in [0, 11, u64::MAX] {
+            assert!(definition("q", "pit_ic_v1", budget).is_err());
+        }
+        for question in [
+            "".to_owned(),
+            " ".to_owned(),
+            "x\0y".to_owned(),
+            "x".repeat(2001),
+        ] {
+            assert!(definition(&question, "pit_ic_v1", 1).is_err());
+        }
+    }
+}

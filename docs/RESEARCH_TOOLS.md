@@ -83,3 +83,5 @@ It starts an ephemeral App Server thread with an isolated profile and the same M
 registration, discovers both tools and calls each. It never sends a model turn.
 The Site workspace text runner continues to enforce its existing tool-use policy.
 The receipt records the scope and versions actually tested. [Verification receipt](evidence/research-mcp.synthetic.json)
+
+An optional owner-scoped grant adds `submit_research` and `get_run_status` for persisted synthetic runs. The user reviews the definition and approves attempts in the research workspace. [Recoverable runs](RESEARCH_RUNS.md)

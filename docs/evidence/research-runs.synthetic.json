@@ -1,0 +1,145 @@
+{
+  "milestone": "P0-C",
+  "date": "2026-12-10",
+  "timezone": "Asia/Shanghai",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "SYNTHETIC ONLY",
+  "base_commit": "7c1c7ad853f89630458243dcd314e1bc01396a36",
+  "source_sha256": {
+    ".codex/config.toml": "9bb69f6c75831ffa9f38ac5abe22d5ffaa11a4ff1a4e58ce0a31d9b0560a0e16",
+    "integrations/research_mcp/server.py": "97f40431890a96ceb50ce650d7f98e89a1e559952f8d0b89e89641a0f0140f33",
+    "site/app/api/research-runs/[id]/approve/route.ts": "94b66ab3c2dc334dd7b792c567e15bb4062c921c4d38f1d976629df1b1d896fe",
+    "site/app/api/research-runs/[id]/route.ts": "5c6a268daf70f1343232d08ebd41888851e65210ef2796c3f1b9338421e2e6c5",
+    "site/app/api/research-runs/route.ts": "aa166b590ff4eeea5502525e88d2c938d0c801d259c45e810340ef905d7a015b",
+    "site/app/api/research-runs/service.ts": "13b0e8d95de752bae6cb2610086661b47a5f577d26e90b4bbbdb07986d7e06f3",
+    "site/app/research-runs/page.tsx": "bb4f9a9c65f926a95a1aaa4de9b714e1421dca8713258c4b3743034271043807",
+    "site/app/research-runs/research-runs.css": "43b5a015139efdf1c9965abb2ab217a86c97ad22a94fc47ef0d0accbd9a2a01e",
+    "site/app/research-workspace/page.tsx": "fee0d772c29da119a7747cbf29c77d46b9b04dabeae7a9aa69d45aa6d25dabf2",
+    "site/lib/research-run-contract.ts": "be6db9554b5b95cb42b09fdbc4ea2f25ecf63dfda43320c4ac8d91fe0972989c",
+    "site/lib/workspace-proxy.ts": "c33d6c927c8843b2593e968429f744e82167b7366c3a027f50cf0afb30ac6ba1",
+    "site/tests/research-runs.test.mjs": "e1fc0f1f4651c7e0a268101302cad720262359614821e638a1b39248c49dbef0",
+    "src/lib.rs": "8ac90a36c8f9f64b803d28bc15804469e5933ed4668c4fc448313eeb59359554",
+    "src/main.rs": "220a43e297e2cede860b7cdf8f86c45a4dfb560b5e314f5d3e46645494ce734c",
+    "src/research_fixtures.rs": "352fa06158a007b6b43a8be91eeea820ad92ab9c1ef6997b99104ed9a97e406b",
+    "src/research_runs.rs": "38cb0ba111f01bd240955d2ea6470346a39f03b4824bb1b5bc7c5d81cfbc0a55",
+    "src/research_service.rs": "3691a4ef48efff223072ff1cdcd6075fb29abd878d8954309d203fce0b6489c2",
+    "src/workspace.rs": "0e41b414bf9467dbbf01cd7aa61b168e4228dae0dfd3f6690e75e0afbe66f83d",
+    "tests/codex_mcp_smoke.py": "278757f4043920fc8e8542db430148cab0b5e06f8bdf9bf1e878bef6b1e35316",
+    "tests/research_runs_http.py": "aedd57c1967abea3da3a712b167fe917840d8ad88c559cbec2776f1bb3254d22",
+    "tests/research_runs_site_smoke.mjs": "f59790ff4afbfafda161956dc566efd1697fc8b0d48139eee6e565b2acb5356e",
+    "tests/test_research_run_tools.py": "436429ae60d14333f22ff2d3f61914408970f5c3135e0253ee8f142db13c4c1f"
+  },
+  "release_binary_sha256": "fa3102fc8548c50fe3d2155ec96de3551660c71db3e5a89ab5585975620fef6e",
+  "tests": {
+    "rust": {
+      "command": "cargo test --locked --offline",
+      "passed": 171,
+      "tests_in_new_modules_passed": 16,
+      "release_build": "cargo build --release --locked --offline"
+    },
+    "http": {
+      "command": "python3 -I -B tests/research_runs_http.py",
+      "passed": 7,
+      "cases": [
+        "test_agent_grant_can_submit_and_read_its_owner_but_never_approve",
+        "test_concurrent_research_lock_and_foreign_state_are_refused",
+        "test_hard_shutdown_while_running_preserves_interruption_and_retry_cas",
+        "test_late_fixture_is_retained_as_blocked_without_starting_python",
+        "test_pit_result_approval_owner_and_idempotency",
+        "test_portfolio_result_terminal_receipt_and_key_survive_actual_restart",
+        "test_worker_failure_is_retained_without_automatic_retry_or_refund"
+      ],
+      "active_process_failure": {
+        "signal": "SIGKILL",
+        "after_restart": "interrupted",
+        "original_spent_units": 1,
+        "concurrent_retries": 2,
+        "successful_total_attempts_created_by_retries": 1,
+        "final_total_spent_units": 2,
+        "original_failure_preserved": true
+      },
+      "calculator_comparisons": [
+        "PIT IC full receipt and independent Pearson/rank comparison",
+        "portfolio full CLI receipt and independent net return/drawdown comparison"
+      ]
+    },
+    "compiled_site_browser_codex": {
+      "command": "node tests/research_runs_site_smoke.mjs /path/to/alpha-lab /path/to/built/site --codex",
+      "observed": {
+        "scope": "local_synthetic_compiled_site",
+        "unauthenticated_status": 401,
+        "foreign_origin_status": 403,
+        "real_rust_upstream": true,
+        "approved_run_completed": true,
+        "codex_submission_approved_in_browser": true,
+        "browser_sandbox": true,
+        "mobile_overflow": false,
+        "platform_login_verified": false
+      },
+      "network": "Only loopback. A fixture ingress supplies the principal. The Worker outbound test binding forwards the fixed HTTPS origin to the real Rust HTTP process.",
+      "coverage": [
+        "UI submit and explicit owner approval",
+        "retrieve after page reload",
+        "Codex App Server registration, submit_research and get_run_status via SDK stdio",
+        "independent browser approval of that same agent-submitted run",
+        "repeat submission and read through a new App Server session spend one unit total"
+      ]
+    },
+    "site": {
+      "focused_tests_passed": 43,
+      "production_mode_local_build": "passed",
+      "changed_module_eslint": "passed",
+      "full_typescript": {
+        "passed": false,
+        "existing_diagnostics": 19,
+        "output_byte_identical_to_baseline": true
+      }
+    },
+    "related_regressions": {
+      "run_mcp_sdk": 2,
+      "catalog_transport": 4,
+      "legacy_compute_mcp_sdk": 7,
+      "persisted_catalog_mcp": 7,
+      "catalog_logical_data_unchanged": true,
+      "legacy_rust_bridge_site_contract": 15,
+      "default_codex_inventory": [
+        "research_pit_ic",
+        "research_portfolio_replay"
+      ],
+      "catalog_only_codex_inventory": [
+        "get_factor",
+        "get_replay_evidence",
+        "research_pit_ic",
+        "research_portfolio_replay",
+        "search_factors"
+      ]
+    }
+  },
+  "site_baseline": {
+    "archive_sha256": "cf15355693637982900a5e1de502a98a0f97eadb70a917283f028d57edb7fac3",
+    "prior_site_files_compared": 151,
+    "changed_preexisting_paths": [
+      "site/app/research-workspace/page.tsx",
+      "site/lib/workspace-proxy.ts"
+    ]
+  },
+  "dependencies": {
+    "mcp": "1.29.0",
+    "httpx": "0.28.1",
+    "node": "v24.22.3",
+    "python": "3.12.14",
+    "codex": "codex-cli 0.172.0-alpha.2"
+  },
+  "limits": {
+    "remote_site_deployment": false,
+    "production_login_verified": false,
+    "production_databases_accessed": false,
+    "model_turns": 0,
+    "live_research_run": false,
+    "monetary_spend": 0,
+    "scientific_adoption": false,
+    "research_input": "three fixed embedded recipes; the question labels the run",
+    "environment_coverage": "PIT worker checks reported runtime versions; portfolio dependency versions are declared only",
+    "units": "claimed synthetic invocations, including interrupted and failed claims"
+  }
+}

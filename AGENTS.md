@@ -79,3 +79,7 @@ model calls, paid APIs, data acquisition, formal Register writes or deployment.
 - Do not claim originality or superiority without a controlled baseline and independent
   holdout. Record attempts, failures, retries and costs. Prior receipts remain historical;
   report this increment's actual checks separately from implementation and delivery.
+
+### Recoverable synthetic research runs
+
+The opt-in P0-C service executes only the embedded Rust/Qlib recipes after a digest-bound owner approval. Keep its workspace and research directories separate from existing state. A project MCP grant permits submitting and reading its owner's runs. A claimed, interrupted attempt consumes its original invocation unit and requires an explicit new approval before retry. Preserve its manifest and the scientific preflight outcome. [Run contract](docs/RESEARCH_RUNS.md)

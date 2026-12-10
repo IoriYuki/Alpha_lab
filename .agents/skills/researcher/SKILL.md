@@ -27,3 +27,9 @@ If the catalog tools are unavailable, report that the session lacks a catalog co
 
 The role name is not a model selection. Native role files inherit the host model.
 The synthetic process backend is deterministic and does not execute this skill as an LLM.
+
+For a recoverable synthetic run, submit a named fixture with a bounded invocation
+budget and an idempotency key. Retain the run ID and definition digest. On retry
+of a lost submission use the same key and exact request. Retrieve the outcome by
+ID, including prior failures and consumed units. Only the owner may approve a
+reviewed attempt through the Site. [Run contract](../../../docs/RESEARCH_RUNS.md)

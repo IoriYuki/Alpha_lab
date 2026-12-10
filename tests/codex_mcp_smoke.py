@@ -15,10 +15,13 @@ TOOLS = {"research_pit_ic", "research_portfolio_replay"}
 CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
 
 
-async def verify(profile, project, catalog_fixture):
+async def verify(profile, project, catalog_fixture, run_key):
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if catalog_fixture:
         for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
+            env[name] = os.environ[name]
+    if run_key:
+        for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN"):
             env[name] = os.environ[name]
     process = await asyncio.create_subprocess_exec(
         "codex", "app-server", "--listen", "stdio://",
@@ -63,6 +66,8 @@ async def verify(profile, project, catalog_fixture):
         inventory = await request("mcpServerStatus/list", {"threadId": thread, "serverName": "alphalab"})
         servers = [s for s in inventory["data"] if s["name"] == "alphalab"]
         expected = TOOLS | CATALOG_TOOLS if catalog_fixture else TOOLS
+        if run_key:
+            expected = expected | {"submit_research", "get_run_status"}
         if len(servers) != 1 or set(servers[0]["tools"]) != expected:
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
 
@@ -95,7 +100,18 @@ async def verify(profile, project, catalog_fixture):
             assert search["catalog_id"] == factor["catalog_id"] == replay["catalog_id"]
             assert factor["factor"]["factor_ref"] == ref
             assert replay["evidence"]["factor_ref"] == ref and replay["evidence"]["day"] == day
-        print(json.dumps({"tools": sorted(expected), "pearson_ic": calc["periods"][0]["pearson_ic"],
+        run_summary = {}
+        if run_key:
+            submitted = await call("submit_research", {
+                "idempotency_key": run_key, "question": "Recover the synthetic portfolio calculation.",
+                "fixture": "portfolio_v1", "budget_units": 1,
+            })
+            saved = await call("get_run_status", {"run_id": submitted["run_id"]})
+            assert saved["run_id"] == submitted["run_id"]
+            assert saved["definition_sha256"] == submitted["definition_sha256"]
+            assert saved["research_validated"] is False and saved["deployment_permitted"] is False
+            run_summary = {k: saved[k] for k in ("run_id", "definition_sha256", "status", "budget")}
+        print(json.dumps({"tools": sorted(expected), **run_summary, "pearson_ic": calc["periods"][0]["pearson_ic"],
                           "ending_cash_minor": result["ending_cash_minor"], "max_drawdown": result["max_drawdown"]}))
     finally:
         process.stdin.close()
@@ -110,6 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog-fixture", nargs=2, metavar=("KEYWORD", "DAY"),
                         help="Also query an explicitly configured local synthetic catalog")
+    parser.add_argument("--run-fixture", metavar="IDEMPOTENCY_KEY", help="Submit/read a synthetic run in the configured isolated service")
     args = parser.parse_args()
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
@@ -126,7 +143,7 @@ def main():
         ]
         config += [f"{k} = {json.dumps(v)}" for k, v in registration.items()]
         (profile / "config.toml").write_text("\n".join(config) + "\n")
-        asyncio.run(verify(profile, project, args.catalog_fixture))
+        asyncio.run(verify(profile, project, args.catalog_fixture, args.run_fixture))
 
 
 if __name__ == "__main__":

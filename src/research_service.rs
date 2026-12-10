@@ -1,0 +1,399 @@
+//! Opt-in host for a separate, local synthetic research-run ledger.
+use crate::{
+    policy::{hash, id},
+    research_runs,
+    store::{safe_absolute, secure_read},
+    workspace::{owner_valid, valid_id, write_new},
+};
+use anyhow::{bail, ensure, Context, Result};
+use rusqlite::{params, Connection, OpenFlags};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, File},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
+    },
+    path::{Path, PathBuf},
+    sync::mpsc::{self, RecvTimeoutError, SyncSender},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+use subtle::ConstantTimeEq;
+
+pub(crate) const ENDPOINT: &str = "/v1/workspace/research/runs";
+const FORMAT: &str = "alphalab-synthetic-research-runs-v1";
+const DATABASE: &str = "runs.sqlite3";
+const GRANT: &str = "research-agent-grant.json";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentGrant {
+    owner: String,
+    token: String,
+}
+
+pub(crate) struct ResearchService {
+    db: Connection,
+    grant: Option<AgentGrant>,
+    wake: Option<SyncSender<()>>,
+    worker: Option<JoinHandle<Result<()>>>,
+    // Held for the full worker lifetime, including crash recovery and graceful shutdown.
+    _directory_lock: File,
+}
+
+fn check_files(root: &Path) -> Result<()> {
+    for name in [
+        DATABASE,
+        "runs.sqlite3-journal",
+        "runs.sqlite3-wal",
+        "runs.sqlite3-shm",
+        GRANT,
+    ] {
+        let path = safe_absolute(&root.join(name))?;
+        match fs::symlink_metadata(path) {
+            Ok(metadata) => ensure!(
+                metadata.is_file() && metadata.nlink() == 1,
+                "invalid research state file"
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
+fn connect(root: &Path) -> Result<Connection> {
+    check_files(root)?;
+    let db = Connection::open_with_flags(
+        root.join(DATABASE),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(Duration::from_secs(3))?;
+    db.execute_batch("PRAGMA foreign_keys=ON")?;
+    Ok(db)
+}
+
+pub(crate) fn separate_path(directory: &Path, workspace: &Path) -> Result<PathBuf> {
+    let root = safe_absolute(directory)?;
+    let workspace = safe_absolute(workspace)?;
+    ensure!(
+        !root.starts_with(&workspace) && !workspace.starts_with(&root),
+        "research state must be separate from workspace state"
+    );
+    for ancestor in root.ancestors() {
+        let name = ancestor
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        ensure!(
+            !["register", "formal_register", "formal-register"].contains(&name.as_str()),
+            "forbidden research state path"
+        );
+        if ["state-format.json", "workspace-format.json"]
+            .iter()
+            .any(|f| ancestor.join(f).exists())
+            || (ancestor != root && ancestor.join("research-run-format.json").exists())
+        {
+            bail!("isolated research state required");
+        }
+    }
+    Ok(root)
+}
+
+fn request_object<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T> {
+    ensure!(
+        body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{'),
+        "invalid_input"
+    );
+    serde_json::from_slice(body).map_err(|_| anyhow::anyhow!("invalid_input"))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Submission {
+    idempotency_key: String,
+    question: String,
+    fixture: String,
+    budget_units: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Approval {
+    definition_sha256: String,
+    #[serde(default, deserialize_with = "explicit_attempt")]
+    expected_attempt: Option<u64>,
+}
+
+fn explicit_attempt<'de, D: Deserializer<'de>>(
+    value: D,
+) -> std::result::Result<Option<u64>, D::Error> {
+    u64::deserialize(value).map(Some)
+}
+
+impl ResearchService {
+    pub(crate) fn start(
+        root: &Path,
+        workspace_token: &str,
+        agent_owner: Option<&str>,
+    ) -> Result<Self> {
+        ensure!(
+            agent_owner.is_none_or(owner_valid),
+            "invalid research agent owner"
+        );
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(root)?;
+        let lock = File::open(root)?;
+        ensure!(
+            lock.metadata()?.is_dir(),
+            "research state directory required"
+        );
+        ensure!(
+            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
+            "research state already served"
+        );
+        let marker_path = root.join("research-run-format.json");
+        let fresh = !marker_path.exists();
+        let gateway = hash(workspace_token.as_bytes());
+        let ident = if fresh {
+            ensure!(
+                fs::read_dir(root)?.next().is_none(),
+                "separate empty research directory required"
+            );
+            fs::set_permissions(root, fs::Permissions::from_mode(0o700))?;
+            write_new(&root.join(DATABASE), b"")?;
+            id()
+        } else {
+            let marker: Value = serde_json::from_slice(&secure_read(&marker_path)?)?;
+            let id = marker["id"]
+                .as_str()
+                .filter(|id| valid_id(id))
+                .context("invalid research state identity")?;
+            ensure!(
+                marker == json!({"format":FORMAT,"id":id,"workspace_sha256":gateway}),
+                "research state belongs to a different workspace or format"
+            );
+            id.to_owned()
+        };
+        let mut db = connect(root)?;
+        if fresh {
+            let tx = db.transaction()?;
+            tx.execute_batch("CREATE TABLE research_format (format TEXT NOT NULL, id TEXT NOT NULL, workspace_sha256 TEXT NOT NULL)")?;
+            tx.execute(
+                "INSERT INTO research_format VALUES (?,?,?)",
+                params![FORMAT, ident, gateway],
+            )?;
+            tx.execute_batch(research_runs::SCHEMA)?;
+            tx.commit()?;
+            write_new(
+                &marker_path,
+                &serde_json::to_vec(
+                    &json!({"format":FORMAT,"id":ident,"workspace_sha256":gateway}),
+                )?,
+            )?;
+            lock.sync_all()?;
+        }
+        let matches: i64 = db.query_row(
+            "SELECT COUNT(*) FROM research_format WHERE format=? AND id=? AND workspace_sha256=?",
+            params![FORMAT, ident, gateway],
+            |r| r.get(0),
+        )?;
+        ensure!(matches == 1, "research database identity mismatch");
+        let grant = if let Some(owner) = agent_owner {
+            let path = root.join(GRANT);
+            if !path.exists() {
+                write_new(
+                    &path,
+                    &serde_json::to_vec(&json!({"owner":owner,"token":format!("{}{}",id(),id())}))?,
+                )?;
+                lock.sync_all()?;
+            }
+            let grant: AgentGrant = serde_json::from_slice(&secure_read(&path)?)?;
+            ensure!(
+                grant.owner == owner
+                    && grant.token.len() == 64
+                    && grant.token.bytes().all(|c| c.is_ascii_hexdigit())
+                    && grant.token != workspace_token,
+                "invalid research agent grant or owner changed"
+            );
+            Some(grant)
+        } else {
+            None
+        };
+        research_runs::recover(&mut db)?;
+        let mut worker_db = connect(root)?;
+        let (wake, receiver) = mpsc::sync_channel(1);
+        let worker = thread::spawn(move || -> Result<()> {
+            loop {
+                while research_runs::perform_next(&mut worker_db)? {}
+                match receiver.recv_timeout(Duration::from_secs(1)) {
+                    Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                }
+            }
+        });
+        Ok(Self {
+            db,
+            grant,
+            wake: Some(wake),
+            worker: Some(worker),
+            _directory_lock: lock,
+        })
+    }
+
+    pub(crate) fn agent_owner(&self, candidate: &str) -> Option<&str> {
+        self.grant
+            .as_ref()
+            .filter(|g| {
+                bool::from(
+                    hash(g.token.as_bytes())
+                        .as_bytes()
+                        .ct_eq(hash(candidate.as_bytes()).as_bytes()),
+                )
+            })
+            .map(|g| g.owner.as_str())
+    }
+
+    pub(crate) fn request(
+        &mut self,
+        owner: &str,
+        limited: bool,
+        method: &str,
+        path: &str,
+        body: &[u8],
+    ) -> Result<Value> {
+        if path == ENDPOINT {
+            ensure!(method == "POST", "method_not_allowed");
+            let submission: Submission = request_object(body)?;
+            return research_runs::submit(&mut self.db, owner, &serde_json::to_value(submission)?);
+        }
+        let subpath = path
+            .strip_prefix(ENDPOINT)
+            .and_then(|s| s.strip_prefix('/'))
+            .context("not_found")?;
+        let mut parts = subpath.split('/');
+        let id = parts
+            .next()
+            .filter(|id| valid_id(id))
+            .context("not_found")?;
+        match (parts.next(), parts.next()) {
+            (None, None) => {
+                ensure!(method == "GET", "method_not_allowed");
+                ensure!(body.is_empty(), "invalid_input");
+                research_runs::status(&self.db, owner, id)
+            }
+            (Some("approve"), None) => {
+                ensure!(!limited, "approval_not_granted");
+                ensure!(method == "POST", "method_not_allowed");
+                ensure!(
+                    self.worker.as_ref().is_some_and(|w| !w.is_finished()),
+                    "execution_disabled"
+                );
+                let approval: Approval = request_object(body)?;
+                ensure!(
+                    approval.definition_sha256.len() == 64
+                        && approval
+                            .definition_sha256
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                    "invalid_input"
+                );
+                let run = if let Some(previous) = approval.expected_attempt {
+                    research_runs::retry(
+                        &mut self.db,
+                        owner,
+                        id,
+                        &approval.definition_sha256,
+                        previous,
+                    )?
+                } else {
+                    research_runs::approve(&mut self.db, owner, id, &approval.definition_sha256)?
+                };
+                if let Some(wake) = &self.wake {
+                    let _ = wake.try_send(());
+                }
+                Ok(run)
+            }
+            _ => bail!("not_found"),
+        }
+    }
+}
+
+impl Drop for ResearchService {
+    fn drop(&mut self) {
+        drop(self.wake.take());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn validates_unambiguous_submission_and_retry_envelopes() {
+        assert!(request_object::<Submission>(br#"{"idempotency_key":"k","question":"q","fixture":"pit_ic_v1","fixture":"portfolio_v1","budget_units":1}"#).is_err());
+        assert!(request_object::<Approval>(
+            br#"{"definition_sha256":"hash","expected_attempt":null}"#
+        )
+        .is_err());
+        assert!(request_object::<Approval>(br#"["hash",2]"#).is_err());
+        assert_eq!(
+            request_object::<Approval>(br#"{"definition_sha256":"hash","expected_attempt":2}"#)
+                .unwrap()
+                .expected_attempt,
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn rejects_overlapping_foreign_and_linked_state_before_creating_a_database() {
+        let scratch = tempdir().unwrap();
+        let ws = scratch.path().join("workspace");
+        assert!(separate_path(&ws, &ws).is_err());
+        assert!(separate_path(scratch.path(), &ws).is_err());
+        assert!(separate_path(&ws.join("runs"), &ws).is_err());
+        assert!(separate_path(&scratch.path().join("Register/state"), &ws).is_err());
+        let state = scratch.path().join("old");
+        fs::create_dir(&state).unwrap();
+        let original = state.join("state.sqlite3");
+        fs::write(&original, b"preserved older format").unwrap();
+        assert!(ResearchService::start(&state, "gateway", None).is_err());
+        assert_eq!(fs::read(&original).unwrap(), b"preserved older format");
+        assert_eq!(fs::read_dir(&state).unwrap().count(), 1);
+        let symlink = scratch.path().join("link");
+        std::os::unix::fs::symlink(&state, &symlink).unwrap();
+        assert!(separate_path(&symlink, &ws).is_err());
+    }
+
+    #[test]
+    fn an_existing_grant_cannot_be_reassigned_or_used_from_another_gateway() {
+        let scratch = tempdir().unwrap();
+        let root = scratch.path().join("runs");
+        let gateway = "local-gateway-secret";
+        let service = ResearchService::start(&root, gateway, Some("alpha")).unwrap();
+        let grant: AgentGrant =
+            serde_json::from_slice(&fs::read(root.join(GRANT)).unwrap()).unwrap();
+        assert_eq!(service.agent_owner(&grant.token), Some("alpha"));
+        assert_eq!(service.agent_owner(gateway), None);
+        assert!(ResearchService::start(&root, gateway, None).is_err());
+        drop(service);
+        let db_before = fs::read(root.join(DATABASE)).unwrap();
+        assert!(ResearchService::start(&root, "different-gateway", Some("alpha")).is_err());
+        assert!(ResearchService::start(&root, gateway, Some("beta")).is_err());
+        assert_eq!(fs::read(root.join(DATABASE)).unwrap(), db_before);
+        let disabled = ResearchService::start(&root, gateway, None).unwrap();
+        assert_eq!(disabled.agent_owner(&grant.token), None);
+        drop(disabled);
+        let enabled = ResearchService::start(&root, gateway, Some("alpha")).unwrap();
+        assert_eq!(enabled.agent_owner(&grant.token), Some("alpha"));
+    }
+}

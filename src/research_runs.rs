@@ -1,0 +1,861 @@
+//! Durable synthetic research runs. The caller owns format validation and the service lock.
+use crate::{policy, research_fixtures};
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde_json::{json, Value};
+
+const OWNER_LIMIT: u64 = 10;
+const APPROVAL_TTL: u64 = 300;
+const LEASE_TTL: u64 = 60;
+const MAX_DOCUMENT: usize = 1_048_576;
+const MAX_RUNS_PER_OWNER: u64 = 1000;
+// Retention bound, distinct from paid/consumed work. Expired approvals cost no unit.
+const MAX_ATTEMPTS: u64 = 30;
+
+pub const SCHEMA: &str = r#"
+CREATE TABLE runs(
+ id TEXT PRIMARY KEY,owner TEXT NOT NULL,idem TEXT NOT NULL,request_sha256 TEXT NOT NULL,
+ definition TEXT NOT NULL,digest TEXT NOT NULL,limit_units INTEGER NOT NULL CHECK(limit_units BETWEEN 1 AND 10),
+ status TEXT NOT NULL CHECK(status IN ('awaiting_approval','queued','running','succeeded','blocked','failed','interrupted')),
+ created INTEGER NOT NULL,updated INTEGER NOT NULL,active_attempt INTEGER,lease TEXT,started INTEGER,deadline INTEGER,
+ UNIQUE(owner,idem));
+CREATE INDEX runs_owner ON runs(owner);
+CREATE TABLE run_approvals(
+ run_id TEXT NOT NULL REFERENCES runs(id),attempt INTEGER NOT NULL,retry_of INTEGER,
+ document TEXT NOT NULL,sha256 TEXT NOT NULL,PRIMARY KEY(run_id,attempt),UNIQUE(run_id,retry_of));
+CREATE TABLE run_attempts(
+ run_id TEXT NOT NULL REFERENCES runs(id),attempt INTEGER NOT NULL,spent_units INTEGER NOT NULL CHECK(spent_units IN (0,1)),
+ manifest TEXT NOT NULL,sha256 TEXT NOT NULL,result TEXT,PRIMARY KEY(run_id,attempt));
+CREATE TABLE events(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,run_id TEXT NOT NULL REFERENCES runs(id),document TEXT NOT NULL,
+ previous_sha256 TEXT,sha256 TEXT NOT NULL);
+CREATE INDEX events_run ON events(run_id,seq);
+CREATE TRIGGER runs_definition_immutable BEFORE UPDATE ON runs
+ WHEN NEW.id!=OLD.id OR NEW.owner!=OLD.owner OR NEW.idem!=OLD.idem OR NEW.request_sha256!=OLD.request_sha256
+ OR NEW.definition!=OLD.definition OR NEW.digest!=OLD.digest OR NEW.limit_units!=OLD.limit_units OR NEW.created!=OLD.created
+ BEGIN SELECT RAISE(ABORT,'immutable_definition'); END;
+CREATE TRIGGER runs_no_delete BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT,'immutable_run'); END;
+CREATE TRIGGER approvals_no_update BEFORE UPDATE ON run_approvals BEGIN SELECT RAISE(ABORT,'immutable_approval'); END;
+CREATE TRIGGER approvals_no_delete BEFORE DELETE ON run_approvals BEGIN SELECT RAISE(ABORT,'immutable_approval'); END;
+CREATE TRIGGER attempts_no_update BEFORE UPDATE ON run_attempts BEGIN SELECT RAISE(ABORT,'immutable_attempt'); END;
+CREATE TRIGGER attempts_no_delete BEFORE DELETE ON run_attempts BEGIN SELECT RAISE(ABORT,'immutable_attempt'); END;
+CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'immutable_event'); END;
+CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT,'immutable_event'); END;
+"#;
+
+#[derive(Clone)]
+struct Run {
+    id: String,
+    owner: String,
+    definition: Value,
+    digest: String,
+    limit: u64,
+    status: String,
+    created: u64,
+    updated: u64,
+    active: Option<u64>,
+    lease: Option<String>,
+    started: Option<u64>,
+    deadline: Option<u64>,
+}
+
+fn now() -> u64 {
+    policy::now() as u64
+}
+fn identifier(value: &str, maximum: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= maximum
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
+}
+fn run_id(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+fn number(value: &Value, field: &str) -> Result<u64> {
+    value[field].as_u64().context("integrity_failed")
+}
+fn document(raw: &str, sha: &str) -> Result<Value> {
+    ensure!(
+        raw.len() <= MAX_DOCUMENT && policy::hash(raw.as_bytes()) == sha,
+        "integrity_failed"
+    );
+    serde_json::from_str(raw).map_err(|_| anyhow::anyhow!("integrity_failed"))
+}
+fn load(db: &Connection, owner: &str, id: &str) -> Result<Run> {
+    ensure!(identifier(owner, 200) && run_id(id), "not_found");
+    let row = db.query_row(
+        "SELECT definition,digest,limit_units,status,created,updated,active_attempt,lease,started,deadline FROM runs WHERE id=? AND owner=?",
+        params![id,owner], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,u64>(2)?,r.get::<_,String>(3)?,
+            r.get::<_,u64>(4)?,r.get::<_,u64>(5)?,r.get::<_,Option<u64>>(6)?,r.get::<_,Option<String>>(7)?,
+            r.get::<_,Option<u64>>(8)?,r.get::<_,Option<u64>>(9)?)))
+        .optional()?.context("not_found")?;
+    let definition = document(&row.0, &row.1)?;
+    ensure!(
+        definition["budget_units"].as_u64() == Some(row.2) && (1..=10).contains(&row.2),
+        "integrity_failed"
+    );
+    Ok(Run {
+        id: id.into(),
+        owner: owner.into(),
+        definition,
+        digest: row.1,
+        limit: row.2,
+        status: row.3,
+        created: row.4,
+        updated: row.5,
+        active: row.6,
+        lease: row.7,
+        started: row.8,
+        deadline: row.9,
+    })
+}
+fn approvals(db: &Connection, run: &Run) -> Result<Vec<(Value, String)>> {
+    let mut statement = db.prepare("SELECT attempt,document,sha256,retry_of FROM run_approvals WHERE run_id=? ORDER BY attempt")?;
+    let rows = statement
+        .query_map([&run.id], |r| {
+            Ok((
+                r.get::<_, u64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<u64>>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, (attempt, raw, sha, retry_of))| {
+            let value = document(&raw, &sha)?;
+            ensure!(
+                attempt == index as u64 + 1
+                    && value["attempt"] == attempt
+                    && value["run_id"] == run.id
+                    && value["owner"] == run.owner
+                    && value["definition_sha256"] == run.digest
+                    && value["retry_of"] == json!(retry_of)
+                    && number(&value, "expires_at")?
+                        == number(&value, "approved_at")? + APPROVAL_TTL,
+                "integrity_failed"
+            );
+            Ok((value, sha))
+        })
+        .collect()
+}
+fn event(db: &Connection, run: &Run, action: &str, attempt: u64, at: u64) -> Result<()> {
+    let previous: Option<String> = db
+        .query_row(
+            "SELECT sha256 FROM events WHERE run_id=? ORDER BY seq DESC LIMIT 1",
+            [&run.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let value = json!({"run_id":run.id,"definition_sha256":run.digest,"action":action,"attempt":attempt,"at":at});
+    let sha = policy::digest(&json!({"previous":previous,"event":value}));
+    db.execute(
+        "INSERT INTO events(run_id,document,previous_sha256,sha256) VALUES (?,?,?,?)",
+        params![run.id, policy::canonical(&value), previous, sha],
+    )?;
+    Ok(())
+}
+fn check_events(db: &Connection, run: &Run) -> Result<()> {
+    let mut statement = db.prepare(
+        "SELECT document,previous_sha256,sha256 FROM events WHERE run_id=? ORDER BY seq",
+    )?;
+    let mut rows = statement.query([&run.id])?;
+    let mut previous: Option<String> = None;
+    let mut count = 0;
+    while let Some(row) = rows.next()? {
+        let raw: String = row.get(0)?;
+        ensure!(raw.len() <= MAX_DOCUMENT, "integrity_failed");
+        let value: Value =
+            serde_json::from_str(&raw).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+        let saved: Option<String> = row.get(1)?;
+        let sha: String = row.get(2)?;
+        ensure!(
+            saved == previous
+                && value["run_id"] == run.id
+                && value["definition_sha256"] == run.digest
+                && sha == policy::digest(&json!({"previous":previous,"event":value})),
+            "integrity_failed"
+        );
+        previous = Some(sha);
+        count += 1;
+    }
+    ensure!(count > 0, "integrity_failed");
+    Ok(())
+}
+fn usage(db: &Connection, owner: &str, id: Option<&str>) -> Result<(u64, u64)> {
+    let (reserved,running):(u64,u64)=db.query_row(
+        "SELECT COALESCE(SUM(status='queued'),0),COALESCE(SUM(status='running'),0) FROM runs WHERE owner=? AND (? IS NULL OR id=?)",
+        params![owner,id,id], |r|Ok((r.get(0)?,r.get(1)?)))?;
+    let finished:u64=db.query_row(
+        "SELECT COALESCE(SUM(a.spent_units),0) FROM run_attempts a JOIN runs r ON r.id=a.run_id WHERE r.owner=? AND (? IS NULL OR r.id=?)",
+        params![owner,id,id],|r|r.get(0))?;
+    Ok((reserved, finished + running))
+}
+fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Value> {
+    let run = load(db, owner, id)?;
+    let approvals = approvals(db, &run)?;
+    let mut statement=db.prepare("SELECT attempt,spent_units,manifest,sha256,result FROM run_attempts WHERE run_id=? ORDER BY attempt")?;
+    let rows = statement
+        .query_map([id], |r| {
+            Ok((
+                r.get::<_, u64>(0)?,
+                r.get::<_, u64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut attempts = Vec::new();
+    for (index, (attempt, spent, raw, sha, result_raw)) in rows.into_iter().enumerate() {
+        let (approval, approval_sha) = approvals.get(index).context("integrity_failed")?;
+        let manifest = document(&raw, &sha)?;
+        ensure!(
+            attempt == index as u64 + 1
+                && manifest["attempt"] == attempt
+                && manifest["run_id"] == id
+                && manifest["definition_sha256"] == run.digest
+                && manifest["approval_sha256"] == *approval_sha
+                && manifest["approved_at"] == approval["approved_at"]
+                && manifest["work_units"] == spent
+                && manifest["research_validated"] == false
+                && manifest["deployment_permitted"] == false,
+            "integrity_failed"
+        );
+        let result = match result_raw {
+            Some(raw) => document(
+                &raw,
+                manifest["result_sha256"]
+                    .as_str()
+                    .context("integrity_failed")?,
+            )?,
+            None => {
+                ensure!(manifest["result_sha256"].is_null(), "integrity_failed");
+                Value::Null
+            }
+        };
+        attempts.push(json!({"attempt":attempt,"status":manifest["status"],"approved_at":manifest["approved_at"],
+            "started_at":manifest["started_at"],"finished_at":manifest["finished_at"],"spent_units":spent,
+            "result":result,"manifest":manifest,"manifest_sha256":sha}));
+    }
+    let active = if let Some(attempt) = run.active {
+        ensure!(
+            attempt == approvals.len() as u64 && attempt == attempts.len() as u64 + 1,
+            "integrity_failed"
+        );
+        let approval = &approvals.last().context("integrity_failed")?.0;
+        ensure!(
+            (run.status == "queued"
+                && run.started.is_none()
+                && run.lease.is_none()
+                && run.deadline.is_none())
+                || (run.status == "running"
+                    && run.started.is_some()
+                    && run.lease.is_some()
+                    && run.deadline.is_some()),
+            "integrity_failed"
+        );
+        json!({"attempt":attempt,"approved_at":approval["approved_at"],"approval_expires_at":approval["expires_at"],"started_at":run.started})
+    } else {
+        ensure!(
+            approvals.len() == attempts.len()
+                && run.started.is_none()
+                && run.lease.is_none()
+                && run.deadline.is_none()
+                && !["queued", "running"].contains(&run.status.as_str()),
+            "integrity_failed"
+        );
+        if let Some(last) = attempts.last() {
+            ensure!(last["status"] == run.status, "integrity_failed");
+        } else {
+            ensure!(run.status == "awaiting_approval", "integrity_failed");
+        }
+        Value::Null
+    };
+    check_events(db, &run)?;
+    let (reserved, spent) = usage(db, owner, Some(id))?;
+    let (owner_reserved, owner_spent) = usage(db, owner, None)?;
+    ensure!(
+        reserved + spent <= run.limit && owner_reserved + owner_spent <= OWNER_LIMIT,
+        "integrity_failed"
+    );
+    let latest = attempts.last().cloned().unwrap_or(Value::Null);
+    Ok(
+        json!({"schema_version":1,"scope":"synthetic_research_run","run_id":id,"definition_sha256":run.digest,
+        "status":run.status,"definition":run.definition,"budget":{"limit_units":run.limit,"reserved_units":reserved,"spent_units":spent},
+        "owner_budget":{"limit_units":OWNER_LIMIT,"reserved_units":owner_reserved,"spent_units":owner_spent},
+        "attempt_number":approvals.len(),"active_attempt":active,"attempts":attempts,
+        "result":latest["result"],"manifest":latest["manifest"],"manifest_sha256":latest["manifest_sha256"],
+        "error":latest["manifest"]["error"],"created_at":run.created,"updated_at":run.updated,
+        "costs":{"currency":"USD","paid_api_cost":0,"work_unit":"fixed_synthetic_invocation"},
+        "research_validated":false,"deployment_permitted":false}),
+    )
+}
+
+pub fn status(db: &Connection, owner: &str, id: &str) -> Result<Value> {
+    let tx = db.unchecked_transaction()?;
+    let value = read_receipt(&tx, owner, id)?;
+    tx.commit()?;
+    Ok(value)
+}
+
+pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
+    ensure!(identifier(owner, 200), "invalid_input");
+    let object = body.as_object().context("invalid_input")?;
+    ensure!(
+        object.len() == 4
+            && ["idempotency_key", "question", "fixture", "budget_units"]
+                .iter()
+                .all(|k| object.contains_key(*k)),
+        "invalid_input"
+    );
+    let key = body["idempotency_key"].as_str().context("invalid_input")?;
+    let question = body["question"].as_str().context("invalid_input")?;
+    let fixture = body["fixture"].as_str().context("invalid_input")?;
+    let budget = body["budget_units"].as_u64().context("invalid_input")?;
+    ensure!(
+        identifier(key, 120)
+            && (1..=500).contains(&question.chars().count())
+            && !question.trim().is_empty()
+            && !question.chars().any(char::is_control)
+            && (1..=10).contains(&budget)
+            && ["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"].contains(&fixture),
+        "invalid_input"
+    );
+    let request_hash = policy::digest(body);
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let existing: Option<(String, String)> = tx
+        .query_row(
+            "SELECT id,request_sha256 FROM runs WHERE owner=? AND idem=?",
+            params![owner, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let id = if let Some((id, hash)) = existing {
+        ensure!(hash == request_hash, "idempotency_conflict");
+        id
+    } else {
+        let count: u64 = tx.query_row("SELECT COUNT(*) FROM runs WHERE owner=?", [owner], |r| {
+            r.get(0)
+        })?;
+        ensure!(count < MAX_RUNS_PER_OWNER, "owner_record_limit");
+        let definition = research_fixtures::definition(question, fixture, budget)
+            .map_err(|_| anyhow::anyhow!("invalid_input"))?;
+        let raw = policy::canonical(&definition);
+        ensure!(
+            raw.len() <= MAX_DOCUMENT && definition["budget_units"] == budget,
+            "invalid_input"
+        );
+        let id = policy::id();
+        let at = now();
+        tx.execute("INSERT INTO runs(id,owner,idem,request_sha256,definition,digest,limit_units,status,created,updated) VALUES (?,?,?,?,?,?,?,'awaiting_approval',?,?)",
+            params![id,owner,key,request_hash,raw,policy::digest(&definition),budget,at,at])?;
+        event(&tx, &load(&tx, owner, &id)?, "submitted", 0, at)?;
+        id
+    };
+    let result = read_receipt(&tx, owner, &id)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+fn approve_at(
+    db: &mut Connection,
+    owner: &str,
+    id: &str,
+    sha: &str,
+    expected: Option<u64>,
+    at: u64,
+) -> Result<Value> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let before = read_receipt(&tx, owner, id)?;
+    let run = load(&tx, owner, id)?;
+    ensure!(run.digest == sha, "definition_conflict");
+    let count = number(&before, "attempt_number")?;
+    let create = if let Some(expected) = expected {
+        ensure!(expected > 0, "invalid_input");
+        if count > expected {
+            let retry_of: Option<u64> = tx.query_row(
+                "SELECT retry_of FROM run_approvals WHERE run_id=? AND attempt=?",
+                params![id, expected + 1],
+                |r| r.get(0),
+            )?;
+            ensure!(retry_of == Some(expected), "state_conflict");
+            false
+        } else {
+            ensure!(
+                count == expected && ["failed", "interrupted"].contains(&run.status.as_str()),
+                "state_conflict"
+            );
+            true
+        }
+    } else {
+        run.status == "awaiting_approval"
+    };
+    if create {
+        ensure!(count < MAX_ATTEMPTS, "attempt_history_limit");
+        let (reserved, spent) = usage(&tx, owner, Some(id))?;
+        ensure!(reserved + spent < run.limit, "run_budget_exhausted");
+        let (reserved, spent) = usage(&tx, owner, None)?;
+        ensure!(reserved + spent < OWNER_LIMIT, "owner_budget_exhausted");
+        let attempt = count + 1;
+        let approval = json!({"run_id":id,"owner":owner,"attempt":attempt,"retry_of":expected,"definition_sha256":sha,"approved_at":at,"expires_at":at+APPROVAL_TTL});
+        tx.execute(
+            "INSERT INTO run_approvals(run_id,attempt,retry_of,document,sha256) VALUES (?,?,?,?,?)",
+            params![
+                id,
+                attempt,
+                expected,
+                policy::canonical(&approval),
+                policy::digest(&approval)
+            ],
+        )?;
+        tx.execute(
+            "UPDATE runs SET status='queued',active_attempt=?,updated=? WHERE id=?",
+            params![attempt, at, id],
+        )?;
+        event(
+            &tx,
+            &run,
+            if expected.is_some() {
+                "retry_approved"
+            } else {
+                "approved"
+            },
+            attempt,
+            at,
+        )?;
+    }
+    let result = read_receipt(&tx, owner, id)?;
+    tx.commit()?;
+    Ok(result)
+}
+pub fn approve(db: &mut Connection, owner: &str, id: &str, sha: &str) -> Result<Value> {
+    approve_at(db, owner, id, sha, None, now())
+}
+/// The caller must explicitly name the failed/interrupted attempt being retried.
+pub fn retry(
+    db: &mut Connection,
+    owner: &str,
+    id: &str,
+    sha: &str,
+    expected_attempt: u64,
+) -> Result<Value> {
+    approve_at(db, owner, id, sha, Some(expected_attempt), now())
+}
+
+fn seal(
+    db: &Connection,
+    run: &Run,
+    state: &str,
+    result: Option<Value>,
+    error: Option<&str>,
+    at: u64,
+) -> Result<()> {
+    let attempt = run.active.context("integrity_failed")?;
+    let approvals = approvals(db, run)?;
+    let (approval, approval_sha) = approvals.last().context("integrity_failed")?;
+    let spent = u64::from(run.started.is_some());
+    let raw = result.as_ref().map(policy::canonical);
+    ensure!(
+        raw.as_ref().is_none_or(|r| r.len() <= MAX_DOCUMENT),
+        "result_too_large"
+    );
+    let manifest = json!({"schema_version":1,"scope":"synthetic_research_attempt","run_id":run.id,"attempt":attempt,
+        "definition_sha256":run.digest,"approval_sha256":approval_sha,"status":state,"approved_at":approval["approved_at"],
+        "started_at":run.started,"finished_at":at,"work_units":spent,"paid_api_cost_usd":0,
+        "result_sha256":raw.as_ref().map(|s|policy::hash(s.as_bytes())),"error":error,
+        "synthetic_only":true,"research_validated":false,"deployment_permitted":false});
+    tx_insert_attempt(db, &run.id, attempt, spent, &manifest, raw.as_deref())?;
+    db.execute("UPDATE runs SET status=?,updated=?,active_attempt=NULL,lease=NULL,started=NULL,deadline=NULL WHERE id=?",params![state,at,run.id])?;
+    event(db, run, state, attempt, at)?;
+    Ok(())
+}
+fn tx_insert_attempt(
+    db: &Connection,
+    id: &str,
+    attempt: u64,
+    spent: u64,
+    manifest: &Value,
+    result: Option<&str>,
+) -> Result<()> {
+    db.execute("INSERT INTO run_attempts(run_id,attempt,spent_units,manifest,sha256,result) VALUES (?,?,?,?,?,?)",
+        params![id,attempt,spent,policy::canonical(manifest),policy::digest(manifest),result])?;
+    Ok(())
+}
+struct Claim {
+    run: Run,
+    lease: String,
+}
+fn claim(db: &mut Connection, at: u64) -> Result<Option<Claim>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let running: u64 = tx.query_row(
+        "SELECT COUNT(*) FROM runs WHERE status='running'",
+        [],
+        |r| r.get(0),
+    )?;
+    if running > 0 {
+        tx.commit()?;
+        return Ok(None);
+    }
+    let candidates = {
+        let mut statement =
+            tx.prepare("SELECT owner,id FROM runs WHERE status='queued' ORDER BY created,id")?;
+        let result = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        result
+    };
+    for (owner, id) in candidates {
+        read_receipt(&tx, &owner, &id)?;
+        let run = load(&tx, &owner, &id)?;
+        let approvals = approvals(&tx, &run)?;
+        if number(
+            &approvals.last().context("integrity_failed")?.0,
+            "expires_at",
+        )? <= at
+        {
+            seal(&tx, &run, "failed", None, Some("approval_expired"), at)?;
+            continue;
+        }
+        let lease = policy::id();
+        tx.execute(
+            "UPDATE runs SET status='running',lease=?,started=?,deadline=?,updated=? WHERE id=?",
+            params![lease, at, at + LEASE_TTL, at, id],
+        )?;
+        let run = load(&tx, &owner, &id)?;
+        event(
+            &tx,
+            &run,
+            "started",
+            run.active.context("integrity_failed")?,
+            at,
+        )?;
+        tx.commit()?;
+        return Ok(Some(Claim { run, lease }));
+    }
+    tx.commit()?;
+    Ok(None)
+}
+fn finish(db: &mut Connection, claimed: &Claim, outcome: Result<Value>, at: u64) -> Result<bool> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let run = load(&tx, &claimed.run.owner, &claimed.run.id)?;
+    if run.status != "running"
+        || run.lease.as_deref() != Some(&claimed.lease)
+        || run.active != claimed.run.active
+    {
+        tx.commit()?;
+        return Ok(false);
+    }
+    read_receipt(&tx, &run.owner, &run.id)?;
+    ensure!(run.digest == claimed.run.digest, "integrity_failed");
+    let approval = approvals(&tx, &run)?;
+    let error = if run.deadline.unwrap_or(0) <= at {
+        Some("lease_expired")
+    } else if number(
+        &approval.last().context("integrity_failed")?.0,
+        "expires_at",
+    )? <= at
+    {
+        Some("approval_expired")
+    } else {
+        None
+    };
+    if let Some(error) = error {
+        seal(&tx, &run, "failed", None, Some(error), at)?;
+    } else {
+        match outcome {
+            Ok(value)
+                if value["deployment_permitted"]==false && value["research_validated"]==false
+                && [Some("computed"),Some("blocked")].contains(&value["status"].as_str())
+                && policy::canonical(&value).len()<=MAX_DOCUMENT
+                // Publish only receipts whose stored JSON reads back exactly.
+                && serde_json::from_str::<Value>(&policy::canonical(&value)).ok().as_ref()==Some(&value) =>
+            {
+                let state = if value["status"] == "computed" {
+                    "succeeded"
+                } else {
+                    "blocked"
+                };
+                seal(&tx, &run, state, Some(value), None, at)?;
+            }
+            _ => seal(&tx, &run, "failed", None, Some("worker_failed"), at)?,
+        }
+    }
+    tx.commit()?;
+    Ok(true)
+}
+pub fn perform_next(db: &mut Connection) -> Result<bool> {
+    let Some(claimed) = claim(db, now())? else {
+        return Ok(false);
+    };
+    // The claim transaction has committed. No SQLite write lock covers computation.
+    let outcome = research_fixtures::execute(&claimed.run.definition);
+    finish(db, &claimed, outcome, now())?;
+    Ok(true)
+}
+
+fn recover_at(db: &mut Connection, at: u64) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let active = {
+        let mut statement = tx.prepare(
+            "SELECT owner,id FROM runs WHERE status IN ('queued','running') ORDER BY created,id",
+        )?;
+        let rows = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    for (owner, id) in active {
+        read_receipt(&tx, &owner, &id)?;
+        let run = load(&tx, &owner, &id)?;
+        if run.status == "running" {
+            seal(
+                &tx,
+                &run,
+                "interrupted",
+                None,
+                Some("service_restarted"),
+                at,
+            )?;
+        } else {
+            let approval = approvals(&tx, &run)?;
+            if number(
+                &approval.last().context("integrity_failed")?.0,
+                "expires_at",
+            )? <= at
+            {
+                seal(&tx, &run, "failed", None, Some("approval_expired"), at)?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+/// Call only while holding the service's exclusive lifetime lock, before workers start.
+pub fn recover(db: &mut Connection) -> Result<()> {
+    recover_at(db, now())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        db
+    }
+    fn body(key: &str, limit: u64) -> Value {
+        json!({"idempotency_key":key,"question":"Synthetic comparison","fixture":"pit_ic_v1","budget_units":limit})
+    }
+    fn create(db: &mut Connection, key: &str, limit: u64) -> (String, String) {
+        let r = submit(db, "owner", &body(key, limit)).unwrap();
+        (
+            r["run_id"].as_str().unwrap().into(),
+            r["definition_sha256"].as_str().unwrap().into(),
+        )
+    }
+    fn computed() -> Value {
+        json!({"status":"computed","research_validated":false,"deployment_permitted":false})
+    }
+
+    #[test]
+    fn definitions_idempotency_and_ownership() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "same", 2);
+        assert_eq!(
+            submit(&mut db, "owner", &body("same", 2)).unwrap()["run_id"],
+            id
+        );
+        assert!(submit(&mut db, "owner", &body("same", 1))
+            .unwrap_err()
+            .to_string()
+            .contains("idempotency_conflict"));
+        assert!(status(&db, "other", &id).is_err());
+        assert!(approve(&mut db, "other", &id, &sha).is_err());
+        assert!(approve(&mut db, "owner", &id, &"0".repeat(64)).is_err());
+        assert!(db
+            .execute("UPDATE runs SET definition='{}' WHERE id=?", [&id])
+            .is_err());
+    }
+    #[test]
+    fn reservation_claim_finish_and_repeated_approval_charge_once() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "budget", 2);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        approve_at(&mut db, "owner", &id, &sha, None, 101).unwrap();
+        assert_eq!(
+            status(&db, "owner", &id).unwrap()["budget"],
+            json!({"limit_units":2,"reserved_units":1,"spent_units":0})
+        );
+        let claimed = claim(&mut db, 102).unwrap().unwrap();
+        assert!(db.is_autocommit());
+        assert!(claim(&mut db, 103).unwrap().is_none());
+        finish(&mut db, &claimed, Ok(computed()), 104).unwrap();
+        let done = approve_at(&mut db, "owner", &id, &sha, None, 105).unwrap();
+        assert_eq!(done["status"], "succeeded");
+        assert_eq!(done["attempts"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            done["budget"],
+            json!({"limit_units":2,"reserved_units":0,"spent_units":1})
+        );
+        assert!(!finish(&mut db, &claimed, Ok(computed()), 106).unwrap());
+        assert!(db
+            .execute("UPDATE run_attempts SET result='{}'", [])
+            .is_err());
+    }
+    #[test]
+    fn owner_cap_reserves_across_runs_and_isolates_other_owners() {
+        let mut db = database();
+        for index in 0..10 {
+            let (id, sha) = create(&mut db, &index.to_string(), 1);
+            approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        }
+        let (id, sha) = create(&mut db, "overflow", 1);
+        assert!(approve_at(&mut db, "owner", &id, &sha, None, 100)
+            .unwrap_err()
+            .to_string()
+            .contains("owner_budget_exhausted"));
+        let other = submit(&mut db, "other", &body("other", 1)).unwrap();
+        assert!(approve_at(
+            &mut db,
+            "other",
+            other["run_id"].as_str().unwrap(),
+            other["definition_sha256"].as_str().unwrap(),
+            None,
+            100
+        )
+        .is_ok());
+    }
+    #[test]
+    fn valid_queue_survives_restart_expired_queue_retains_unspent_failure() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "queue", 1);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        recover_at(&mut db, 200).unwrap();
+        assert_eq!(status(&db, "owner", &id).unwrap()["status"], "queued");
+        recover_at(&mut db, 400).unwrap();
+        let expired = status(&db, "owner", &id).unwrap();
+        assert_eq!(expired["error"], "approval_expired");
+        assert_eq!(expired["budget"]["spent_units"], 0);
+        assert_eq!(expired["budget"]["reserved_units"], 0);
+        assert_eq!(
+            approve_at(&mut db, "owner", &id, &sha, None, 401).unwrap()["attempt_number"],
+            1
+        );
+        approve_at(&mut db, "owner", &id, &sha, Some(1), 402).unwrap();
+        assert_eq!(status(&db, "owner", &id).unwrap()["attempt_number"], 2);
+    }
+    #[test]
+    fn interrupted_work_requires_explicit_retry_and_stale_result_cannot_overwrite() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "restart", 2);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        let old = claim(&mut db, 101).unwrap().unwrap();
+        recover_at(&mut db, 102).unwrap();
+        let interrupted = status(&db, "owner", &id).unwrap();
+        assert_eq!(interrupted["status"], "interrupted");
+        assert_eq!(interrupted["budget"]["spent_units"], 1);
+        assert_eq!(
+            approve_at(&mut db, "owner", &id, &sha, None, 103).unwrap()["attempt_number"],
+            1
+        );
+        approve_at(&mut db, "owner", &id, &sha, Some(1), 104).unwrap();
+        assert_eq!(
+            approve_at(&mut db, "owner", &id, &sha, Some(1), 105).unwrap()["attempt_number"],
+            2
+        );
+        let current = claim(&mut db, 106).unwrap().unwrap();
+        assert!(!finish(&mut db, &old, Ok(computed()), 107).unwrap());
+        finish(
+            &mut db,
+            &current,
+            Err(anyhow::anyhow!("private internal detail")),
+            108,
+        )
+        .unwrap();
+        let failed = status(&db, "owner", &id).unwrap();
+        assert_eq!(failed["error"], "worker_failed");
+        assert!(!failed.to_string().contains("private internal detail"));
+        assert_eq!(
+            approve_at(&mut db, "owner", &id, &sha, Some(1), 109).unwrap()["attempt_number"],
+            2
+        );
+        assert!(approve_at(&mut db, "owner", &id, &sha, Some(2), 110)
+            .unwrap_err()
+            .to_string()
+            .contains("run_budget_exhausted"));
+        assert_eq!(failed["attempts"][0], interrupted["attempts"][0]);
+    }
+    #[test]
+    fn blocked_is_terminal_and_corrupted_artifact_is_rejected() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "blocked", 2);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        let claimed = claim(&mut db, 101).unwrap().unwrap();
+        let result =
+            json!({"status":"blocked","research_validated":false,"deployment_permitted":false});
+        finish(&mut db, &claimed, Ok(result), 102).unwrap();
+        let receipt = approve_at(&mut db, "owner", &id, &sha, None, 103).unwrap();
+        assert_eq!(receipt["status"], "blocked");
+        assert_eq!(receipt["budget"]["spent_units"], 1);
+        assert!(approve_at(&mut db, "owner", &id, &sha, Some(1), 104).is_err());
+        db.execute_batch("DROP TRIGGER attempts_no_update; UPDATE run_attempts SET result='{}';")
+            .unwrap();
+        assert!(status(&db, "owner", &id)
+            .unwrap_err()
+            .to_string()
+            .contains("integrity_failed"));
+    }
+    #[test]
+    fn record_cap_does_not_break_existing_idempotency() {
+        let mut db = database();
+        let (id, _) = create(&mut db, "first", 1);
+        for index in 1..MAX_RUNS_PER_OWNER {
+            db.execute("INSERT INTO runs(id,owner,idem,request_sha256,definition,digest,limit_units,status,created,updated) SELECT ?,owner,?,request_sha256,definition,digest,limit_units,status,created,updated FROM runs WHERE id=?",
+                params![policy::id(),format!("seed-{index}"),id]).unwrap();
+        }
+        assert_eq!(
+            submit(&mut db, "owner", &body("first", 1)).unwrap()["run_id"],
+            id
+        );
+        assert!(submit(&mut db, "owner", &body("new", 1))
+            .unwrap_err()
+            .to_string()
+            .contains("owner_record_limit"));
+        assert!(submit(&mut db, "other", &body("new", 1)).is_ok());
+    }
+    #[test]
+    fn uncharged_expirations_have_a_separate_retention_limit() {
+        let mut db = database();
+        let (id, sha) = create(&mut db, "expirations", 1);
+        for previous in 0..MAX_ATTEMPTS {
+            let at = 100 + previous * 400;
+            approve_at(
+                &mut db,
+                "owner",
+                &id,
+                &sha,
+                if previous == 0 { None } else { Some(previous) },
+                at,
+            )
+            .unwrap();
+            recover_at(&mut db, at + APPROVAL_TTL).unwrap();
+        }
+        let value = status(&db, "owner", &id).unwrap();
+        assert_eq!(value["attempts"].as_array().unwrap().len(), 30);
+        assert_eq!(value["budget"]["spent_units"], 0);
+        assert!(approve_at(&mut db, "owner", &id, &sha, Some(30), 20000)
+            .unwrap_err()
+            .to_string()
+            .contains("attempt_history_limit"));
+        assert_eq!(
+            approve_at(&mut db, "owner", &id, &sha, Some(29), 20000).unwrap()["attempt_number"],
+            30
+        );
+    }
+}

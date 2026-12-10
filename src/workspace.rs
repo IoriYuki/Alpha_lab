@@ -1,6 +1,7 @@
 //! Site-facing, opt-in native text workspace. Separate from the synthetic Store.
 use crate::{
     policy::{digest, hash, id, now, ROLES},
+    research_service::{self, ResearchService},
     store::{safe_absolute, secure_read},
 };
 use anyhow::{ensure, Context, Result};
@@ -38,7 +39,7 @@ pub struct Workspace {
     db: Connection,
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -48,7 +49,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     file.sync_all()?;
     Ok(())
 }
-fn valid_id(value: &str) -> bool {
+pub(crate) fn valid_id(value: &str) -> bool {
     value.len() == 32
         && value
             .bytes()
@@ -64,7 +65,7 @@ fn text_field<'a>(v: &'a Value, key: &str, min: usize, max: usize) -> Result<&'a
     );
     Ok(value)
 }
-fn owner_valid(owner: &str) -> bool {
+pub(crate) fn owner_valid(owner: &str) -> bool {
     !owner.is_empty()
         && owner.len() <= 200
         && owner
@@ -371,6 +372,20 @@ pub fn dispatch(
     headers: &[(String, String)],
     body: &[u8],
 ) -> Reply {
+    dispatch_scoped(root, token, enabled, method, path, headers, body, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_scoped(
+    root: &Path,
+    token: &str,
+    enabled: bool,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    mut research: Option<&mut ResearchService>,
+) -> Reply {
     let reply = |status, body| Reply { status, body };
     let values = |name: &str| {
         headers
@@ -385,19 +400,38 @@ pub fn dispatch(
     } else {
         ""
     };
-    if token.len() < 32
-        || !bool::from(
+    let users = values("x-alpha-user-id");
+    let gateway = token.len() >= 32
+        && bool::from(
             hash(candidate.as_bytes())
                 .as_bytes()
                 .ct_eq(hash(token.as_bytes()).as_bytes()),
-        )
-    {
+        );
+    let run_path = path == research_service::ENDPOINT
+        || path
+            .strip_prefix(research_service::ENDPOINT)
+            .is_some_and(|s| s.starts_with('/'));
+    let agent = if gateway {
+        None
+    } else {
+        research
+            .as_ref()
+            .and_then(|r| r.agent_owner(candidate))
+            .map(str::to_owned)
+    };
+    let owner = if gateway {
+        if users.len() != 1 || !owner_valid(users[0]) {
+            return reply(401, json!({"error":"identity_required"}));
+        }
+        users[0]
+    } else if let Some(owner) = agent.as_deref() {
+        if !run_path || !users.is_empty() {
+            return reply(403, json!({"error":"scope_not_granted"}));
+        }
+        owner
+    } else {
         return reply(401, json!({"error":"authentication_required"}));
-    }
-    let users = values("x-alpha-user-id");
-    if users.len() != 1 || !owner_valid(users[0]) {
-        return reply(401, json!({"error":"identity_required"}));
-    }
+    };
     if !values("origin").is_empty() {
         return reply(403, json!({"error":"server_proxy_required"}));
     }
@@ -419,6 +453,12 @@ pub fn dispatch(
         return reply(415, json!({"error":"json_required"}));
     }
     let result = (|| -> Result<Value> {
+        if run_path {
+            return research
+                .as_mut()
+                .context("research_disabled")?
+                .request(owner, !gateway, method, path, body);
+        }
         // A pure preflight: authenticate at the same boundary, but do not even open SQLite.
         if path == "/v1/workspace/research/universe-asof" {
             let payload: UniverseAsofRequest = read_asof_request(method, body)?;
@@ -491,7 +531,9 @@ pub fn dispatch(
     })();
     match result {
         Ok(v) => reply(
-            if method == "POST" && path == "/v1/workspace/tasks" {
+            if method == "POST"
+                && (path == "/v1/workspace/tasks" || path == research_service::ENDPOINT)
+            {
                 201
             } else {
                 200
@@ -506,18 +548,42 @@ pub fn dispatch(
                 "idempotency_conflict" | "definition_conflict" | "state_conflict" => 409,
                 "invalid_input" | "invalid_role" => 400,
                 "execution_disabled" => 503,
-                "task_limit" => 429,
+                "task_limit"
+                | "run_budget_exhausted"
+                | "owner_budget_exhausted"
+                | "owner_record_limit"
+                | "attempt_history_limit" => 429,
+                "approval_not_granted" => 403,
+                "research_disabled" => 503,
                 _ => 503,
             };
             reply(
                 status,
-                json!({"error":if status==503 && code!="execution_disabled"{"workspace_unavailable"}else{&code}}),
+                json!({"error":if status==503 && code!="execution_disabled" && code!="research_disabled"{"workspace_unavailable"}else{&code}}),
             )
         }
     }
 }
 
 pub fn serve(root: &Path, cwd: &Path, port: u16, enabled: bool) -> Result<()> {
+    serve_with_research(root, cwd, port, enabled, None, None)
+}
+
+pub fn serve_with_research(
+    root: &Path,
+    cwd: &Path,
+    port: u16,
+    enabled: bool,
+    research_path: Option<&Path>,
+    agent_owner: Option<&str>,
+) -> Result<()> {
+    let research_root = research_path
+        .map(|p| research_service::separate_path(p, root))
+        .transpose()?;
+    ensure!(
+        agent_owner.is_none() || research_root.is_some(),
+        "research directory required"
+    );
     let state = Workspace::open(root, true)?;
     let _lock = lock_service(&state.root)?;
     let cwd = fs::canonicalize(safe_absolute(cwd)?)?;
@@ -525,6 +591,10 @@ pub fn serve(root: &Path, cwd: &Path, port: u16, enabled: bool) -> Result<()> {
     let token = String::from_utf8(secure_read(&state.root.join("workspace.key"))?)?;
     let server =
         Server::http(("127.0.0.1", port)).map_err(|_| anyhow::anyhow!("workspace_bind_failed"))?;
+    let mut research = research_root
+        .as_deref()
+        .map(|p| ResearchService::start(p, &token, agent_owner))
+        .transpose()?;
     state.recover_after_exclusive_lock()?;
     let root = state.root.clone();
     drop(state);
@@ -550,7 +620,7 @@ pub fn serve(root: &Path, cwd: &Path, port: u16, enabled: bool) -> Result<()> {
     });
     println!(
         "{}",
-        json!({"listening":server.server_addr().to_string(),"mode":"native_read_only","execution_enabled":enabled,"token_file":root.join("workspace.key"),"state":root})
+        json!({"listening":server.server_addr().to_string(),"mode":"native_read_only","execution_enabled":enabled,"token_file":root.join("workspace.key"),"state":root,"synthetic_research_enabled":research.is_some()})
     );
     for mut request in server.incoming_requests() {
         let headers = request
@@ -567,7 +637,7 @@ pub fn serve(root: &Path, cwd: &Path, port: u16, enabled: bool) -> Result<()> {
                 body: json!({"error":"invalid_input"}),
             }
         } else {
-            dispatch(
+            dispatch_scoped(
                 &root,
                 &token,
                 enabled && alive,
@@ -575,6 +645,7 @@ pub fn serve(root: &Path, cwd: &Path, port: u16, enabled: bool) -> Result<()> {
                 request.url(),
                 &headers,
                 &body,
+                research.as_mut(),
             )
         };
         let mut response =

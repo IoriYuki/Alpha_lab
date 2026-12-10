@@ -23,6 +23,7 @@ new receipt; this document does not inherit the previous revision's test counts.
 | Portfolio accounting | `research-portfolio-replay` reconciles a single Qlib account through multiple decisions, with PIT rankings, retained positions and terminal liquidation | [Multi-period contract, marked NAV and drawdown](PORTFOLIO_REPLAY.md). |
 | Agent access to Qlib computations | A local MCP server accepts synthetic input documents and forwards them to the two fixed Rust commands | Implemented for project MCP clients. [Tool contract and verification](RESEARCH_TOOLS.md). |
 | P0-B read-only catalog | The Site and local MCP share a scoped read service for existing factor metadata and replay evidence, using a dedicated D1 binding | Implemented and checked with two isolated local catalogs. Hosted grants and formal research admission remain separate. [Contract](FACTOR_CATALOG.md) · [Acceptance](evidence/factor-catalog.synthetic.json) |
+| P0-C recoverable run | The opt-in Rust service freezes a synthetic recipe, persists attempts and charges an approved invocation once. The Site owns approval and a restricted MCP host can submit and read. | [Service and storage contract](RESEARCH_RUNS.md) · [Acceptance](evidence/research-runs.synthetic.json) |
 | Research governance | Data admission, tradability policy, independent replication, marginal alpha, experiment history and lifecycle | Custom work; only contract preflight is in this increment |
 
 Intended future flow:

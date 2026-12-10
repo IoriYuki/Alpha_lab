@@ -128,6 +128,12 @@ enum Action {
         port: u16,
         #[arg(long)]
         enable_execution: bool,
+        /// Enable the synthetic run service using a separate, private directory.
+        #[arg(long)]
+        research_state: Option<PathBuf>,
+        /// Issue or reuse a submit/read-only research grant bound to this owner.
+        #[arg(long, requires = "research_state")]
+        research_agent_owner: Option<String>,
     },
     #[command(hide = true)]
     Worker,
@@ -212,8 +218,17 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             ref cwd,
             port,
             enable_execution,
+            ref research_state,
+            ref research_agent_owner,
         } => {
-            alpha_lab::workspace::serve(directory, cwd, port, enable_execution)?;
+            alpha_lab::workspace::serve_with_research(
+                directory,
+                cwd,
+                port,
+                enable_execution,
+                research_state.as_deref(),
+                research_agent_owner.as_deref(),
+            )?;
             return Ok(None);
         }
         Action::Worker => return Ok(Some(worker::execute(&stdin_json()?)?)),

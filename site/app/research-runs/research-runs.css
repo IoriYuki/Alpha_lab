@@ -1,0 +1,7 @@
+@import '../research-workspace/research-workspace.css';
+
+.rw-runs .rw-json,
+.rw-runs .rw-details code,
+.rw-run-record code {
+  overflow-wrap: anywhere;
+}
