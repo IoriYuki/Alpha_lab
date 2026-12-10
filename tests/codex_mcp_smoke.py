@@ -39,7 +39,7 @@ async def verify(profile, project, options):
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
     if options.factor_grid:
         env["ALPHALAB_RESEARCH_GRID_TOOLS"] = "1"
-    if reads_fixture:
+    if reads_fixture or options.source_admission:
         env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
     if options.plan:
         env["ALPHALAB_RESEARCH_PLANNING_TOOLS"] = "1"
@@ -98,8 +98,10 @@ async def verify(profile, project, options):
             expected.add("plan_research")
         if options.cancel_draft:
             expected.add("cancel_run")
-        if reads_fixture:
-            expected |= {"list_datasets", "check_data_admission", "get_backtest_results"}
+        if reads_fixture or options.source_admission:
+            expected |= {"list_datasets", "check_data_admission"}
+            if use_runs:
+                expected.add("get_backtest_results")
         if use_history:
             expected |= {"search_research", "compare_factors", "search_factor_history"}
         if audit_fixture:
@@ -116,6 +118,19 @@ async def verify(profile, project, options):
             if response.get("isError"):
                 raise RuntimeError(f"{tool} returned an MCP error")
             return response["structuredContent"]
+
+        if options.source_admission:
+            outcomes = {}
+            for tag, time, status in (("in_window", 300, "ready"), ("expired", 500, "blocked")):
+                result = await call("check_data_admission", {"input": {
+                    "mode": "synthetic_source_admission", "cutoff_utc_s": 300, "use_at_utc_s": time,
+                }})
+                assert result["scope"] == "synthetic_source_admission" and result["status"] == status
+                assert result["synthetic_only"] is True and result["real_data_admitted"] is False
+                assert result["research_validated"] is False and result["deployment_permitted"] is False
+                outcomes[tag] = result
+            print(json.dumps({"tools": sorted(expected), "results": outcomes, "model_turns": 0}))
+            return
 
         if options.factor_grid:
             grid = await call("get_factor_grid", {"study_key": options.factor_grid})
@@ -293,6 +308,8 @@ def main():
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
     parser.add_argument("--study-pair", nargs=2, metavar=("BASELINE_RUN_ID","CANDIDATE_RUN_ID"),
                         help="Compare the two archived attempts from one synthetic portfolio study")
+    parser.add_argument("--source-admission", action="store_true",
+                        help="Check in-window and expired use evidence through the local MCP host")
     parser.add_argument("--factor-grid", metavar="STUDY_KEY",
                         help="Read the three declared weight settings from one owner's grid")
     parser.add_argument("--reads-fixture", nargs=2, metavar=("RUN_ID", "ATTEMPT"),
@@ -301,6 +318,9 @@ def main():
     parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
                         help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")
     args = parser.parse_args()
+    if args.source_admission and any((args.study_pair, args.factor_grid, args.catalog_fixture, args.run_fixture,
+            args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
+        parser.error("Check source admission in a separate credential-free session")
     if args.study_pair and args.factor_grid:
         parser.error("Select one stored study per read-only session")
     if (args.study_pair or args.factor_grid) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,

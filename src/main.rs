@@ -69,6 +69,16 @@ enum Action {
         #[arg(long)]
         snapshot: PathBuf,
     },
+    /// Check bundled synthetic source-use evidence, roster coverage and PIT clocks without opening state.
+    ResearchSourceAdmission {
+        #[arg(long)]
+        roster: PathBuf,
+        #[arg(long)]
+        snapshot: PathBuf,
+        /// Scenario time for evaluating synthetic use permission (Unix UTC seconds).
+        #[arg(long)]
+        use_at_utc_s: u64,
+    },
     Init,
     Status,
     Demo,
@@ -228,6 +238,18 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             let snapshot = secure_read(snapshot)?;
             return Ok(Some(alpha_lab::asof::universe::evaluate(
                 &query, &roster, &snapshot,
+            )?));
+        }
+        Action::ResearchSourceAdmission {
+            ref roster,
+            ref snapshot,
+            use_at_utc_s,
+        } => {
+            return Ok(Some(alpha_lab::asof::source_admission::evaluate(
+                &stdin_bytes()?,
+                &secure_read(roster)?,
+                &secure_read(snapshot)?,
+                use_at_utc_s,
             )?));
         }
         Action::ResearchDatasets => {

@@ -354,6 +354,15 @@ struct UniverseAsofRequest {
     snapshot_json: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceAdmissionRequest {
+    query_json: String,
+    roster_json: String,
+    snapshot_json: String,
+    use_at_utc_s: u64,
+}
+
 fn read_asof_request<'a, T: Deserialize<'a>>(method: &str, body: &'a [u8]) -> Result<T> {
     ensure!(method == "POST", "method_not_allowed");
     // serde also accepts positional sequences for structs by default.
@@ -499,6 +508,16 @@ fn dispatch_scoped(
             );
         }
         // A pure preflight: authenticate at the same boundary, but do not even open SQLite.
+        if path == "/v1/workspace/research/source-admission" {
+            let payload: SourceAdmissionRequest = read_asof_request(method, body)?;
+            return crate::asof::source_admission::evaluate(
+                payload.query_json.as_bytes(),
+                payload.roster_json.as_bytes(),
+                payload.snapshot_json.as_bytes(),
+                payload.use_at_utc_s,
+            )
+            .map_err(|_| anyhow::anyhow!("invalid_input"));
+        }
         if path == "/v1/workspace/research/universe-asof" {
             let payload: UniverseAsofRequest = read_asof_request(method, body)?;
             return crate::asof::universe::evaluate(
@@ -1243,6 +1262,52 @@ mod tests {
         browser.push(("origin".into(), "https://browser.invalid".into()));
         assert_eq!(send("POST", &browser, &body).status, 403);
         assert!(!absent_state.exists());
+    }
+
+    #[test]
+    fn source_admission_authenticates_and_checks_the_use_time_without_opening_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let absent = tmp.path().join("no-workspace");
+        let token = "t".repeat(64);
+        let headers = [
+            ("authorization".into(), format!("Bearer {token}")),
+            ("x-alpha-user-id".into(), "fixture-user".into()),
+            ("content-type".into(), "application/json".into()),
+        ];
+        let send = |method, headers: &[(String, String)], body: &[u8]| {
+            dispatch(
+                &absent,
+                &token,
+                false,
+                method,
+                "/v1/workspace/research/source-admission",
+                headers,
+                body,
+            )
+        };
+        let mut request = json!({
+            "query_json":include_str!("../examples/research/universe/query.synthetic.json"),
+            "roster_json":include_str!("../examples/research/universe/roster.synthetic.json"),
+            "snapshot_json":include_str!("../examples/research/asof/snapshot.synthetic.json"),
+            "use_at_utc_s":300
+        });
+        let body = serde_json::to_vec(&request).unwrap();
+        let full = send("POST", &headers, &body);
+        assert_eq!(full.status, 200);
+        assert_eq!(full.body["status"], "ready");
+        assert_eq!(send("POST", &[], &body).status, 401);
+        assert_eq!(send("GET", &headers, b"").status, 405);
+        request["use_at_utc_s"] = json!(500);
+        let expired = send("POST", &headers, &serde_json::to_vec(&request).unwrap());
+        assert_eq!(expired.status, 200);
+        assert_eq!(expired.body["status"], "blocked");
+        assert!(expired.body["panel_sha256"].is_null());
+        request["rights"] = json!("pass");
+        assert_eq!(
+            send("POST", &headers, &serde_json::to_vec(&request).unwrap()).status,
+            400
+        );
+        assert!(!absent.exists());
     }
 
     #[test]

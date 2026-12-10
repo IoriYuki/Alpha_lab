@@ -272,6 +272,57 @@ class AdmissionReceipt(CatalogProjection):
     limitations: Annotated[list[Annotated[str, Field(max_length=2048)]], Field(min_length=1, max_length=20)]
 
 
+SourceAdmissionTime = Annotated[int, Strict(), Field(ge=0, le=253402300799)]
+
+
+class SourceAdmissionInput(CatalogProjection):
+    mode: Literal["synthetic_source_admission"]
+    use_at_utc_s: SourceAdmissionTime
+    cutoff_utc_s: SourceAdmissionTime
+
+
+class SourceAdmissionGate(CatalogProjection):
+    id: Literal["source_rights", "roster_rights", "historical_membership", "pit_inputs"]
+    status: Literal["pass", "blocked"]
+    reason: Annotated[str, Field(pattern=r"^[a-z0-9_]{1,128}$")] | None
+
+
+class SourceAdmissionInputs(CatalogProjection):
+    query_sha256: CatalogHash
+    roster_sha256: CatalogHash
+    snapshot_sha256: CatalogHash
+
+
+class SourceAdmissionEvidence(CatalogProjection):
+    rights_sha256: CatalogHash
+    historical_membership_sha256: CatalogHash
+
+
+class SourceAdmissionCounts(CatalogProjection):
+    expected_members: Annotated[int, Strict(), Field(ge=0, le=4096)] | None
+    provided_members: Annotated[int, Strict(), Field(ge=0, le=4096)] | None
+    required_observations: Annotated[int, Strict(), Field(ge=0, le=8192)] | None
+    selected_observations: Annotated[int, Strict(), Field(ge=0, le=8192)] | None
+
+
+class SourceAdmissionReceipt(CatalogProjection):
+    schema_version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    scope: Literal["synthetic_source_admission"]
+    policy_version: Literal["synthetic-source-admission-v1"]
+    status: Literal["ready", "blocked"]
+    use_at_utc_s: SourceAdmissionTime
+    cutoff_utc_s: SourceAdmissionTime
+    gates: Annotated[list[SourceAdmissionGate], Field(min_length=4, max_length=4)]
+    inputs: SourceAdmissionInputs
+    evidence: SourceAdmissionEvidence
+    counts: SourceAdmissionCounts
+    panel_sha256: CatalogHash | None
+    synthetic_only: Literal[True]
+    real_data_admitted: Literal[False]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
 class WeightedParameters(CatalogProjection):
     left_weight: Annotated[int, Strict(), Field(ge=1, le=2)]
     right_weight: Annotated[int, Strict(), Field(ge=1, le=2)]
@@ -2562,7 +2613,88 @@ async def registered_datasets(binary: Path) -> CallToolResult:
         return tool_error("Registered synthetic metadata is unavailable or invalid; no dataset access was granted.")
 
 
+def project_source_admission(receipt: Any, request: SourceAdmissionInput,
+                             inputs: dict[str, str], evidence: dict[str, str]) -> dict[str, Any]:
+    parsed = SourceAdmissionReceipt.model_validate(receipt)
+    ready = all(gate.status == "pass" for gate in parsed.gates)
+    counts = parsed.counts
+    rights_reasons = {"source_not_licensed","original_bytes_not_licensed","use_outside_licensed_window"}
+    reasons = {"source_rights":rights_reasons,"roster_rights":rights_reasons,
+               "historical_membership":{"historical_universe_not_covered","historical_cutoff_not_covered",
+                                        "historical_roster_unavailable","historical_membership_mismatch"},
+               "pit_inputs":{"pit_roster_unavailable","pit_observations_unavailable"}}
+    if (parsed.use_at_utc_s != request.use_at_utc_s or parsed.cutoff_utc_s != request.cutoff_utc_s
+            or parsed.inputs.model_dump() != inputs or parsed.evidence.model_dump() != evidence
+            or [gate.id for gate in parsed.gates] != ["source_rights", "roster_rights", "historical_membership", "pit_inputs"]
+            or any((gate.status == "pass") != (gate.reason is None) for gate in parsed.gates)
+            or any(gate.reason is not None and gate.reason not in reasons[gate.id] for gate in parsed.gates)
+            or (parsed.status == "ready") != ready
+            or (parsed.panel_sha256 is not None) != ready
+            or receipt["synthetic_only"] is not True or receipt["real_data_admitted"] is not False
+            or receipt["research_validated"] is not False or receipt["deployment_permitted"] is not False):
+        raise ReplayError("The source admission receipt is inconsistent with its bound synthetic inputs.")
+    if ready and (counts.expected_members is None or counts.expected_members < 1
+                  or counts.provided_members != counts.expected_members
+                  or counts.required_observations is None or counts.required_observations < 1
+                  or counts.selected_observations != counts.required_observations):
+        raise ReplayError("The source admission receipt has incomplete ready counts.")
+    if (counts.required_observations is not None and counts.selected_observations is not None
+            and counts.selected_observations > counts.required_observations):
+        raise ReplayError("The source admission observation counts are inconsistent.")
+    return parsed.model_dump()
+
+
+async def check_source_admission(binary: Path, supplied: dict[str, Any]) -> CallToolResult:
+    try:
+        request = SourceAdmissionInput.model_validate(supplied)
+        if request.use_at_utc_s < request.cutoff_utc_s:
+            raise ReplayError("The synthetic use time must be at or after its historical cutoff.")
+        query_raw = read_registered_source("examples/research/universe/query.synthetic.json", MAX_QUERY_BYTES)
+        query = archive_json(query_raw.decode("utf-8"))
+        if not isinstance(query,dict) or query.get("mode") != "synthetic_universe_asof":
+            raise ReplayError("The registered synthetic universe query is unavailable or invalid.")
+        if query.get("cutoff_utc_s") != request.cutoff_utc_s:
+            query["cutoff_utc_s"] = request.cutoff_utc_s
+            query_raw = json.dumps(query,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+        roster = read_registered_source("examples/research/universe/roster.synthetic.json", MAX_INPUT_BYTES)
+        snapshot = read_registered_source("examples/research/asof/snapshot.synthetic.json", MAX_INPUT_BYTES)
+        inputs = {"query_sha256":utf8_sha256(query_raw),"roster_sha256":utf8_sha256(roster),
+                  "snapshot_sha256":utf8_sha256(snapshot)}
+        with TemporaryDirectory(prefix="alphalab-source-admission-mcp-") as directory:
+            work = Path(directory)
+            for name, raw in (("query.json",query_raw),("roster.json",roster),("snapshot.json",snapshot)):
+                write_document(work / name,raw)
+            with (work / "query.json").open("rb") as stdin:
+                code, stdout, stderr = await run_process([
+                    str(binary),"--state",str(work / "unused-state"),"research-source-admission",
+                    "--roster",str(work / "roster.json"),"--snapshot",str(work / "snapshot.json"),
+                    "--use-at-utc-s",str(request.use_at_utc_s),
+                ],work,stdin)
+            if (work / "unused-state").exists():
+                raise ReplayError("Source admission unexpectedly attempted to create runtime state.")
+        if code != 0:
+            if b"unrecognized subcommand" in stderr and b"research-source-admission" in stderr:
+                raise ReplayError("Source admission is unavailable in the configured Rust executable; rebuild it with research-source-admission support.")
+            raise ReplayError("The Rust source admission contract rejected the built-in synthetic scenario.")
+        if len(stdout) > MAX_QUERY_BYTES:
+            raise ReplayError("The source admission receipt exceeded its bound.")
+        evidence = {name + "_sha256":utf8_sha256(read_registered_source(path,MAX_INPUT_BYTES)) for name,path in (
+            ("rights","examples/research/source-admission/rights.synthetic.json"),
+            ("historical_membership","examples/research/source-admission/historical-membership.synthetic.json"),
+        )}
+        receipt = archive_json(stdout.decode("utf-8"))
+        projection = project_source_admission(receipt,request,inputs,evidence)
+        return CallToolResult(content=[TextContent(type="text",text=json.dumps(projection,ensure_ascii=False))],
+                              structuredContent=projection)
+    except ReplayError as error:
+        return tool_error(str(error))
+    except (OSError,UnicodeError,ValueError,RecursionError,ValidationError,KeyError,TypeError):
+        return tool_error("The synthetic source admission input or receipt is invalid; no real data admission was granted.")
+
+
 async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
+    if isinstance(supplied, dict) and supplied.get("mode") == "synthetic_source_admission":
+        return await check_source_admission(binary,supplied)
     try:
         if supplied is None:
             raw = read_registered_source("examples/research/draft.synthetic.json", MAX_QUERY_BYTES)
@@ -2810,7 +2942,11 @@ def build_server(
     if read_tools_enabled:
         @server.tool(annotations=READ_ONLY)
         async def check_data_admission(input: dict[str, Any] | None = None) -> CallToolResult:
-            """Check the bounded synthetic contract; omit input for the bundled draft. Assertions never grant real data admission."""
+            """Check a synthetic contract; omit input for the bundled draft.
+
+            For the fixed source fixture, supply exactly mode='synthetic_source_admission',
+            use_at_utc_s and cutoff_utc_s. Neither mode grants real data admission.
+            """
             return await check_admission(binary, input)
 
         @server.tool(annotations=READ_ONLY)

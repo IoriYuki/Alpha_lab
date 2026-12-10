@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_historical_membership_evidence",
+  "authority": "project_synthetic_fixture_only",
+  "evidence_role": "independent_of_submitted_roster",
+  "universe_id": "CSI1000_SYNTHETIC_TINY",
+  "effective_from_utc_s": 250,
+  "effective_until_utc_s": 400,
+  "membership_known_at_utc_s": 220,
+  "later_status_observed_at_utc_s": 600,
+  "members": [
+    {
+      "instrument": "SYNTHETIC_ACTIVE",
+      "later_delisted": false,
+      "later_delisted_at_utc_s": null
+    },
+    {
+      "instrument": "SYNTHETIC_DELISTED_200",
+      "later_delisted": true,
+      "later_delisted_at_utc_s": 450
+    }
+  ],
+  "synthetic_only": true,
+  "real_market_coverage": false
+}

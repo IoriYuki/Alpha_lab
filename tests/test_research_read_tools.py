@@ -3,6 +3,8 @@
 Run: python3 -I -B tests/test_research_read_tools.py
 All state, capabilities and transport fixtures are disposable and loopback-only.
 No server implementation is imported; requests pass through MCP stdio.
+ALPHALAB_PRIOR_SOURCE_ADMISSION_BINARY optionally selects a real older executable
+for the source-admission unavailable-command compatibility check.
 """
 from contextlib import asynccontextmanager
 import copy
@@ -60,7 +62,7 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.fixture.tearDown)
 
     @asynccontextmanager
-    async def client(self, *, flag="1", origin=None, token=None, without_python=False):
+    async def client(self, *, flag="1", origin=None, token=None, without_python=False, binary=None):
         with tempfile.TemporaryDirectory(prefix="alphalab-read-mcp-") as directory:
             work = Path(directory)
             (work / "preserve-state").write_bytes(b"Synthetic MCP working-directory sentinel")
@@ -73,7 +75,7 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
             if token is not None:
                 environment["SYNTHETIC_RUN_TOKEN"] = token
             parameters = StdioServerParameters(command=sys.executable,
-                args=["-I","-B",str(SERVER),"--binary",str(self.binary)],env=environment,cwd=work)
+                args=["-I","-B",str(SERVER),"--binary",str(binary or self.binary)],env=environment,cwd=work)
             with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as diagnostics:
                 async with stdio_client(parameters,errlog=diagnostics) as (reader,writer):
                     async with ClientSession(reader,writer,read_timeout_seconds=timedelta(seconds=40)) as session:
@@ -152,6 +154,108 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
                          {"input":{**default,"candidate":{"id":"too-large","hypothesis":"x"*66000}}}):
                 await self.rejected(session,"check_data_admission",args)
             self.unwrap(await session.call_tool("check_data_admission",{}))
+
+    def direct_source_admission(self, use_at, cutoff):
+        query_raw = (ROOT / "examples/research/universe/query.synthetic.json").read_bytes()
+        query = json.loads(query_raw)
+        if query["cutoff_utc_s"] != cutoff:
+            query["cutoff_utc_s"] = cutoff
+            query_raw = json.dumps(query,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
+        with tempfile.TemporaryDirectory(prefix="alphalab-source-read-cli-") as directory:
+            work = Path(directory)
+            state = work / "preserved-state"
+            state.write_bytes(b"Synthetic state sentinel must not be opened as a database")
+            before = snapshot(work)
+            process = subprocess.run([str(self.binary),"--state",str(state),"research-source-admission",
+                "--roster",str(ROOT / "examples/research/universe/roster.synthetic.json"),
+                "--snapshot",str(ROOT / "examples/research/asof/snapshot.synthetic.json"),
+                "--use-at-utc-s",str(use_at)],input=query_raw,capture_output=True,timeout=15,cwd=work,
+                env={"PATH":str(work / "no-python")})
+            self.assertEqual(process.returncode,0,process.stderr.decode(errors="replace"))
+            self.assertEqual(snapshot(work),before)
+        return json.loads(process.stdout),query_raw
+
+    async def test_source_admission_builtin_scenarios_are_byte_bound_without_state(self):
+        paths = [ROOT / path for path in ("examples/research/universe/query.synthetic.json",
+            "examples/research/universe/roster.synthetic.json","examples/research/asof/snapshot.synthetic.json",
+            "examples/research/source-admission/rights.synthetic.json",
+            "examples/research/source-admission/historical-membership.synthetic.json")]
+        original_bytes = {path:path.read_bytes() for path in paths}
+        async with self.client(without_python=True) as session:
+            for use_at,cutoff,status in ((300,300,"ready"),(500,300,"blocked"),(400,400,"blocked")):
+                with self.subTest(use_at=use_at,cutoff=cutoff):
+                    request = {"mode":"synthetic_source_admission","use_at_utc_s":use_at,"cutoff_utc_s":cutoff}
+                    result = self.unwrap(await session.call_tool("check_data_admission",{"input":request}))
+                    expected,query_raw = self.direct_source_admission(use_at,cutoff)
+                    self.assertEqual(result,expected)
+                    self.assertEqual(result["status"],status)
+                    self.assertEqual(result["inputs"],{"query_sha256":hashlib.sha256(query_raw).hexdigest(),
+                        "roster_sha256":hashlib.sha256(original_bytes[paths[1]]).hexdigest(),
+                        "snapshot_sha256":hashlib.sha256(original_bytes[paths[2]]).hexdigest()})
+                    self.assertEqual(result["evidence"],{"rights_sha256":hashlib.sha256(original_bytes[paths[3]]).hexdigest(),
+                        "historical_membership_sha256":hashlib.sha256(original_bytes[paths[4]]).hexdigest()})
+                    gates = {gate["id"]:gate for gate in result["gates"]}
+                    self.assertEqual(set(gates),{"source_rights","roster_rights","historical_membership","pit_inputs"})
+                    self.assertIs(result["synthetic_only"],True)
+                    for field in ("real_data_admitted","research_validated","deployment_permitted"):
+                        self.assertIs(result[field],False)
+                    if status == "ready":
+                        self.assertTrue(all(gate["status"] == "pass" and gate["reason"] is None for gate in gates.values()))
+                        self.assertEqual(result["counts"],{"expected_members":2,"provided_members":2,
+                                                        "required_observations":2,"selected_observations":2})
+                        self.assertRegex(result["panel_sha256"],r"^[a-f0-9]{64}$")
+                    else:
+                        self.assertIsNone(result["panel_sha256"])
+                        self.assertEqual(gates["source_rights" if use_at == 500 else "historical_membership"]["status"],"blocked")
+            self.assertEqual(self.unwrap(await session.call_tool("check_data_admission",{}))["scope"],"synthetic_contract_check")
+        self.assertEqual({path:path.read_bytes() for path in paths},original_bytes)
+
+    async def test_source_admission_rejects_unsafe_fields_and_forged_receipts(self):
+        request = {"mode":"synthetic_source_admission","use_at_utc_s":300,"cutoff_utc_s":300}
+        async with self.client(without_python=True) as session:
+            for supplied in ({**request,"path":"/etc/passwd"},{**request,"url":"https://example.invalid"},
+                             {**request,"snapshot_json":"{}"},{**request,"policy":"trusted"},
+                             {**request,"use_at_utc_s":True},{**request,"cutoff_utc_s":300.0},
+                             {**request,"use_at_utc_s":299},{**request,"cutoff_utc_s":-1},
+                             {**request,"use_at_utc_s":253402300800},
+                             {key:value for key,value in request.items() if key != "cutoff_utc_s"}):
+                error = await self.rejected(session,"check_data_admission",{"input":supplied})
+                self.assertIsNone(error.structuredContent)
+        original,_ = self.direct_source_admission(300,300)
+        variants = []
+        for name in ("input_hash","evidence_hash","gate","status","counts","authorization","extra"):
+            altered = copy.deepcopy(original)
+            if name == "input_hash": altered["inputs"]["query_sha256"] = "0"*64
+            elif name == "evidence_hash": altered["evidence"]["rights_sha256"] = "0"*64
+            elif name == "gate": altered["gates"][1] = copy.deepcopy(altered["gates"][0])
+            elif name == "status": altered["status"] = "blocked"
+            elif name == "counts": altered["counts"]["selected_observations"] = 1
+            elif name == "authorization": altered["real_data_admitted"] = True
+            else: altered["private"] = TOKEN
+            variants.append(altered)
+        with tempfile.TemporaryDirectory(prefix="alphalab-source-response-negative-") as directory:
+            work = Path(directory)
+            response = work / "response.json"
+            executable = work / "response-fixture"
+            executable.write_text("#!"+sys.executable+"\nfrom pathlib import Path\nimport sys\n"
+                                  "sys.stdout.buffer.write(Path("+repr(str(response))+").read_bytes())\n")
+            executable.chmod(0o700)
+            async with self.client(binary=executable,without_python=True) as session:
+                for altered in variants:
+                    response.write_text(json.dumps(altered))
+                    error = await self.rejected(session,"check_data_admission",{"input":request})
+                    self.assertNotIn(TOKEN,str(error))
+                response.write_text(json.dumps(original))
+                self.assertEqual(self.unwrap(await session.call_tool("check_data_admission",{"input":request})),original)
+
+    @unittest.skipUnless(os.environ.get("ALPHALAB_PRIOR_SOURCE_ADMISSION_BINARY"),"optional actual pre-command Rust executable")
+    async def test_source_admission_old_binary_is_explicitly_unavailable(self):
+        prior = Path(os.environ["ALPHALAB_PRIOR_SOURCE_ADMISSION_BINARY"]).resolve()
+        async with self.client(binary=prior,without_python=True) as session:
+            response = await self.rejected(session,"check_data_admission",{"input":{
+                "mode":"synthetic_source_admission","use_at_utc_s":300,"cutoff_utc_s":300}})
+            self.assertIn("unavailable in the configured Rust executable",response.content[0].text)
+            self.assertEqual(self.unwrap(await session.call_tool("check_data_admission",{}))["scope"],"synthetic_contract_check")
 
     async def test_datasets_come_from_actual_executable_and_preserve_derived_provenance(self):
         async with self.client(without_python=True) as session:
