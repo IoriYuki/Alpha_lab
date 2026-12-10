@@ -1,4 +1,5 @@
 pub mod asof;
+pub mod baseline_plan;
 pub mod bridge;
 mod fixed_python;
 pub mod hooks;

@@ -1217,6 +1217,7 @@ class ResearchServer(FastMCP):
         self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
         baseline_enabled: bool = False, history_enabled: bool = False, read_tools_enabled: bool = False,
         cancel_enabled: bool = False, planning_enabled: bool = False, grid_enabled: bool = False,
+        baseline_plan_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
@@ -1239,6 +1240,8 @@ class ResearchServer(FastMCP):
             instructions += " Propose bounded synthetic work from existing evidence without submitting or approving a run."
         if grid_enabled:
             instructions += " Read one owner-scoped fixed parameter grid without executing or selecting a candidate."
+        if baseline_plan_enabled:
+            instructions += " Check a bounded synthetic baseline plan without executing or authorizing it."
         super().__init__(
             "alphalab-research",
             instructions=instructions,
@@ -1254,6 +1257,7 @@ class ResearchServer(FastMCP):
         self.cancel_enabled = cancel_enabled
         self.planning_enabled = planning_enabled
         self.grid_enabled = grid_enabled
+        self.baseline_plan_enabled = baseline_plan_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -1270,7 +1274,11 @@ class ResearchServer(FastMCP):
         cancel_tool = self.cancel_enabled and name == "cancel_run"
         plan_tool = self.planning_enabled and name == "plan_research"
         grid_tool = self.grid_enabled and name == "get_factor_grid"
-        if grid_tool:
+        baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"
+        if baseline_plan_tool:
+            if arguments.keys() - {"plan"} or ("plan" in arguments and not isinstance(arguments["plan"],dict)):
+                return tool_error("Supply only the optional baseline plan object.")
+        elif grid_tool:
             if arguments.keys() != {"study_key"} or type(arguments.get("study_key")) is not str:
                 return tool_error("Supply exactly one declared factor grid study key.")
         elif plan_tool:
@@ -1314,6 +1322,8 @@ class ResearchServer(FastMCP):
             try:
                 return await super().call_tool(name, arguments)
             except ToolError:
+                if baseline_plan_tool:
+                    return tool_error("Invalid baseline plan arguments. Check the tool schema.")
                 if grid_tool:
                     return tool_error("Invalid factor grid study key. Check the tool schema.")
                 if plan_tool:
@@ -2004,7 +2014,7 @@ def matches_run_manifest(
     )
 
 
-def load_local_adapter(name: Literal["cancellation", "planning", "grid"]) -> Any:
+def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -2692,6 +2702,42 @@ async def check_source_admission(binary: Path, supplied: dict[str, Any]) -> Call
         return tool_error("The synthetic source admission input or receipt is invalid; no real data admission was granted.")
 
 
+async def check_baseline_plan_contract(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
+    try:
+        adapter = load_local_adapter("baseline_plan")
+        if supplied is None:
+            raw = read_registered_source("examples/research/baseline/plan.synthetic.json",MAX_QUERY_BYTES)
+            supplied = archive_json(raw.decode("utf-8"))
+        else:
+            raw = adapter.canonical_bytes(supplied)
+        if not isinstance(supplied,dict) or len(raw) > MAX_QUERY_BYTES:
+            raise ReplayError("The synthetic baseline plan must be an object of at most 65,536 UTF-8 bytes.")
+        adapter.validate_plan(supplied)
+        with TemporaryDirectory(prefix="alphalab-baseline-plan-mcp-") as directory:
+            work = Path(directory)
+            query = work / "plan.json"
+            write_document(query,raw)
+            with query.open("rb") as stdin:
+                code,stdout,stderr = await run_process([str(binary),"--state",str(work / "unused-state"),
+                                                       "research-baseline-plan"],work,stdin)
+            if (work / "unused-state").exists():
+                raise ReplayError("Baseline planning unexpectedly attempted to create runtime state.")
+        if code != 0:
+            if b"unrecognized subcommand" in stderr and b"research-baseline-plan" in stderr:
+                raise ReplayError("Baseline planning is unavailable in the configured Rust executable; rebuild it with research-baseline-plan support.")
+            raise ReplayError("The Rust baseline plan contract rejected the input.")
+        if len(stdout) > MAX_QUERY_BYTES:
+            raise ReplayError("The baseline plan receipt exceeded its bound.")
+        sources = {name:read_registered_source(path,MAX_INPUT_BYTES) for name,path in adapter.SOURCE_PATHS.items()}
+        projection = adapter.project_receipt(archive_json(stdout.decode("utf-8")),supplied,raw,sources)
+        return CallToolResult(content=[TextContent(type="text",text=json.dumps(projection,ensure_ascii=False))],
+                              structuredContent=projection)
+    except ReplayError as error:
+        return tool_error(str(error))
+    except (OSError,UnicodeError,ValueError,RecursionError,ValidationError,KeyError,TypeError):
+        return tool_error("The baseline plan input or receipt is invalid; no execution or approval was granted.")
+
+
 async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
     if isinstance(supplied, dict) and supplied.get("mode") == "synthetic_source_admission":
         return await check_source_admission(binary,supplied)
@@ -2900,7 +2946,7 @@ def build_server(
     audit: ResearchAudit | None = None, baseline_enabled: bool = False,
     history_enabled: bool = False, read_tools_enabled: bool = False,
     cancellation: LoopbackService | None = None,
-    planning_enabled: bool = False, grid_enabled: bool = False,
+    planning_enabled: bool = False, grid_enabled: bool = False, baseline_plan_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
@@ -2908,6 +2954,7 @@ def build_server(
         read_tools_enabled=read_tools_enabled, cancel_enabled=cancellation is not None,
         planning_enabled=planning_enabled and runs is not None,
         grid_enabled=grid_enabled and runs is not None,
+        baseline_plan_enabled=baseline_plan_enabled,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -2959,6 +3006,12 @@ def build_server(
             async def get_backtest_results(run_id: RunId, attempt: ReadAttempt) -> CallToolResult:
                 """Read one explicit stored synthetic attempt, including its failure; never rerun or substitute the newest result."""
                 return await runs.backtest_result(run_id, attempt)
+
+    if baseline_plan_enabled:
+        @server.tool(annotations=READ_ONLY)
+        async def check_baseline_plan(plan: dict[str, Any] | None = None) -> CallToolResult:
+            """Check a synthetic baseline plan without executing or authorizing it; omit plan for the bundled example."""
+            return await check_baseline_plan_contract(binary,plan)
 
     if cancellation is not None:
         load_local_adapter("cancellation").register_cancel_tool(server, cancellation, loopback_error=LoopbackError, tool_error=tool_error)
@@ -3124,7 +3177,8 @@ def main() -> None:
             print(str(exc), file=sys.stderr)
     planning_enabled = os.environ.get("ALPHALAB_RESEARCH_PLANNING_TOOLS") == "1"
     grid_enabled = os.environ.get("ALPHALAB_RESEARCH_GRID_TOOLS") == "1"
-    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled, cancellation, planning_enabled, grid_enabled).run(transport="stdio")
+    baseline_plan_enabled = os.environ.get("ALPHALAB_BASELINE_PLAN_TOOLS") == "1"
+    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled, cancellation, planning_enabled, grid_enabled, baseline_plan_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

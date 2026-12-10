@@ -508,6 +508,11 @@ fn dispatch_scoped(
             );
         }
         // A pure preflight: authenticate at the same boundary, but do not even open SQLite.
+        if path == "/v1/workspace/research/baseline-plan" {
+            ensure!(method == "POST", "method_not_allowed");
+            return crate::baseline_plan::evaluate(body)
+                .map_err(|_| anyhow::anyhow!("invalid_input"));
+        }
         if path == "/v1/workspace/research/source-admission" {
             let payload: SourceAdmissionRequest = read_asof_request(method, body)?;
             return crate::asof::source_admission::evaluate(
@@ -1262,6 +1267,38 @@ mod tests {
         browser.push(("origin".into(), "https://browser.invalid".into()));
         assert_eq!(send("POST", &browser, &body).status, 403);
         assert!(!absent_state.exists());
+    }
+
+    #[test]
+    fn baseline_plan_uses_the_workspace_gateway_without_opening_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let absent = tmp.path().join("must-remain-absent");
+        let token = "t".repeat(64);
+        let headers = [
+            ("authorization".into(), format!("Bearer {token}")),
+            ("x-alpha-user-id".into(), "fixture-user".into()),
+            ("content-type".into(), "application/json".into()),
+        ];
+        let send = |method, headers: &[(String, String)], body: &[u8]| {
+            dispatch(
+                &absent,
+                &token,
+                false,
+                method,
+                "/v1/workspace/research/baseline-plan",
+                headers,
+                body,
+            )
+        };
+        let raw = include_bytes!("../examples/research/baseline/plan.synthetic.json");
+        let receipt = send("POST", &headers, raw);
+        assert_eq!(receipt.status, 200);
+        assert_eq!(receipt.body, crate::baseline_plan::evaluate(raw).unwrap());
+        assert_eq!(receipt.body["status"], "matched");
+        assert_eq!(send("POST", &[], raw).status, 401);
+        assert_eq!(send("GET", &headers, b"").status, 405);
+        assert_eq!(send("POST", &headers, br#"{"approved":true}"#).status, 400);
+        assert!(!absent.exists());
     }
 
     #[test]

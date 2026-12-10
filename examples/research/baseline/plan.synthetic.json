@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_baseline_plan",
+  "comparison_mode": "fixed_resource",
+  "primary_denominator": "cpu_seconds",
+  "arms": {
+    "unmodified_rdagent": {
+      "data": {
+        "snapshot_sha256": "f295dc69300528622695d46425afbd1b630572d371cbdd35e9489f13c8b9ef86",
+        "roster_sha256": "15d2c7f8ed68a6af406de8b3e505ecd2eab907cba7b30a59914abe6415d8078e",
+        "cutoff_utc_s": 300,
+        "use_at_utc_s": 300
+      },
+      "engine": {
+        "rdagent_commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+        "qlib_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+        "dockerfile_sha256": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f"
+      },
+      "windows": {
+        "search": {
+          "start_utc_s": 300,
+          "end_utc_s": 310
+        },
+        "validation": {
+          "start_utc_s": 330,
+          "end_utc_s": 340
+        },
+        "holdout": {
+          "start_utc_s": 360,
+          "end_utc_s": 370
+        },
+        "label_horizon_seconds": 10,
+        "holdout_labels_until_utc_s": 380
+      },
+      "budget": {
+        "max_attempts": 3,
+        "max_retries": 0,
+        "max_cpu_seconds": 60,
+        "max_wall_seconds": 120,
+        "max_model_calls": 0,
+        "max_paid_micro_usd": 0
+      }
+    },
+    "alphalab": {
+      "data": {
+        "snapshot_sha256": "f295dc69300528622695d46425afbd1b630572d371cbdd35e9489f13c8b9ef86",
+        "roster_sha256": "15d2c7f8ed68a6af406de8b3e505ecd2eab907cba7b30a59914abe6415d8078e",
+        "cutoff_utc_s": 300,
+        "use_at_utc_s": 300
+      },
+      "engine": {
+        "rdagent_commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+        "qlib_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+        "dockerfile_sha256": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f"
+      },
+      "windows": {
+        "search": {
+          "start_utc_s": 300,
+          "end_utc_s": 310
+        },
+        "validation": {
+          "start_utc_s": 330,
+          "end_utc_s": 340
+        },
+        "holdout": {
+          "start_utc_s": 360,
+          "end_utc_s": 370
+        },
+        "label_horizon_seconds": 10,
+        "holdout_labels_until_utc_s": 380
+      },
+      "budget": {
+        "max_attempts": 3,
+        "max_retries": 0,
+        "max_cpu_seconds": 60,
+        "max_wall_seconds": 120,
+        "max_model_calls": 0,
+        "max_paid_micro_usd": 0
+      }
+    }
+  }
+}

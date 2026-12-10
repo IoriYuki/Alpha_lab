@@ -23,6 +23,8 @@ struct Cli {
 enum Action {
     /// Check one synthetic research draft from stdin; never opens a state database.
     ResearchEvaluate,
+    /// Check a proposed two-arm synthetic comparison from stdin before execution.
+    ResearchBaselinePlan,
     /// List metadata and exact input versions of the embedded synthetic recipes.
     ResearchDatasets,
     /// Compute Qlib cross-sectional IC and Rank IC for a synthetic JSON panel on stdin.
@@ -176,6 +178,9 @@ fn stdin_json() -> Result<Value> {
 }
 fn execute(cli: Cli) -> Result<Option<Value>> {
     match cli.command {
+        Action::ResearchBaselinePlan => {
+            return Ok(Some(alpha_lab::baseline_plan::evaluate(&stdin_bytes()?)?))
+        }
         Action::ResearchIc => return Ok(Some(alpha_lab::qlib_ic::evaluate(&stdin_bytes()?)?)),
         Action::ResearchPortfolioReplay {
             ref roster,

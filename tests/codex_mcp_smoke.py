@@ -35,6 +35,8 @@ async def verify(profile, project, options):
             env[name] = os.environ[name]
     if baseline:
         env["ALPHALAB_BASELINE_TOOLS"] = "1"
+    if options.baseline_plan:
+        env["ALPHALAB_BASELINE_PLAN_TOOLS"] = "1"
     if use_history:
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
     if options.factor_grid:
@@ -108,6 +110,8 @@ async def verify(profile, project, options):
             expected |= {"get_audit_evidence", "verify_research_attempt"}
         if baseline:
             expected |= {"compare_upstream_fixture"}
+        if options.baseline_plan:
+            expected.add("check_baseline_plan")
         if len(servers) != 1 or set(servers[0]["tools"]) != expected:
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
 
@@ -118,6 +122,19 @@ async def verify(profile, project, options):
             if response.get("isError"):
                 raise RuntimeError(f"{tool} returned an MCP error")
             return response["structuredContent"]
+
+        if options.baseline_plan:
+            matched = await call("check_baseline_plan", {})
+            plan = json.loads((ROOT / "examples/research/baseline/plan.synthetic.json").read_bytes())
+            plan["arms"]["alphalab"]["budget"]["max_cpu_seconds"] += 1
+            blocked = await call("check_baseline_plan", {"plan": plan})
+            assert matched["status"] == "matched" and blocked["status"] == "blocked"
+            for result in [matched, blocked]:
+                assert result["synthetic_only"] is True
+                assert result["controlled_study_executed"] is False and result["market_holdout_sealed"] is False
+                assert result["research_validated"] is False and result["deployment_permitted"] is False
+            print(json.dumps({"tools": sorted(expected), "matched": matched, "blocked": blocked, "model_turns": 0}))
+            return
 
         if options.source_admission:
             outcomes = {}
@@ -308,6 +325,8 @@ def main():
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
     parser.add_argument("--study-pair", nargs=2, metavar=("BASELINE_RUN_ID","CANDIDATE_RUN_ID"),
                         help="Compare the two archived attempts from one synthetic portfolio study")
+    parser.add_argument("--baseline-plan", action="store_true",
+                        help="Check matched plans and a resource-budget mismatch in a local MCP session")
     parser.add_argument("--source-admission", action="store_true",
                         help="Check in-window and expired use evidence through the local MCP host")
     parser.add_argument("--factor-grid", metavar="STUDY_KEY",
@@ -318,9 +337,12 @@ def main():
     parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
                         help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")
     args = parser.parse_args()
-    if args.source_admission and any((args.study_pair, args.factor_grid, args.catalog_fixture, args.run_fixture,
-            args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
-        parser.error("Check source admission in a separate credential-free session")
+    if args.source_admission and args.baseline_plan:
+        parser.error("Select one standalone check")
+    if (args.source_admission or args.baseline_plan) and any((args.study_pair, args.factor_grid, args.catalog_fixture,
+            args.run_fixture, args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture,
+            args.plan, args.cancel_draft)):
+        parser.error("Run the selected check in a separate credential-free session")
     if args.study_pair and args.factor_grid:
         parser.error("Select one stored study per read-only session")
     if (args.study_pair or args.factor_grid) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,
