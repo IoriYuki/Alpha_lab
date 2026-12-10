@@ -1,0 +1,373 @@
+{
+  "milestone": "P1: link original score inputs, dataset versions and historical attempts",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "observed_at": "2026-12-10T13:42:23+08:00",
+  "base_commit": "f59f48aab9e23d37461d6a587402972403a77382",
+  "verification_scope": "Disposable old and current synthetic services, approved fixed workers and tool calls. No live market research, scientific adoption, production writes or deployment.",
+  "software": {
+    "old_release_sha256": "3ddaf8b2ba1f79cddb462dfaea2fb181d4779f28fbefcfc03f5e2be812c8c6ad",
+    "tested_release_sha256": "b317ac74a7ee8821ec11b24e160181b9ab8f2b104c45771b87634a6672335b2f",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "codex": "codex-cli 0.172.0-alpha.2",
+    "python_mcp_sdk": "1.29.0"
+  },
+  "reuse": [
+    "P0-C owner-bound verified receipt and immutable terminal attempts",
+    "P0-D allowlisted, byte-verified fixture documents",
+    "P1 existing history scan, stable owner-scoped pagination, read-only SQLite handle and official MCP SDK"
+  ],
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 207,
+    "failed": 0,
+    "ignored": 0,
+    "log_sha256": "4ed01bce55a31e11db7d0edd47d60af7f5f8ce426c8b29b47481018612c5da33"
+  },
+  "python": {
+    "passed": 28,
+    "suites": [
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<P1 release> python3 -I -B tests/research_factor_history_http.py",
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "log_sha256": "62f86ab1978c711783eed158a6aa0c74bb883a9fabd5b5a3a9ccbf6fda7b68a5"
+      },
+      {
+        "command": "ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "log_sha256": "675432a4543f1f18b9cfb3afcae7ca18388cd5a8159fb42da0021226a684549a"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<P1 release> python3 -I -B tests/research_history_http.py",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "log_sha256": "6e03f8d373249ee3eafe472b95b6f93b112c394c8814375c792616a573b1c872"
+      },
+      {
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0,
+        "log_sha256": "478af857bf571229f0e5494e754900dc96c33821977a556836dbd33e1aaa2137"
+      }
+    ]
+  },
+  "codex_app_server": {
+    "model_turns": 0,
+    "command": "python3 -I -B tests/codex_mcp_smoke.py --history-fixture history RUN_A RUN_B BLOCKED_RUN",
+    "actual": {
+      "tools": [
+        "compare_factors",
+        "get_run_status",
+        "research_pit_ic",
+        "research_portfolio_replay",
+        "search_factor_history",
+        "search_research",
+        "submit_research"
+      ],
+      "history": {
+        "matches": 3,
+        "comparisons": [
+          "comparable",
+          "not_comparable"
+        ]
+      },
+      "factor_history": {
+        "exact_attempts": 2,
+        "source_field_attempts": 3,
+        "different_data_versions_seen": true,
+        "factor_sha256": "af225ab592d99a822754a67afac638332c4251ad8fa3b6efd2707f753170a192",
+        "data_version_sha256": "ccf236d7df3d5982a092dccf352ea3dbad43588c202b6ec141dea00f9097446d"
+      },
+      "pearson_ic": 0.9607689228305228,
+      "ending_cash_minor": 2070,
+      "max_drawdown": 0.105
+    }
+  },
+  "http_examples": {
+    "exact": {
+      "anchor": {
+        "run_id": "b5c64df74be44b289215a32f47cd08ea"
+      },
+      "filter": {
+        "limit": 10,
+        "match_on": "factor_and_data",
+        "status": null
+      },
+      "identity": {
+        "canonicalization_version": "source-qualified-input-field-v1",
+        "data_version": {
+          "documents": [
+            {
+              "sha256": "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e",
+              "slot": "prices"
+            },
+            {
+              "sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+              "slot": "roster"
+            },
+            {
+              "sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+              "slot": "scores"
+            }
+          ],
+          "sha256": "ccf236d7df3d5982a092dccf352ea3dbad43588c202b6ec141dea00f9097446d",
+          "version": "verified-non-query-documents-v1"
+        },
+        "deployment_permitted": false,
+        "factor_ast": {
+          "field": "synthetic_score",
+          "op": "input_field",
+          "source_id": "SYNTHETIC_PIT_SCORE_SOURCE"
+        },
+        "factor_sha256": "af225ab592d99a822754a67afac638332c4251ad8fa3b6efd2707f753170a192",
+        "fingerprint_basis": {
+          "data_version_sha256": "SHA-256 of canonical JSON {version, documents}: exact non-query original byte hashes, sorted by slot; query/protocol choices are excluded.",
+          "factor_sha256": "SHA-256 of canonical JSON {version, ast}: a source-qualified stored input field, not its unknown generating economic formula.",
+          "score_snapshot_sha256": "SHA-256 of the exact archived scores UTF-8 bytes; availability clocks and all score records participate."
+        },
+        "formula_status": "upstream_generation_unknown",
+        "matching_level": "source_qualified_score_input",
+        "research_validated": false,
+        "schema_version": 1,
+        "scope": "synthetic_input_factor_identity",
+        "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+        "synthetic_only": true
+      },
+      "matches": [
+        {
+          "run_id": "691837a100344f85915030a06523ac33",
+          "attempt": 1,
+          "question": "history: 新的实验名称",
+          "status": "succeeded",
+          "definition_sha256": "1bceb992eb6529c952b695ad6e2a3f1402b3545063efd7e54f77211bb7d6c693",
+          "manifest_sha256": "2690c6888f5614c7e4c41b9e1063ab9a497db9e5c83d4c4ca2d904965f397290",
+          "outcome_hint": {
+            "block_reason": null,
+            "block_stage": null,
+            "error_code": null,
+            "message": "The fixed synthetic calculation completed; this does not establish scientific validation."
+          },
+          "reason": [
+            "same_source_qualified_factor",
+            "same_data_version"
+          ],
+          "same_data_version": true,
+          "factor_sha256": "af225ab592d99a822754a67afac638332c4251ad8fa3b6efd2707f753170a192",
+          "data_version_sha256": "ccf236d7df3d5982a092dccf352ea3dbad43588c202b6ec141dea00f9097446d"
+        },
+        {
+          "run_id": "b5c64df74be44b289215a32f47cd08ea",
+          "attempt": 1,
+          "question": "history: first name",
+          "status": "succeeded",
+          "definition_sha256": "1ba0f1262b919e4b239c6c5bebbec80630229959d989d317f217f0673a08a265",
+          "manifest_sha256": "e59839b53d3478426183cda516dcc822ac193c80a693f5d548d690d1a78c7d99",
+          "outcome_hint": {
+            "block_reason": null,
+            "block_stage": null,
+            "error_code": null,
+            "message": "The fixed synthetic calculation completed; this does not establish scientific validation."
+          },
+          "reason": [
+            "same_source_qualified_factor",
+            "same_data_version"
+          ],
+          "same_data_version": true,
+          "factor_sha256": "af225ab592d99a822754a67afac638332c4251ad8fa3b6efd2707f753170a192",
+          "data_version_sha256": "ccf236d7df3d5982a092dccf352ea3dbad43588c202b6ec141dea00f9097446d"
+        }
+      ]
+    },
+    "same_input_changed_version": {
+      "anchor": {
+        "fixture": "pit_ic_v1"
+      },
+      "filter": {
+        "limit": 10,
+        "match_on": "factor",
+        "status": "blocked"
+      },
+      "identity": {
+        "canonicalization_version": "source-qualified-input-field-v1",
+        "data_version": {
+          "documents": [
+            {
+              "sha256": "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e",
+              "slot": "prices"
+            },
+            {
+              "sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+              "slot": "roster"
+            },
+            {
+              "sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+              "slot": "scores"
+            }
+          ],
+          "sha256": "ccf236d7df3d5982a092dccf352ea3dbad43588c202b6ec141dea00f9097446d",
+          "version": "verified-non-query-documents-v1"
+        },
+        "deployment_permitted": false,
+        "factor_ast": {
+          "field": "synthetic_score",
+          "op": "input_field",
+          "source_id": "SYNTHETIC_PIT_SCORE_SOURCE"
+        },
+        "factor_sha256": "af225ab592d99a822754a67afac638332c4251ad8fa3b6efd2707f753170a192",
+        "fingerprint_basis": {
+          "data_version_sha256": "SHA-256 of canonical JSON {version, documents}: exact non-query original byte hashes, sorted by slot; query/protocol choices are excluded.",
+          "factor_sha256": "SHA-256 of canonical JSON {version, ast}: a source-qualified stored input field, not its unknown generating economic formula.",
+          "score_snapshot_sha256": "SHA-256 of the exact archived scores UTF-8 bytes; availability clocks and all score records participate."
+        },
+        "formula_status": "upstream_generation_unknown",
+        "matching_level": "source_qualified_score_input",
+        "research_validated": false,
+        "schema_version": 1,
+        "scope": "synthetic_input_factor_identity",
+        "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+        "synthetic_only": true
+      },
+      "matches": [
+        {
+          "run_id": "89bada9a455a434fb9cf61d5390b2a02",
+          "attempt": 1,
+          "question": "clock revision",
+          "status": "blocked",
+          "definition_sha256": "9a1efc5e1366f0961d36f0b2a22f43868f43be1ba74399f0be5387f5b7d7840d",
+          "manifest_sha256": "974dbe628ee2508cfe24ccf54ca3a012271babc18a156fb7955b969b98ae297d",
+          "outcome_hint": {
+            "block_reason": "incomplete_panel",
+            "block_stage": "score",
+            "error_code": null,
+            "message": "The synthetic calculation lacked admissible input or evidence; inspect the pinned attempt for the blocking condition."
+          },
+          "reason": [
+            "same_source_qualified_factor",
+            "different_data_version",
+            "attempt_status"
+          ],
+          "same_data_version": false,
+          "factor_sha256": "af225ab592d99a822754a67afac638332c4251ad8fa3b6efd2707f753170a192",
+          "data_version_sha256": "83d18876d2923931480999f54afca5a3aa2221dcfb243df53ea4f614af2dead9"
+        }
+      ]
+    },
+    "other_source": {
+      "anchor": {
+        "fixture": "portfolio_v1"
+      },
+      "filter": {
+        "limit": 10,
+        "match_on": "factor_and_data",
+        "status": null
+      },
+      "identity": {
+        "canonicalization_version": "source-qualified-input-field-v1",
+        "data_version": {
+          "documents": [
+            {
+              "sha256": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+              "slot": "quotes"
+            },
+            {
+              "sha256": "01b12534ad29107ef24d47105baf40ab9a1f4ce29f7d7e8ce36ec1e2fbd8c9a4",
+              "slot": "roster1"
+            },
+            {
+              "sha256": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de",
+              "slot": "roster2"
+            },
+            {
+              "sha256": "7cf1bf9ecb5aecb003e3ef0c7a9a74240f60b7096d4b429e8c1dc3f4c7b91cdf",
+              "slot": "roster3"
+            },
+            {
+              "sha256": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+              "slot": "scores"
+            }
+          ],
+          "sha256": "3e7d46e5965b816082671260d5edb1253d3d74e2ec3bb8be278d591d6b4b2a3b",
+          "version": "verified-non-query-documents-v1"
+        },
+        "deployment_permitted": false,
+        "factor_ast": {
+          "field": "synthetic_score",
+          "op": "input_field",
+          "source_id": "SYNTHETIC_PORTFOLIO_SCORE_SOURCE"
+        },
+        "factor_sha256": "3fd8e695c91e264131393ae5ebfa32dff7e2109a34e086aee90ab98da5946ee4",
+        "fingerprint_basis": {
+          "data_version_sha256": "SHA-256 of canonical JSON {version, documents}: exact non-query original byte hashes, sorted by slot; query/protocol choices are excluded.",
+          "factor_sha256": "SHA-256 of canonical JSON {version, ast}: a source-qualified stored input field, not its unknown generating economic formula.",
+          "score_snapshot_sha256": "SHA-256 of the exact archived scores UTF-8 bytes; availability clocks and all score records participate."
+        },
+        "formula_status": "upstream_generation_unknown",
+        "matching_level": "source_qualified_score_input",
+        "research_validated": false,
+        "schema_version": 1,
+        "scope": "synthetic_input_factor_identity",
+        "score_snapshot_sha256": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+        "synthetic_only": true
+      },
+      "matches": [
+        {
+          "run_id": "5e41a74fde5a4ed4ade7503dbf79a58c",
+          "attempt": 1,
+          "question": "history: first name",
+          "status": "succeeded",
+          "definition_sha256": "6376c8950615a24c01717b16e68905890313f9fc41a6d6b283d4b105d3d1afe4",
+          "manifest_sha256": "66c8b0e457ad2d04598b6b41fc101e165f72c02fe55b06a38b2d9ae01cdb35dd",
+          "outcome_hint": {
+            "block_reason": null,
+            "block_stage": null,
+            "error_code": null,
+            "message": "The fixed synthetic calculation completed; this does not establish scientific validation."
+          },
+          "reason": [
+            "same_source_qualified_factor",
+            "same_data_version"
+          ],
+          "same_data_version": true,
+          "factor_sha256": "3fd8e695c91e264131393ae5ebfa32dff7e2109a34e086aee90ab98da5946ee4",
+          "data_version_sha256": "3e7d46e5965b816082671260d5edb1253d3d74e2ec3bb8be278d591d6b4b2a3b"
+        }
+      ]
+    }
+  },
+  "additional_observations": [
+    "The previous executable approved and ran four synthetic fixtures; the current service read that same disposable ledger with its worker PATH disabled. All research directory file hashes matched before and after the App Server and HTTP queries.",
+    "The separate HTTP regression found an earlier failed attempt even after a successful retry. It also checked budget changes, unapproved anchors, pagination while new attempts arrive, wrong owners and forged request fields.",
+    "The official SDK rejected altered source metadata, a changed data-document digest, a substituted anchor, and a false same-data flag."
+  ],
+  "limits": [
+    "Only the source-qualified precomputed score input is known. The economic formula that generated those scores is absent from the archived data. Matching never automatically reuses or validates an outcome.",
+    "The non-query data digest excludes research budgets, decision rules and transaction costs. Use the separate attempt comparison for measurement conditions.",
+    "Only the three registered synthetic recipes were tested."
+  ],
+  "changed_source_sha256": {
+    ".agents/skills/researcher/SKILL.md": "2e70d3dbc33c523ff782f3f405607d79f51178c0262f347ba1aaa3c9e9906374",
+    ".codex/config.toml": "95acd828a7074b9dad9cd7409f627dc088b454cb229bf6ff40a59977ada18eae",
+    "AGENTS.md": "d44c44b09d7535e60ffb1ad50acc7137acac31bcc32a6b6214ac5462cfa1bca9",
+    "README.md": "fa4a97b55de62aecf456fa335c95725f2cbd7f38861048917474d17bb162414d",
+    "docs/RESEARCH_HISTORY.md": "df664b51daf4fc3cbcfba9b5b8882993dc9cee0f563e2bfb92ce5eb5be2ca4ae",
+    "docs/RESEARCH_TOOLS.md": "0a01b915db98f041f409194aa32b27be4521b960a434b6e6fee3b7ea93b72ae2",
+    "docs/ROADMAP.md": "c892b0789ed0b5df898c78ba44fa28159781d4bff93accadcb0ac6b0c038856e",
+    "docs/audit/p0-a/plan.md": "f6e9e1466e483e06dc2c50891ba2687a6d48d38feb21fd9698492898190209d8",
+    "integrations/research_mcp/server.py": "bb81c8c5f613e00d7bcab5d2e910e2dbf4dbdcb8bb5c6f94718fb57f6dd9c3b7",
+    "src/lib.rs": "f5ed9a68c8003ee84c4b2a0bb10a424015d1186eb0500466567fa8986163a77a",
+    "src/research_factor_identity.rs": "cd86c15c2e655d0e7af54ec7dc790c24bb8689a31734a063f68aebb3cbae7232",
+    "src/research_fixtures.rs": "8884f7618b8a7de555f1f657bdcda814a1af079731b2a89a16c6ba9a6dc3ca90",
+    "src/research_history.rs": "c4a93c7ca1c1d8464b1211204baa7853b083cd39de872de2bbce50d933e9ba70",
+    "src/research_lineage.rs": "bf8eed569b1b92614920997717dbc625ee00b4bc8b67f758da25c63179acf9fb",
+    "src/research_service.rs": "153e296e8eed71235ed68a156690629f2b27828a7401cc047433c6703b6e8d83",
+    "tests/codex_mcp_smoke.py": "bdffaca2082b9d55050956d174318b7a5ac8d0cb10ae92a6efbf46fb49d27343",
+    "tests/research_factor_history_http.py": "720413ce623dce8e934d25b15409c0e030ecfc2771a5a6a4ed704a5b76ce59b2",
+    "tests/test_research_history_mcp.py": "0c8ff9b348e18e93a137360b7119ec4c3e018f916b3d040ac21614b6b5587917"
+  }
+}

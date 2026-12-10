@@ -76,7 +76,7 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
         if run_key or history_fixture:
             expected = expected | {"submit_research", "get_run_status"}
         if history_fixture:
-            expected |= {"search_research", "compare_factors"}
+            expected |= {"search_research", "compare_factors", "search_factor_history"}
         if audit_fixture:
             expected |= {"get_audit_evidence", "verify_research_attempt"}
         if baseline:
@@ -153,6 +153,18 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
                 assert pair["research_validated"] is False and pair["deployment_permitted"] is False
                 comparisons.append(pair["status"])
             run_summary["history"] = {"matches": len(found["matches"]), "comparisons": comparisons}
+            anchor = {"run_id": run_a}
+            exact = await call("search_factor_history", {"anchor": anchor})
+            across = await call("search_factor_history", {"anchor": anchor, "match_on": "factor"})
+            assert {run_a, run_b}.issubset({row["run_id"] for row in exact["matches"]})
+            assert all(row["same_data_version"] for row in exact["matches"])
+            assert across["identity"] == exact["identity"] and across["matching"]["automatic_reuse"] is False
+            run_summary["factor_history"] = {
+                "exact_attempts": len(exact["matches"]), "source_field_attempts": len(across["matches"]),
+                "different_data_versions_seen": any(not row["same_data_version"] for row in across["matches"]),
+                "factor_sha256": exact["identity"]["factor_sha256"],
+                "data_version_sha256": exact["identity"]["data_version"]["sha256"],
+            }
         print(json.dumps({"tools": sorted(expected), **run_summary, **audit_summary, "pearson_ic": calc["periods"][0]["pearson_ic"],
                           "ending_cash_minor": result["ending_cash_minor"], "max_drawdown": result["max_drawdown"]}))
     finally:

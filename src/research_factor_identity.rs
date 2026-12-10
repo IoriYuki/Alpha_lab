@@ -1,0 +1,271 @@
+//! Narrow identity of a source-qualified stored score field. Its generating formula is unknown.
+use crate::{policy, research_fixtures};
+use anyhow::{ensure, Context, Result};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+const FACTOR_VERSION: &str = "source-qualified-input-field-v1";
+const DATA_VERSION: &str = "verified-non-query-documents-v1";
+
+fn name(value: &Value) -> Result<&str> {
+    let text = value.as_str().context("integrity_failed")?;
+    ensure!(
+        !text.is_empty()
+            && text.len() <= 120
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b)),
+        "integrity_failed"
+    );
+    Ok(text)
+}
+fn checked_documents(definition: &Value) -> Result<BTreeMap<String, (&str, &str)>> {
+    let documents = definition["inputs"]["documents"]
+        .as_array()
+        .context("integrity_failed")?;
+    ensure!(
+        (4..=6).contains(&documents.len())
+            && definition["inputs"]["sha256"] == policy::digest(&json!(documents)),
+        "integrity_failed"
+    );
+    let mut indexed = BTreeMap::new();
+    for document in documents {
+        let slot = name(&document["slot"])?;
+        let content = document["content"].as_str().context("integrity_failed")?;
+        let sha = document["sha256"].as_str().context("integrity_failed")?;
+        ensure!(
+            document["encoding"] == "utf-8"
+                && document["bytes"].as_u64() == Some(content.len() as u64)
+                && content.len() <= 256 * 1024
+                && sha == policy::hash(content.as_bytes())
+                && indexed.insert(slot.to_owned(), (content, sha)).is_none(),
+            "integrity_failed"
+        );
+    }
+    Ok(indexed)
+}
+fn from_checked_inputs(definition: &Value) -> Result<Value> {
+    let documents = checked_documents(definition)?;
+    let (query_raw, _) = documents.get("query").context("integrity_failed")?;
+    let (scores_raw, scores_sha) = documents.get("scores").context("integrity_failed")?;
+    let query: Value =
+        serde_json::from_str(query_raw).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+    let scores: Value =
+        serde_json::from_str(scores_raw).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+    let source = name(&query["score_source_id"])?;
+    let field = name(&query["score_field"])?;
+    let mode = match definition["fixture"].as_str() {
+        Some("pit_ic_v1" | "pit_ic_late_v1") => "synthetic_pit_ic",
+        Some("portfolio_v1") => "synthetic_portfolio_replay",
+        _ => anyhow::bail!("integrity_failed"),
+    };
+    ensure!(
+        query["schema_version"] == 1
+            && query["mode"] == mode
+            && query["score_snapshot_sha256"] == *scores_sha
+            && scores["schema_version"] == 1
+            && scores["mode"] == "synthetic_asof"
+            && scores["source_id"] == source,
+        "integrity_failed"
+    );
+    let records = scores["records"].as_array().context("integrity_failed")?;
+    ensure!(
+        !records.is_empty()
+            && records.len() <= 1000
+            && records.iter().all(|r| r["key"]["field"] == field),
+        "integrity_failed"
+    );
+    let ast = json!({"op":"input_field","source_id":source,"field":field});
+    let factor_sha = policy::digest(&json!({"version":FACTOR_VERSION,"ast":ast}));
+    // BTreeMap fixes lexical slot order. Query contains evaluation/protocol choices,
+    // not a data snapshot: it is deliberately excluded from this data-only digest.
+    let data_documents = documents
+        .iter()
+        .filter(|(slot, _)| slot.as_str() != "query")
+        .map(|(slot, (_, sha))| json!({"slot":slot,"sha256":sha}))
+        .collect::<Vec<_>>();
+    let data_sha = policy::digest(&json!({"version":DATA_VERSION,"documents":data_documents}));
+    Ok(
+        json!({"schema_version":1,"scope":"synthetic_input_factor_identity","canonicalization_version":FACTOR_VERSION,
+        "factor_sha256":factor_sha,"factor_ast":ast,"matching_level":"source_qualified_score_input","formula_status":"upstream_generation_unknown",
+        "data_version":{"version":DATA_VERSION,"sha256":data_sha,"documents":data_documents},
+        "score_snapshot_sha256":scores_sha,
+        "fingerprint_basis":{
+            "factor_sha256":"SHA-256 of canonical JSON {version, ast}: a source-qualified stored input field, not its unknown generating economic formula.",
+            "data_version_sha256":"SHA-256 of canonical JSON {version, documents}: exact non-query original byte hashes, sorted by slot; query/protocol choices are excluded.",
+            "score_snapshot_sha256":"SHA-256 of the exact archived scores UTF-8 bytes; availability clocks and all score records participate."},
+        "synthetic_only":true,"research_validated":false,"deployment_permitted":false}),
+    )
+}
+
+/// Only the already authorized, byte-exact synthetic originals can acquire an identity.
+/// Question, budget, run/attempt ids and human naming are not factor or data identifiers.
+pub(crate) fn identity(definition: &Value) -> Result<Value> {
+    research_fixtures::check_audit_inputs(definition)?;
+    from_checked_inputs(definition)
+}
+
+/// Inspect a future allowlisted fixture using only bundled input bytes. This does
+/// not build a run definition, read /proc/self/exe, start a worker, or open state.
+pub(crate) fn for_fixture(fixture: &str) -> Result<Value> {
+    let inputs =
+        research_fixtures::fixture_inputs(fixture).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+    from_checked_inputs(&json!({"fixture":fixture,"inputs":inputs}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn definition(fixture: &str) -> Value {
+        json!({"schema_version":1,"scope":"synthetic_research_recipe","provenance":crate::PROVENANCE,
+            "fixture":fixture,"inputs":research_fixtures::fixture_inputs(fixture).unwrap(),
+            "synthetic_only":true,"research_validated":false,"deployment_permitted":false})
+    }
+    fn replace_document(def: &mut Value, slot: &str, content: String) {
+        let doc = def["inputs"]["documents"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["slot"] == slot)
+            .unwrap();
+        doc["bytes"] = json!(content.len());
+        doc["sha256"] = json!(policy::hash(content.as_bytes()));
+        doc["content"] = json!(content);
+        def["inputs"]["sha256"] = json!(policy::digest(&def["inputs"]["documents"]));
+    }
+    fn document(def: &Value, slot: &str) -> Value {
+        let doc = def["inputs"]["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["slot"] == slot)
+            .unwrap();
+        serde_json::from_str(doc["content"].as_str().unwrap()).unwrap()
+    }
+    #[test]
+    fn same_input_factor_new_data_and_different_source_are_distinct() {
+        let base = for_fixture("pit_ic_v1").unwrap();
+        let late = for_fixture("pit_ic_late_v1").unwrap();
+        let portfolio = for_fixture("portfolio_v1").unwrap();
+        assert_eq!(base["factor_sha256"], late["factor_sha256"]);
+        assert_eq!(base["factor_ast"], late["factor_ast"]);
+        assert_ne!(
+            base["data_version"]["sha256"],
+            late["data_version"]["sha256"]
+        );
+        assert_ne!(base["score_snapshot_sha256"], late["score_snapshot_sha256"]);
+        assert_eq!(
+            base["factor_ast"]["field"],
+            portfolio["factor_ast"]["field"]
+        );
+        assert_ne!(
+            base["factor_ast"]["source_id"],
+            portfolio["factor_ast"]["source_id"]
+        );
+        assert_ne!(base["factor_sha256"], portfolio["factor_sha256"]);
+        assert_eq!(base["formula_status"], "upstream_generation_unknown");
+        assert_eq!(base["research_validated"], false);
+        assert_eq!(base["deployment_permitted"], false);
+    }
+    #[test]
+    fn human_metadata_budget_and_runtime_identity_do_not_change_fingerprints() {
+        let mut first = definition("pit_ic_v1");
+        first["question"] = json!("Momentum question");
+        first["budget_units"] = json!(1);
+        first["name"] = json!("Name A");
+        first["run_id"] = json!("old");
+        let mut renamed = first.clone();
+        renamed["question"] = json!("完全不同的名称");
+        renamed["budget_units"] = json!(10);
+        renamed["name"] = json!("Renamed");
+        renamed["run_id"] = json!("new");
+        renamed["code"] = json!({"executable_sha256":"not_part_of_factor_identity"});
+        assert_eq!(identity(&first).unwrap(), identity(&renamed).unwrap());
+        let full =
+            research_fixtures::definition("A real frozen definition", "pit_ic_v1", 2).unwrap();
+        assert_eq!(identity(&full).unwrap(), for_fixture("pit_ic_v1").unwrap());
+    }
+    #[test]
+    fn hashes_have_explicit_versioned_payloads_and_sorted_nonquery_data() {
+        let result = for_fixture("portfolio_v1").unwrap();
+        assert_eq!(
+            result["factor_sha256"],
+            policy::digest(&json!({"version":FACTOR_VERSION,"ast":result["factor_ast"]}))
+        );
+        assert_eq!(
+            result["data_version"]["sha256"],
+            policy::digest(
+                &json!({"version":DATA_VERSION,"documents":result["data_version"]["documents"]})
+            )
+        );
+        let slots = result["data_version"]["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["slot"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            slots,
+            vec!["quotes", "roster1", "roster2", "roster3", "scores"]
+        );
+        assert!(!slots.contains(&"query"));
+        let mut def = definition("portfolio_v1");
+        def["inputs"]["documents"].as_array_mut().unwrap().reverse();
+        def["inputs"]["sha256"] = json!(policy::digest(&def["inputs"]["documents"]));
+        // Public identity requires byte-exact allowlisted descriptors; the core
+        // sorted data projection remains independent of enumeration order.
+        assert!(identity(&def).is_err());
+        assert_eq!(from_checked_inputs(&def).unwrap(), result);
+    }
+    #[test]
+    fn score_source_field_and_digest_bindings_are_checked_independently() {
+        for (key, value) in [
+            ("score_source_id", "OTHER_SOURCE"),
+            ("score_field", "other_field"),
+            ("score_snapshot_sha256", "bad_digest"),
+        ] {
+            let mut def = definition("pit_ic_v1");
+            let mut query = document(&def, "query");
+            query[key] = json!(value);
+            replace_document(&mut def, "query", policy::canonical(&query));
+            assert!(from_checked_inputs(&def).is_err(), "{key}");
+            assert_eq!(
+                identity(&def).unwrap_err().to_string(),
+                "evidence_release_denied"
+            );
+        }
+        let mut def = definition("pit_ic_v1");
+        let mut scores = document(&def, "scores");
+        scores["records"][0]["key"]["field"] = json!("other_field");
+        replace_document(&mut def, "scores", policy::canonical(&scores));
+        let mut query = document(&def, "query");
+        query["score_snapshot_sha256"] = json!(policy::hash(policy::canonical(&scores).as_bytes()));
+        replace_document(&mut def, "query", policy::canonical(&query));
+        assert!(from_checked_inputs(&def).is_err());
+        assert!(identity(&def).is_err());
+    }
+    #[test]
+    fn query_protocol_is_not_the_data_version_but_unknown_originals_are_denied() {
+        let def = definition("pit_ic_v1");
+        let original = identity(&def).unwrap();
+        let mut changed = def.clone();
+        let mut query = document(&changed, "query");
+        query["decision_utc_s"] = json!(301);
+        replace_document(&mut changed, "query", policy::canonical(&query));
+        assert_eq!(from_checked_inputs(&changed).unwrap(), original);
+        assert!(identity(&changed).is_err());
+        let mut unknown = def.clone();
+        unknown["fixture"] = json!("unlicensed_external_data");
+        assert_eq!(
+            identity(&unknown).unwrap_err().to_string(),
+            "evidence_release_denied"
+        );
+        assert_eq!(
+            for_fixture("unknown").unwrap_err().to_string(),
+            "invalid_input"
+        );
+        let mut unmarked = def;
+        unmarked["synthetic_only"] = json!(false);
+        assert!(identity(&unmarked).is_err());
+    }
+}

@@ -1,0 +1,144 @@
+//! Locate historical attempts by their archived score input and data documents.
+use crate::{
+    policy, research_factor_identity as factor,
+    research_history::{present, project_record, scan_page, PageOptions},
+    research_runs, research_service, workspace,
+};
+use anyhow::{ensure, Context, Result};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+
+const CURSOR: &str = "factor-history-v1";
+const FIXTURES: [&str; 3] = ["pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"];
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Reference {
+    RunId(String),
+    Fixture(String),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    anchor: Reference,
+    #[serde(default, deserialize_with = "present")]
+    match_on: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    status: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    limit: Option<usize>,
+    #[serde(default, deserialize_with = "present")]
+    cursor: Option<String>,
+}
+
+pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
+    ensure!(
+        workspace::owner_valid(owner) && body.len() <= 4096,
+        "invalid_input"
+    );
+    let request: Request = research_service::request_object(body)?;
+    let mode = request.match_on.as_deref().unwrap_or("factor_and_data");
+    let status = request.status.as_deref();
+    let limit = request.limit.unwrap_or(10);
+    ensure!(
+        matches!(mode, "factor" | "factor_and_data")
+            && (1..=20).contains(&limit)
+            && matches!(
+                status,
+                None | Some("succeeded" | "blocked" | "failed" | "interrupted")
+            ),
+        "invalid_input"
+    );
+
+    let tx = db.unchecked_transaction()?;
+    let (reference, definition_sha) = match &request.anchor {
+        Reference::Fixture(fixture) => (factor::for_fixture(fixture)?, Value::Null),
+        Reference::RunId(id) => {
+            ensure!(workspace::valid_id(id), "invalid_input");
+            let run = research_runs::read_receipt(&tx, owner, id)?;
+            (
+                factor::identity(&run["definition"])?,
+                run["definition_sha256"].clone(),
+            )
+        }
+    };
+    // Use the finite recipe catalog to narrow the SQL query. Every emitted
+    // hit must additionally verify against its own frozen byte descriptors.
+    let mut fixtures = Vec::new();
+    for fixture in FIXTURES {
+        let candidate = factor::for_fixture(fixture)?;
+        if reference["factor_sha256"] == candidate["factor_sha256"]
+            && (mode == "factor"
+                || reference["data_version"]["sha256"] == candidate["data_version"]["sha256"])
+        {
+            fixtures.push(fixture.to_owned());
+        }
+    }
+    let filters = json!({"match_on":mode,"status":status,"limit":limit});
+    let context = policy::digest(
+        &json!({"owner":owner,"version":CURSOR,"anchor":request.anchor,
+        "anchor_definition_sha256":definition_sha,"factor":reference["factor_sha256"],
+        "data":reference["data_version"]["sha256"],"filters":filters}),
+    );
+    let mut page = scan_page(
+        &tx,
+        owner,
+        PageOptions {
+            version: CURSOR,
+            context: &context,
+            cursor: request.cursor.as_deref(),
+            limit,
+            fixtures: Some(&fixtures),
+            status,
+            terms: &BTreeSet::new(),
+            literal: None,
+        },
+        |run, candidate, _| {
+            let identity = factor::identity(&run["definition"]).context("integrity_failed")?;
+            let same_data =
+                reference["data_version"]["sha256"] == identity["data_version"]["sha256"];
+            ensure!(
+                identity["factor_sha256"] == reference["factor_sha256"]
+                    && (mode == "factor" || same_data),
+                "integrity_failed"
+            );
+            let mut row = project_record(run, candidate)?;
+            let mut reason = vec![
+                "same_source_qualified_factor",
+                if same_data {
+                    "same_data_version"
+                } else {
+                    "different_data_version"
+                },
+            ];
+            if status.is_some() {
+                reason.push("attempt_status");
+            }
+            row["reason"] = json!(reason);
+            row["factor_identity"] = identity;
+            row["same_data_version"] = json!(same_data);
+            Ok(row)
+        },
+    )?;
+    page["scope"] = json!("synthetic_factor_history");
+    page["anchor"] = json!(request.anchor);
+    page["anchor_definition_sha256"] = definition_sha;
+    page["identity"] = reference;
+    page["filters"] = filters;
+    page["cursor_version"] = json!(CURSOR);
+    page["matching"] = json!({"level":"source_qualified_score_input","formula_status":"upstream_generation_unknown","automatic_reuse":false});
+    page["limitations"]=json!([
+        "Coverage is limited to the three registered synthetic recipes with verifiable archived inputs. An empty page says nothing about other data sources or unregistered factors.",
+        "Different labels can refer to the same stored score field. Its originating formula and economic equivalence are unknown.",
+        "A shared data version binds the non-query original bytes. Compare the selected attempts separately for time, cost, version and budget compatibility."
+    ]);
+    ensure!(
+        policy::canonical(&page).len() <= 256 * 1024,
+        "integrity_failed"
+    );
+    tx.commit()?;
+    Ok(page)
+}

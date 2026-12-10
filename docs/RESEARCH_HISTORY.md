@@ -4,13 +4,14 @@
 
 ## 连接现有工程
 
-使用原有 Rust 研究服务、研究者主体和对应的运行凭据。在受信 MCP 客户端设置 `SYNTHETIC_RUN_URL`、`SYNTHETIC_RUN_TOKEN`，并启用 `ALPHALAB_RESEARCH_HISTORY_TOOLS=1`。这会在该会话的既有工具旁增加两个查询工具。已有运行凭据也有提交合成任务的能力；每次执行仍须由所有者另行批准。凭据配置在宿主环境中。
+使用原有 Rust 研究服务、研究者主体和对应的运行凭据。在受信 MCP 客户端设置 `SYNTHETIC_RUN_URL`、`SYNTHETIC_RUN_TOKEN`，并启用 `ALPHALAB_RESEARCH_HISTORY_TOOLS=1`。这会在该会话的既有工具旁增加三个查询工具。已有运行凭据也有提交合成任务的能力；每次执行仍须由所有者另行批准。凭据配置在宿主环境中。
 
-两条 HTTP 查询都接受 POST JSON，成功返回 HTTP 200。服务从认证层取得属主，用 SQLite 只读连接和单次读事务查他的研究账本。查询本身无须新建运行、批准尝试或扣除预算。
+这三个 HTTP 查询都接受 POST JSON，成功返回 HTTP 200。服务从认证层取得属主，用 SQLite 只读连接和单次读事务查他的研究账本。查询本身无须新建运行、批准尝试或扣除预算。
 
 | MCP 工具 | HTTP 路径 | 用途 |
 | --- | --- | --- |
 | `search_research` | `/v1/workspace/research/runs/search` | 查某个问题、配方或状态的已终结尝试，返回原件的引用和匹配线索。 |
+| `search_factor_history` | `/v1/workspace/research/runs/factor-history` | 按评分的来源、字段与归档数据版本检索，包含重试前的历史失败。 |
 | `compare_factors` | `/v1/workspace/research/runs/compare` | 比较两个具体运行尝试，给出指标口径、可比性和原因。 |
 
 ## 先找已有结果
@@ -30,6 +31,20 @@
 每页默认 10 条，最多 20 条，按尝试落盘时间的逆序返回。每页最多检查 512 条候选；即使当前页没有命中，只要 `truncated` 为真，就应将 `next_cursor` 作为下一次的 `cursor`，并保持相同查询和页长。
 
 从命中行保留 `run_id`、`attempt`、`definition_sha256` 和 `manifest_sha256`，再通过 `get_run_status` 阅读原尝试。可复用的成功结果直接引用原记录；遇到失败或阻塞，先说明数据、配方或执行条件有哪些变化。问句相似只能提示进一步检查。尚未终结的任务可通过已知运行 ID 查询状态。
+
+## 问句改名或数据修订之后找回证据
+
+提交前可以用 `{"anchor":{"fixture":"pit_ic_v1"}}` 查询；已有运行时也可以使用自己的 `run_id`，包括尚未批准的运行。默认 `factor_and_data` 要求评分来源、字段和数据版本相同。问题文字、研究预算和尝试编号都可以不同。
+
+若要查同一评分来源在哪些数据版本上遇到过阻塞，可使用以下请求。每条命中保留原尝试的清单摘要和阻塞原因。
+
+```json
+{"anchor":{"fixture":"pit_ic_v1"},"match_on":"factor","status":"blocked"}
+```
+
+现有三种配方读取预先提供的评分。能从原件核验的输入定义是“从指定来源读取指定字段”。因子指纹绑定该操作、来源和字段；数据版本指纹绑定按用途排序的评分、成分和价格或报价原件摘要。评分记录的接收时间发生修订会改变数据版本。时间窗、预算和费用规则仍需用 `compare_factors` 核对。
+
+旧原件没有保存产生评分的上游表达式，回执将其记录为 `upstream_generation_unknown`。这项查询支持查证和追溯；是否复用结果需要结合原运行条件判断。[跨版本验收回执](evidence/factor-lineage.synthetic.json)
 
 ## 比较前先核对口径
 
@@ -55,6 +70,7 @@ P0-C 的 SQLite 表已经保留任务定义、所有者、原始结果、审批�
 ```sh
 cargo build --release --locked --offline
 python3 -I -B tests/research_history_http.py
+python3 -I -B tests/research_factor_history_http.py
 ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py
 ```
 

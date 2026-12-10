@@ -8,6 +8,7 @@ To read an authorized synthetic factor catalog, the same MCP server offers `sear
 
 To check whether an experiment has already run, use `search_research` in a
 history-enabled session. It includes failed attempts retained after a retry.
+Use `search_factor_history` to look up the same score input across different experiment names or data revisions.
 `compare_factors` compares two specific attempts and explains incompatible
 measurement conditions. [Research history and comparison](docs/RESEARCH_HISTORY.md)
 

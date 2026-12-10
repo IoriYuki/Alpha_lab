@@ -1,6 +1,7 @@
 """Official MCP stdio checks for read-only synthetic run history."""
 
 from contextlib import asynccontextmanager, contextmanager
+from copy import deepcopy
 from datetime import timedelta
 import hashlib
 import http.client
@@ -29,7 +30,7 @@ OTHER = "history-test-other"
 TOKEN = "c" * 64
 BASE = {"research_pit_ic", "research_portfolio_replay"}
 RUNS = {"submit_research", "get_run_status"}
-HISTORY = {"search_research", "compare_factors"}
+HISTORY = {"search_research", "compare_factors", "search_factor_history"}
 
 
 @asynccontextmanager
@@ -176,12 +177,20 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                     ("compare_factors", {"left": {**ref, "owner": OTHER}, "right": ref}),
                     ("compare_factors", {"left": {**ref, "run_id": "https://outside.invalid"}, "right": ref}),
                     ("compare_factors", {"left": {**ref, "attempt": 31}, "right": ref}),
+                    ("search_factor_history", {}),
+                    ("search_factor_history", {"anchor": {"run_id": ref["run_id"], "fixture": "pit_ic_v1"}}),
+                    ("search_factor_history", {"anchor": {"run_id": ref["run_id"], "owner": OTHER}}),
+                    ("search_factor_history", {"anchor": {"fixture": "pit_ic_v1", "snapshot": "/tmp/data"}}),
+                    ("search_factor_history", {"anchor": {"fixture": "arbitrary"}}),
+                    ("search_factor_history", {"anchor": {"fixture": "pit_ic_v1"}, "match_on": "semantic"}),
+                    ("search_factor_history", {"anchor": {"fixture": "pit_ic_v1"}, "limit": True}),
                 ):
                     self.assertTrue((await session.call_tool(name, args)).isError)
                 self.assertEqual(calls, [])
                 for name, args in (
                     ("search_research", {"query": "sample", "limit": 1}),
                     ("compare_factors", {"left": ref, "right": {**ref, "run_id": "b" * 32}}),
+                    ("search_factor_history", {"anchor": {"fixture": "pit_ic_v1"}, "match_on": "factor"}),
                 ):
                     rejected = await session.call_tool(name, args)
                     self.assertTrue(rejected.isError)
@@ -189,6 +198,7 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls, [
                 (ENDPOINT + "/search", {"query": "sample", "limit": 1}, True, None, None),
                 (ENDPOINT + "/compare", {"left": ref, "right": {**ref, "run_id": "b" * 32}}, True, None, None),
+                (ENDPOINT + "/factor-history", {"anchor": {"fixture": "pit_ic_v1"}, "match_on": "factor"}, True, None, None),
             ])
 
     async def test_comparison_accepts_only_request_bound_scoped_decisions(self):
@@ -318,6 +328,55 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(result.isError)
                     self.assertIn("not_found", result.content[0].text)
                     self.assertNotIn(foreign["run_id"], result.content[0].text)
+
+                exact = await session.call_tool("search_factor_history", {
+                    "anchor": {"fixture": "pit_ic_v1"},
+                })
+                self.assertFalse(exact.isError, exact.content)
+                self.assertEqual({item["run_id"] for item in exact.structuredContent["matches"]},
+                                 {first["run_id"], second["run_id"]})
+                self.assertIs(exact.structuredContent["research_validated"], False)
+                self.assertIs(exact.structuredContent["deployment_permitted"], False)
+
+                factor_query = {"anchor": {"run_id": pending["run_id"]}, "match_on": "factor"}
+                related = await session.call_tool("search_factor_history", factor_query)
+                self.assertFalse(related.isError, related.content)
+                self.assertEqual({item["run_id"] for item in related.structuredContent["matches"]},
+                                 {first["run_id"], second["run_id"], blocked["run_id"]})
+
+                page = await session.call_tool("search_factor_history", {**factor_query, "limit": 1})
+                self.assertFalse(page.isError, page.content)
+                cursor = page.structuredContent["next_cursor"]
+                self.assertIsNotNone(cursor)
+                resumed = await session.call_tool("search_factor_history", {**factor_query, "limit": 1, "cursor": cursor})
+                self.assertFalse(resumed.isError, resumed.content)
+                self.assertNotEqual(resumed.structuredContent["matches"][0]["run_id"],
+                                    page.structuredContent["matches"][0]["run_id"])
+                for changed in ({"status": "blocked"}, {"match_on": "factor_and_data"}, {"anchor": {"fixture": "pit_ic_v1"}}):
+                    result = await session.call_tool("search_factor_history", {**factor_query, "limit": 1, "cursor": cursor, **changed})
+                    self.assertTrue(result.isError)
+                for unavailable in (foreign["run_id"], "0" * 32):
+                    result = await session.call_tool("search_factor_history", {"anchor": {"run_id": unavailable}})
+                    self.assertTrue(result.isError)
+                    self.assertIn("not_found", result.content[0].text)
+                    self.assertNotIn(unavailable, result.content[0].text)
+            # Feed altered copies of the real wire receipt through the same SDK.
+            bad_fingerprint = deepcopy(exact.structuredContent)
+            bad_fingerprint["identity"]["factor_ast"]["source_id"] = "DIFFERENT_SOURCE"
+            bad_data = deepcopy(exact.structuredContent)
+            bad_data["matches"][0]["factor_identity"]["data_version"]["documents"][0]["sha256"] = "0" * 64
+            bad_anchor = deepcopy(exact.structuredContent)
+            bad_anchor["anchor"] = {"fixture": "portfolio_v1"}
+            bad_match = deepcopy(exact.structuredContent)
+            bad_match["matches"][0]["same_data_version"] = False
+            replies = iter((bad_fingerprint, bad_data, bad_anchor, bad_match))
+            with mock_history(lambda *_: (200, next(replies))) as (origin, calls):
+                async with client(origin, TOKEN, True) as projected:
+                    for _ in range(4):
+                        refused = await projected.call_tool("search_factor_history", {"anchor": {"fixture": "pit_ic_v1"}})
+                        self.assertTrue(refused.isError)
+                        self.assertIsNone(refused.structuredContent)
+                self.assertEqual(len(calls), 4)
             self.assertEqual(frozen, hashlib.sha256(database.read_bytes()).digest())
 
 

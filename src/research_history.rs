@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const SCAN_LIMIT: usize = 512;
 const BATCH: usize = 64;
 const CURSOR_VERSION: &str = "history-v1";
-fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+pub(super) fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
@@ -61,9 +61,9 @@ struct Anchor {
     run_id: String,
     attempt: u64,
 }
-fn cursor(context: &str, snapshot: &Anchor, before: &Anchor) -> String {
+fn cursor(version: &str, context: &str, snapshot: &Anchor, before: &Anchor) -> String {
     format!(
-        "{CURSOR_VERSION}:{context}:{}:{}:{}:{}",
+        "{version}:{context}:{}:{}:{}:{}",
         snapshot.run_id, snapshot.attempt, before.run_id, before.attempt
     )
 }
@@ -99,22 +99,28 @@ fn anchor(db: &Connection, owner: &str, id: &str, attempt: &str) -> Result<Ancho
         attempt: n,
     })
 }
-fn resume(db: &Connection, owner: &str, value: &str, context: &str) -> Result<(Anchor, Anchor)> {
+fn resume(
+    db: &Connection,
+    owner: &str,
+    value: &str,
+    version: &str,
+    context: &str,
+) -> Result<(Anchor, Anchor)> {
     ensure!(value.len() <= 256, "invalid_input");
     let parts: Vec<_> = value.split(':').collect();
     ensure!(
-        parts.len() == 6 && parts[0] == CURSOR_VERSION && parts[1] == context,
+        parts.len() == 6 && parts[0] == version && parts[1] == context,
         "invalid_input"
     );
     let snapshot = anchor(db, owner, parts[2], parts[3])?;
     let before = anchor(db, owner, parts[4], parts[5])?;
     ensure!(
-        before.rowid <= snapshot.rowid && value == cursor(context, &snapshot, &before),
+        before.rowid <= snapshot.rowid && value == cursor(version, context, &snapshot, &before),
         "invalid_input"
     );
     Ok((snapshot, before))
 }
-struct Candidate {
+pub(super) struct Candidate {
     rowid: u64,
     run_id: String,
     attempt: u64,
@@ -129,13 +135,7 @@ impl Candidate {
         }
     }
 }
-fn project(
-    run: &Value,
-    candidate: &Candidate,
-    request: &Request,
-    query_terms: &BTreeSet<String>,
-    shared: &[String],
-) -> Result<Value> {
+pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value> {
     let attempt = run["attempts"]
         .as_array()
         .context("integrity_failed")?
@@ -181,25 +181,10 @@ fn project(
             _=>"The fixed synthetic worker failed; this attempt remains visible even after a later retry.",
         }
     };
-    let mut reason = Vec::new();
-    if request.query.is_some() {
-        reason.push(if request.match_mode.as_deref() == Some("related") {
-            "shared_question_terms"
-        } else {
-            "literal_question_substring"
-        });
-    }
-    if request.fixture.is_some() {
-        reason.push("same_fixture");
-    }
-    if request.status.is_some() {
-        reason.push("attempt_status");
-    }
     Ok(
         json!({"run_id":candidate.run_id,"attempt":candidate.attempt,"status":state,"fixture":fixture,"question":question,
         "definition_sha256":run["definition_sha256"],"manifest_sha256":attempt["manifest_sha256"],
         "result_status":result_status,"finished_at":attempt["finished_at"],"work_units":attempt["spent_units"],"paid_api_cost_usd":0,
-        "reason":reason,"matched_terms":shared,"term_overlap":{"matched":shared.len(),"query":query_terms.len(),"required":query_terms.len().div_ceil(2)},
         "outcome_hint":{"error_code":error,"block_stage":block_stage,"block_reason":block_reason,"message":hint}}),
     )
 }
@@ -257,9 +242,81 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
     let context =
         policy::digest(&json!({"owner":owner,"filters":filters,"version":CURSOR_VERSION}));
     let tx = db.unchecked_transaction()?;
-    let (snapshot, mut before) = match &request.cursor {
+    let fixtures = request.fixture.clone().map(|fixture| vec![fixture]);
+    let mut response = scan_page(
+        &tx,
+        owner,
+        PageOptions {
+            version: CURSOR_VERSION,
+            context: &context,
+            cursor: request.cursor.as_deref(),
+            limit: limit as usize,
+            fixtures: fixtures.as_deref(),
+            status: request.status.as_deref(),
+            terms: &query_terms,
+            literal: request.query.as_deref().filter(|_| mode == "literal"),
+        },
+        |run, candidate, shared| {
+            let mut entry = project_record(run, candidate)?;
+            let mut reason = Vec::new();
+            if request.query.is_some() {
+                reason.push(if request.match_mode.as_deref() == Some("related") {
+                    "shared_question_terms"
+                } else {
+                    "literal_question_substring"
+                });
+            }
+            if request.fixture.is_some() {
+                reason.push("same_fixture");
+            }
+            if request.status.is_some() {
+                reason.push("attempt_status");
+            }
+            entry["reason"] = json!(reason);
+            entry["matched_terms"] = json!(shared);
+            entry["term_overlap"] = json!({"matched":shared.len(),"query":query_terms.len(),"required":query_terms.len().div_ceil(2)});
+            Ok(entry)
+        },
+    )?;
+    response["scope"] = json!("synthetic_research_history");
+    response["filters"] = filters;
+    response["matching"] = json!({"literal":"Case-sensitive Unicode substring of the original question; fixture/status filters are exact AND constraints.",
+            "related":"Lowercase Unicode alphanumeric terms; at least ceil(distinct query terms / 2) must overlap, with no semantic inference or global relevance ranking.",
+            "related_chinese":"A contiguous Chinese phrase is one term; use literal mode for Chinese substring matching."});
+    response["limitations"]=json!(["Only immutable terminal attempts are included; pending, queued and running work is not a historical attempt.",
+            "Failures, interruptions and blocked attempts remain separate from any later successful retry.",
+            "Each page examines at most 512 filtered candidates; follow next_cursor even if the page has no matches.",
+            "The first page pins the newest owned terminal attempt; later attempts appear only in a new search.",
+            "Cursor digests bind navigation context, not authorization; the authenticated owner is enforced separately on every request.",
+            "A historical match provides a reproducible reference, not scientific validation, financial adoption or an execution instruction."]);
+    ensure!(
+        policy::canonical(&response).len() <= 128 * 1024,
+        "integrity_failed"
+    );
+    tx.commit()?;
+    Ok(response)
+}
+
+/// Common snapshot, owner filter, budget and integrity checks for both kinds of evidence search.
+pub(super) struct PageOptions<'a> {
+    pub version: &'a str,
+    pub context: &'a str,
+    pub cursor: Option<&'a str>,
+    pub limit: usize,
+    pub fixtures: Option<&'a [String]>,
+    pub status: Option<&'a str>,
+    pub terms: &'a BTreeSet<String>,
+    pub literal: Option<&'a str>,
+}
+pub(super) fn scan_page(
+    tx: &Connection,
+    owner: &str,
+    opts: PageOptions<'_>,
+    mut project: impl FnMut(&Value, &Candidate, &[String]) -> Result<Value>,
+) -> Result<Value> {
+    let (snapshot, mut before) = match opts.cursor {
         Some(value) => {
-            let (s, b) = resume(&tx, owner, value, &context)?;
+            let (s, b) = resume(tx, owner, value, opts.version, opts.context)?;
             (Some(s), Some(b.rowid))
         }
         None => (
@@ -283,11 +340,7 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
             None,
         ),
     };
-    let literal = if mode == "literal" {
-        request.query.as_deref()
-    } else {
-        None
-    };
+    let fixture_json = opts.fixtures.map(|v| json!(v).to_string());
     let mut matches = Vec::new();
     let mut matched_anchors = Vec::new();
     let mut cache = BTreeMap::<String, Value>::new();
@@ -304,7 +357,7 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
              WHERE r.owner = ?
                AND a.rowid > 0 AND a.rowid <= ?
                AND (? IS NULL OR a.rowid < ?)
-               AND (? IS NULL OR json_extract(r.definition, '$.fixture') = ?)
+               AND (? IS NULL OR json_extract(r.definition, '$.fixture') IN (SELECT value FROM json_each(?)))
                AND (? IS NULL OR json_extract(a.manifest, '$.status') = ?)
                AND (? IS NULL OR instr(json_extract(r.definition, '$.question'), ?) > 0)
              ORDER BY a.rowid DESC
@@ -317,12 +370,12 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
                     snapshot.as_ref().context("integrity_failed")?.rowid,
                     before,
                     before,
-                    request.fixture,
-                    request.fixture,
-                    request.status,
-                    request.status,
-                    literal,
-                    literal,
+                    fixture_json,
+                    fixture_json,
+                    opts.status,
+                    opts.status,
+                    opts.literal,
+                    opts.literal,
                     count + 1
                 ],
                 |r| {
@@ -341,32 +394,30 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
             last_scanned = Some(candidate.anchor());
             before = Some(candidate.rowid);
             ensure!(text(&candidate.question, 500), "integrity_failed");
-            let shared = if mode == "related" {
-                query_terms
+            let shared = if !opts.terms.is_empty() {
+                opts.terms
                     .intersection(&terms(&candidate.question))
                     .cloned()
                     .collect::<Vec<_>>()
             } else {
                 Vec::new()
             };
-            if mode == "related" && shared.len() < query_terms.len().div_ceil(2) {
+            if !opts.terms.is_empty() && shared.len() < opts.terms.len().div_ceil(2) {
                 continue;
             }
-            if matches.len() == limit as usize {
+            if matches.len() == opts.limit {
                 more = true;
                 extra_match = true;
                 break 'scan;
             }
             if !cache.contains_key(&candidate.run_id) {
-                let run = research_runs::read_receipt(&tx, owner, &candidate.run_id)
+                let run = research_runs::read_receipt(tx, owner, &candidate.run_id)
                     .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
                 cache.insert(candidate.run_id.clone(), run);
             }
             matches.push(project(
                 cache.get(&candidate.run_id).context("integrity_failed")?,
                 &candidate,
-                &request,
-                &query_terms,
                 &shared,
             )?);
             matched_anchors.push(candidate.anchor());
@@ -384,32 +435,19 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
             last_scanned.as_ref()
         };
         Some(cursor(
-            &context,
+            opts.version,
+            opts.context,
             snapshot.as_ref().context("integrity_failed")?,
             boundary.context("integrity_failed")?,
         ))
     } else {
         None
     };
-    let response = json!({"schema_version":1,"scope":"synthetic_research_history","filters":filters,
-        "attempt_scope":"terminal_attempts_only","order":"most_recently_stored_attempt_first","semantic_search":false,
-        "matches":matches,"truncated":more,"next_cursor":next,"scanned_candidates":scanned,"scan_limit":SCAN_LIMIT,
-        "matching":{"literal":"Case-sensitive Unicode substring of the original question; fixture/status filters are exact AND constraints.",
-            "related":"Lowercase Unicode alphanumeric terms; at least ceil(distinct query terms / 2) must overlap, with no semantic inference or global relevance ranking.",
-            "related_chinese":"A contiguous Chinese phrase is one term; use literal mode for Chinese substring matching."},
-        "limitations":["Only immutable terminal attempts are included; pending, queued and running work is not a historical attempt.",
-            "Failures, interruptions and blocked attempts remain separate from any later successful retry.",
-            "Each page examines at most 512 filtered candidates; follow next_cursor even if the page has no matches.",
-            "The first page pins the newest owned terminal attempt; later attempts appear only in a new search.",
-            "Cursor digests bind navigation context, not authorization; the authenticated owner is enforced separately on every request.",
-            "A historical match provides a reproducible reference, not scientific validation, financial adoption or an execution instruction."],
-        "synthetic_only":true,"research_validated":false,"deployment_permitted":false});
-    ensure!(
-        policy::canonical(&response).len() <= 128 * 1024,
-        "integrity_failed"
-    );
-    tx.commit()?;
-    Ok(response)
+    Ok(
+        json!({"schema_version":1,"attempt_scope":"terminal_attempts_only","order":"most_recently_stored_attempt_first",
+        "semantic_search":false,"matches":matches,"truncated":more,"next_cursor":next,"scanned_candidates":scanned,
+        "scan_limit":SCAN_LIMIT,"synthetic_only":true,"research_validated":false,"deployment_permitted":false}),
+    )
 }
 
 #[cfg(test)]

@@ -332,6 +332,10 @@ impl ResearchService {
             .and_then(|s| s.strip_prefix('/'))
             .context("not_found")?;
         match subpath {
+            "factor-history" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::research_lineage::search(&self.history, owner, body);
+            }
             "search" => {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_history::search(&self.history, owner, body);

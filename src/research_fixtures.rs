@@ -141,6 +141,18 @@ fn recipe(fixture: &str) -> Result<Recipe> {
     Ok(result)
 }
 
+impl Recipe {
+    fn inputs(&self) -> Value {
+        let documents: Vec<Value> = self.documents.iter().map(Document::manifest).collect();
+        json!({"sha256":policy::digest(&json!(documents)), "documents":documents})
+    }
+}
+
+/// Bundled descriptors without measuring the executable or executing the recipe.
+pub(crate) fn fixture_inputs(fixture: &str) -> Result<Value> {
+    Ok(recipe(fixture)?.inputs())
+}
+
 /// Only the named, bundled synthetic documents may leave the run ledger as audit originals.
 /// Compare their complete byte-bearing descriptors, independently of any stored scope label.
 pub(crate) fn check_audit_inputs(definition: &Value) -> Result<()> {
@@ -155,16 +167,8 @@ pub(crate) fn check_audit_inputs(definition: &Value) -> Result<()> {
         "{deny}"
     );
     let fixture = definition["fixture"].as_str().context(deny)?;
-    let permitted = recipe(fixture).map_err(|_| anyhow::anyhow!(deny))?;
-    let docs = json!(permitted
-        .documents
-        .iter()
-        .map(Document::manifest)
-        .collect::<Vec<_>>());
-    ensure!(
-        definition["inputs"] == json!({"sha256":policy::digest(&docs),"documents":docs}),
-        "{deny}"
-    );
+    let permitted = fixture_inputs(fixture).map_err(|_| anyhow::anyhow!(deny))?;
+    ensure!(definition["inputs"] == permitted, "{deny}");
     Ok(())
 }
 
@@ -280,12 +284,7 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
         "invalid synthetic invocation budget"
     );
     let recipe = recipe(fixture)?;
-    let documents = json!(recipe
-        .documents
-        .iter()
-        .map(Document::manifest)
-        .collect::<Vec<_>>());
-    let inputs = json!({"sha256":policy::digest(&documents), "documents":documents});
+    let inputs = recipe.inputs();
     let recipe_body = json!({"id":fixture, "version":1, "calculator":recipe.calculator,
         "inputs_sha256":inputs["sha256"], "transformation":recipe.transformation});
     let recipe = json!({"sha256":policy::digest(&recipe_body), "manifest":recipe_body});

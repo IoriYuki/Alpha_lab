@@ -89,7 +89,7 @@ An optional owner-scoped grant adds `submit_research` and `get_run_status` for p
 ## Search prior runs
 
 For an owner with an existing run grant, setting `ALPHALAB_RESEARCH_HISTORY_TOOLS=1`
-adds `search_research` and `compare_factors` for prior synthetic attempts. Both
+adds `search_research`, `compare_factors` and `search_factor_history` for prior synthetic attempts. These tools
 read from the original ledger. [Arguments, examples and scope](RESEARCH_HISTORY.md)
 
 ## Inspect an assigned synthetic audit

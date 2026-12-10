@@ -98,3 +98,7 @@ In a history-enabled researcher session, inspect the owner's earlier attempts
 before requesting additional work. Cite the specific attempt and manifest and
 explain any changed inputs after a failure. Compare only metrics the frozen
 records support at the same scope. [History contract](docs/RESEARCH_HISTORY.md)
+
+For the registered synthetic fixtures, identify score inputs by source and
+field and trace the archived data version separately. Keep the upstream
+generating formula unknown when it is absent from the original documents.

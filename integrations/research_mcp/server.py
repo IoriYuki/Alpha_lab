@@ -61,6 +61,7 @@ RUN_FIELDS = {
 HISTORY_FIELDS = {
     "search_research": {"query", "fixture", "status", "limit", "cursor", "match_mode"},
     "compare_factors": {"left", "right"},
+    "search_factor_history": {"anchor", "match_on", "status", "limit", "cursor"},
 }
 RUNS_PATH = "/v1/workspace/research/runs"
 RUN_HTTP_ERRORS = {
@@ -137,7 +138,11 @@ HistoryLimit = Annotated[int, Strict(), Field(ge=1, le=20)]
 HistoryCursor = Annotated[str, Strict(), Field(
     pattern=r"^history-v1:[a-f0-9]{64}(?::[a-f0-9]{32}:(?:[1-9]|[12][0-9]|30)){2}$",
 )]
+FactorHistoryCursor = Annotated[str, Strict(), Field(
+    pattern=r"^factor-history-v1:[a-f0-9]{64}(?::[a-f0-9]{32}:(?:[1-9]|[12][0-9]|30)){2}$",
+)]
 HistoryMatchMode = Literal["literal", "related"]
+FactorMatchOn = Literal["factor_and_data", "factor"]
 RunCounter = Annotated[int, Field(ge=0)]
 RunUsage = Annotated[int, Field(ge=0, le=10)]
 RunErrorCode = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,80}$")]
@@ -171,6 +176,56 @@ class CatalogProjection(BaseModel):
 class HistoryAttempt(CatalogProjection):
     run_id: RunId
     attempt: Annotated[int, Field(ge=1, le=30)]
+
+
+class FactorHistoryRun(CatalogProjection):
+    run_id: RunId
+
+
+class FactorHistoryFixture(CatalogProjection):
+    fixture: RunFixture
+
+
+FactorHistoryAnchor = FactorHistoryRun | FactorHistoryFixture
+
+
+class FactorHistoryInputField(CatalogProjection):
+    op: Literal["input_field"]
+    source_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]
+    field: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]
+
+
+class FactorHistoryDocument(CatalogProjection):
+    slot: Literal["roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes"]
+    sha256: CatalogHash
+
+
+class FactorHistoryData(CatalogProjection):
+    version: Literal["verified-non-query-documents-v1"]
+    sha256: CatalogHash
+    documents: Annotated[list[FactorHistoryDocument], Field(min_length=3, max_length=5)]
+
+
+class FactorHistoryFingerprintBasis(CatalogProjection):
+    factor_sha256: Annotated[str, Field(min_length=1, max_length=512)]
+    data_version_sha256: Annotated[str, Field(min_length=1, max_length=512)]
+    score_snapshot_sha256: Annotated[str, Field(min_length=1, max_length=512)]
+
+
+class FactorHistoryIdentity(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_input_factor_identity"]
+    canonicalization_version: Literal["source-qualified-input-field-v1"]
+    factor_sha256: CatalogHash
+    factor_ast: FactorHistoryInputField
+    matching_level: Literal["source_qualified_score_input"]
+    formula_status: Literal["upstream_generation_unknown"]
+    data_version: FactorHistoryData
+    score_snapshot_sha256: CatalogHash
+    fingerprint_basis: FactorHistoryFingerprintBasis
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
 
 
 class ComparedAttempt(HistoryAttempt):
@@ -253,7 +308,7 @@ class HistoryOutcome(CatalogProjection):
     message: HistoryReason
 
 
-class HistoryMatch(HistoryAttempt):
+class HistoryMatchRecord(HistoryAttempt):
     status: AttemptStatus
     fixture: RunFixture
     question: RunQuestion
@@ -263,31 +318,69 @@ class HistoryMatch(HistoryAttempt):
     finished_at: RunCounter
     work_units: Literal[0, 1]
     paid_api_cost_usd: Literal[0]
+    outcome_hint: HistoryOutcome
+
+
+class HistoryMatch(HistoryMatchRecord):
     reason: Annotated[list[Literal[
         "shared_question_terms", "literal_question_substring", "same_fixture", "attempt_status",
     ]], Field(min_length=1, max_length=3)]
     matched_terms: Annotated[list[Annotated[str, Field(min_length=1, max_length=600)]], Field(max_length=32)]
     term_overlap: HistoryTermOverlap
-    outcome_hint: HistoryOutcome
 
 
-class HistorySearch(CatalogProjection):
+class HistoryPage(CatalogProjection):
     schema_version: Literal[1]
-    scope: Literal["synthetic_research_history"]
-    filters: HistoryFilters
     attempt_scope: Literal["terminal_attempts_only"]
     order: Literal["most_recently_stored_attempt_first"]
     semantic_search: Literal[False]
-    matches: Annotated[list[HistoryMatch], Field(max_length=20)]
     truncated: bool
-    next_cursor: HistoryCursor | None
     scanned_candidates: Annotated[int, Field(ge=0, le=512)]
     scan_limit: Literal[512]
-    matching: HistoryMatching
     limitations: Annotated[list[HistoryReason], Field(max_length=16)]
     synthetic_only: Literal[True]
     research_validated: Literal[False]
     deployment_permitted: Literal[False]
+
+
+class HistorySearch(HistoryPage):
+    scope: Literal["synthetic_research_history"]
+    filters: HistoryFilters
+    matches: Annotated[list[HistoryMatch], Field(max_length=20)]
+    next_cursor: HistoryCursor | None
+    matching: HistoryMatching
+
+
+class FactorHistoryFilters(CatalogProjection):
+    match_on: FactorMatchOn
+    status: AttemptStatus | None
+    limit: HistoryLimit
+
+
+class FactorHistoryMatching(CatalogProjection):
+    level: Literal["source_qualified_score_input"]
+    formula_status: Literal["upstream_generation_unknown"]
+    automatic_reuse: Literal[False]
+
+
+class FactorHistoryMatch(HistoryMatchRecord):
+    factor_identity: FactorHistoryIdentity
+    same_data_version: bool
+    reason: Annotated[list[Literal[
+        "same_source_qualified_factor", "same_data_version", "different_data_version", "attempt_status",
+    ]], Field(min_length=2, max_length=3)]
+
+
+class FactorHistorySearch(HistoryPage):
+    scope: Literal["synthetic_factor_history"]
+    anchor: FactorHistoryAnchor
+    anchor_definition_sha256: CatalogHash | None
+    identity: FactorHistoryIdentity
+    filters: FactorHistoryFilters
+    matching: FactorHistoryMatching
+    matches: Annotated[list[FactorHistoryMatch], Field(max_length=20)]
+    next_cursor: FactorHistoryCursor | None
+    cursor_version: Literal["factor-history-v1"]
 
 
 class FactorSummary(CatalogProjection):
@@ -926,7 +1019,7 @@ class SyntheticRuns(LoopbackService):
             return tool_error(str(exc))
 
     async def read_history(
-        self, operation: Literal["search", "compare"], request: dict[str, Any],
+        self, operation: Literal["search", "compare", "factor-history"], request: dict[str, Any],
     ) -> CallToolResult:
         try:
             _, receipt = await self.receive(
@@ -1163,19 +1256,27 @@ def history_schema_error() -> LoopbackError:
     return LoopbackError("Synthetic research history returned an unexpected or unbound response.")
 
 
-def project_history_search(request: dict[str, Any], value: Any) -> dict[str, Any]:
-    search = HistorySearch.model_validate(value)
-    query = request.get("query")
-    fixture = request.get("fixture")
-    status = request.get("status")
-    mode = request.get("match_mode", "literal")
-    limit = request.get("limit", 10)
+def validate_factor_identity(identity: FactorHistoryIdentity, original: dict[str, Any]) -> None:
+    data = identity.data_version
+    documents = [item.model_dump() for item in data.documents]
+    slots = [item.slot for item in data.documents]
+    if (
+        not audit_wire_flags(original)
+        or slots not in (["prices", "roster", "scores"], ["quotes", "roster1", "roster2", "roster3", "scores"])
+        or data.documents[-1].sha256 != identity.score_snapshot_sha256
+        or canonical_metadata_sha256({"version": data.version, "documents": documents}) != data.sha256
+        or canonical_metadata_sha256({
+            "version": identity.canonicalization_version, "ast": identity.factor_ast.model_dump(),
+        }) != identity.factor_sha256
+    ):
+        raise history_schema_error()
+
+
+def validate_history_page(search: HistorySearch | FactorHistorySearch, request: dict[str, Any], value: dict[str, Any]) -> None:
     if (
         not audit_wire_flags(value) or value["semantic_search"] is not False
-        or search.filters.model_dump() != {"query": query, "fixture": fixture, "status": status,
-                                          "limit": limit, "match_mode": mode}
         or len({(item.run_id, item.attempt) for item in search.matches}) != len(search.matches)
-        or len(search.matches) > min(limit, search.scanned_candidates)
+        or len(search.matches) > min(search.filters.limit, search.scanned_candidates)
         or search.truncated != (search.next_cursor is not None)
     ):
         raise history_schema_error()
@@ -1184,6 +1285,54 @@ def project_history_search(request: dict[str, Any], value: Any) -> dict[str, Any
         upcoming = search.next_cursor.split(":")
         if upcoming[:4] != previous[:4] or upcoming[4:] == previous[4:]:
             raise history_schema_error()
+
+
+def project_factor_history(request: dict[str, Any], value: Any) -> dict[str, Any]:
+    page = FactorHistorySearch.model_validate(value)
+    validate_history_page(page, request, value)
+    anchor = request["anchor"]
+    mode = request.get("match_on", "factor_and_data")
+    status = request.get("status")
+    if (
+        page.anchor.model_dump() != anchor
+        or ("run_id" in anchor) != (page.anchor_definition_sha256 is not None)
+        or page.filters.model_dump() != {"match_on": mode, "status": status, "limit": request.get("limit", 10)}
+        or value["matching"]["automatic_reuse"] is not False
+    ):
+        raise history_schema_error()
+    validate_factor_identity(page.identity, value["identity"])
+    for row, raw in zip(page.matches, value["matches"], strict=True):
+        identity = row.factor_identity
+        validate_factor_identity(identity, raw["factor_identity"])
+        same_data = identity.data_version.sha256 == page.identity.data_version.sha256
+        reasons = ["same_source_qualified_factor", "same_data_version" if same_data else "different_data_version"]
+        if status is not None:
+            reasons.append("attempt_status")
+        if (
+            identity.factor_sha256 != page.identity.factor_sha256
+            or row.same_data_version != same_data or (mode == "factor_and_data" and not same_data)
+            or row.reason != reasons or (status is not None and row.status != status)
+            or row.result_status != {"succeeded": "computed", "blocked": "blocked"}.get(row.status)
+            or type(raw["paid_api_cost_usd"]) is not int or type(raw["work_units"]) is not int
+            or (row.run_id == anchor.get("run_id") and
+                (row.definition_sha256 != page.anchor_definition_sha256 or identity != page.identity))
+            or (row.fixture == anchor.get("fixture") and identity != page.identity)
+        ):
+            raise history_schema_error()
+    return page.model_dump()
+
+
+def project_history_search(request: dict[str, Any], value: Any) -> dict[str, Any]:
+    search = HistorySearch.model_validate(value)
+    query = request.get("query")
+    fixture = request.get("fixture")
+    status = request.get("status")
+    mode = request.get("match_mode", "literal")
+    limit = request.get("limit", 10)
+    validate_history_page(search, request, value)
+    if search.filters.model_dump() != {"query": query, "fixture": fixture, "status": status,
+                                       "limit": limit, "match_mode": mode}:
+        raise history_schema_error()
     reasons = []
     if query is not None:
         reasons.append("shared_question_terms" if mode == "related" else "literal_question_substring")
@@ -1216,6 +1365,8 @@ def project_history_receipt(operation: str, request: dict[str, Any], value: Any)
     try:
         if operation == "search":
             return project_history_search(request, value)
+        if operation == "factor-history":
+            return project_factor_history(request, value)
         comparison = HistoryComparison.model_validate(value)
         if not audit_wire_flags(value):
             raise history_schema_error()
@@ -1271,8 +1422,8 @@ def utf8_sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def audit_metadata_sha256(value: Any) -> str:
-    # Assignment metadata and document descriptors contain no floating point numbers.
+def canonical_metadata_sha256(value: Any) -> str:
+    # The metadata here contains no floating point numbers.
     raw = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     return utf8_sha256(raw)
 
@@ -1348,7 +1499,7 @@ def project_audit_documents(definition: AuditDefinition) -> list[dict[str, Any]]
         ):
             raise audit_schema_error()
         output.append(document.model_dump(exclude={"source"}))
-    if audit_metadata_sha256(documents) != definition.inputs.get("sha256"):
+    if canonical_metadata_sha256(documents) != definition.inputs.get("sha256"):
         raise audit_schema_error()
     return output
 
@@ -1366,7 +1517,7 @@ def project_audit_receipt(
             or not audit_wire_flags(value) or not audit_wire_flags(value["assignment"])
             or audit_binding(assignment) != audit_binding(receipt)
             or assignment.input_sha256 != evidence.input_sha256 or assignment.created_at != receipt.created_at
-            or audit_metadata_sha256(value["assignment"]) != receipt.assignment_sha256
+            or canonical_metadata_sha256(value["assignment"]) != receipt.assignment_sha256
             or (verification is not None and (
                 receipt.status != "reviewed"
                 or receipt.definition_sha256 != verification["definition_sha256"]
@@ -1693,6 +1844,19 @@ def build_server(
             async def compare_factors(left: HistoryAttempt, right: HistoryAttempt) -> CallToolResult:
                 """Compare two stored synthetic attempts by reference without running either."""
                 return await runs.read_history("compare", {"left": left.model_dump(), "right": right.model_dump()})
+
+            @server.tool(annotations=READ_ONLY)
+            async def search_factor_history(
+                anchor: FactorHistoryAnchor, match_on: FactorMatchOn | None = None,
+                status: AttemptStatus | None = None, limit: HistoryLimit | None = None,
+                cursor: FactorHistoryCursor | None = None,
+            ) -> CallToolResult:
+                """Find terminal attempts with matching stored synthetic factor or factor and data identities."""
+                fields = {"anchor": anchor.model_dump(), "match_on": match_on, "status": status,
+                          "limit": limit, "cursor": cursor}
+                return await runs.read_history(
+                    "factor-history", {name: value for name, value in fields.items() if value is not None},
+                )
 
     if audit is not None:
         @server.tool(annotations=READ_ONLY)

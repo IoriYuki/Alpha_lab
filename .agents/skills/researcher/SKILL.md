@@ -48,6 +48,12 @@ blocked attempt, explain what changed before requesting another approval.
 Textual overlap is a lead to inspect. Two differently named hypotheses can use
 the same recipe, and wholly different recipes can have similar names.
 
+When a supported fixture or an owned run ID is available, call
+`search_factor_history` before proposing another calculation. Start with
+`factor_and_data`, then use `factor` and a failed or blocked status to find
+other data revisions. Cite the input fingerprint, data version and attempt
+manifest. Preserve the recorded scope when the original score formula is unknown.
+
 Use `compare_factors` on two named attempts before reporting differences in
 their numbers. Report any blockers it returns and retain the scope of each
 metric. Matching synthetic outputs do not establish incremental alpha.
