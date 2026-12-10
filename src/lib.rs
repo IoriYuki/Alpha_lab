@@ -12,6 +12,7 @@ pub mod research;
 pub mod research_audit;
 mod research_audit_host;
 pub use research_audit_host::AuditOptions;
+mod grid_outcomes;
 pub mod research_audit_metrics;
 mod research_compare;
 mod research_component;

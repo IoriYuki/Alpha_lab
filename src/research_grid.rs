@@ -23,7 +23,7 @@ struct Request {
     study_key: String,
 }
 
-enum Slot {
+pub(crate) enum Slot {
     Missing,
     Occupied,
     Registered(Value),
@@ -60,7 +60,7 @@ fn reason(run: &Value) -> Result<Option<String>> {
 }
 
 /// Check the complete history, rather than selecting a later successful retry.
-fn singleton_usage(run: &Value) -> Result<Value> {
+pub(crate) fn singleton_usage(run: &Value) -> Result<Value> {
     let count = number(run, "attempt_number")?;
     let budget = &run["budget"];
     let spent = number(budget, "spent_units")?;
@@ -262,47 +262,13 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
         "invalid_input"
     );
     let request: Request = crate::research_service::request_object(body)?;
-    let instance = research_runs::grid_instance_digest(owner, &request.study_key)?;
     let tx = db.unchecked_transaction()?;
-    let mut slots = Vec::with_capacity(3);
-    for (fixture, member) in weighted::GRID_MEMBERS {
-        // Exact owner/idem index lookup. An unrelated occupant is deliberately
-        // not opened through read_receipt and its identity/state is not released.
-        let found: Option<(String, Option<String>)> = tx
-            .query_row(
-                "SELECT id,json_extract(definition,'$.fixture') FROM runs WHERE owner=? AND idem=?",
-                params![owner, format!("{}.{member}", request.study_key)],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
-        slots.push(match found {
-            None => Slot::Missing,
-            Some((id, candidate)) if candidate.as_deref() == Some(fixture) => {
-                Slot::Registered(research_runs::read_receipt(&tx, owner, &id)?)
-            }
-            Some(_) => Slot::Occupied,
-        });
-    }
-    let mut plan: Option<Value> = None;
-    let mut shared: Option<Value> = None;
-    for (source, (fixture, _)) in slots.iter().zip(weighted::GRID_MEMBERS) {
-        let Slot::Registered(run) = source else {
-            continue;
-        };
-        let current_plan = checked_plan(run, fixture, &instance)?;
-        let current_shared = shared_definition(&run["definition"]);
-        if let (Some(plan), Some(shared)) = (&plan, &shared) {
-            ensure!(
-                *plan == current_plan && *shared == current_shared,
-                "integrity_failed"
-            );
-        } else {
-            plan = Some(current_plan);
-            shared = Some(current_shared);
-        }
-    }
-    let plan = plan.context("not_found")?;
+    let study_key = &request.study_key;
+    let GridArchive {
+        instance,
+        plan,
+        slots,
+    } = load_archive(&tx, owner, study_key)?;
     let mut rows = Vec::with_capacity(3);
     let mut points = Vec::with_capacity(3);
     let mut runtime: Option<Value> = None;
@@ -342,7 +308,7 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     let response = json!({
         "schema_version":1,"scope":"synthetic_factor_parameter_sensitivity","policy_version":VERSION,
         "status":if complete {"computed"} else {"incomplete"},
-        "study_key":request.study_key,"study_instance_sha256":instance,
+        "study_key":study_key,"study_instance_sha256":instance,
         "plan_sha256":policy::digest(&plan),"plan":plan,"attempts":rows,
         "shared_worker_runtime":runtime,"exposure_correlations":pairs,"metric_ranges":ranges,
         "usage":{"registered_runs":slots.iter().filter(|slot| matches!(slot,Slot::Registered(_))).count(),
@@ -354,6 +320,62 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     });
     tx.commit()?;
     Ok(response)
+}
+
+pub(crate) struct GridArchive {
+    pub instance: String,
+    pub plan: Value,
+    pub slots: Vec<Slot>,
+}
+
+/// Load the owner-bound grid within the caller's snapshot. Numerical agreement
+/// is assessed separately so a disputed result can still be counted and costed.
+pub(crate) fn load_archive(db: &Connection, owner: &str, study_key: &str) -> Result<GridArchive> {
+    let instance = research_runs::grid_instance_digest(owner, study_key)?;
+    let mut slots = Vec::with_capacity(3);
+    for (fixture, member) in weighted::GRID_MEMBERS {
+        // Exact owner/idem index lookup. An unrelated occupant is deliberately
+        // not opened through read_receipt and its identity/state is not released.
+        let found: Option<(String, Option<String>)> = db
+            .query_row(
+                "SELECT id,json_extract(definition,'$.fixture') FROM runs WHERE owner=? AND idem=?",
+                params![owner, format!("{study_key}.{member}")],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+        slots.push(match found {
+            None => Slot::Missing,
+            Some((id, candidate)) if candidate.as_deref() == Some(fixture) => {
+                Slot::Registered(research_runs::read_receipt(db, owner, &id)?)
+            }
+            Some(_) => Slot::Occupied,
+        });
+    }
+    let mut plan: Option<Value> = None;
+    let mut shared: Option<Value> = None;
+    for (source, (fixture, _)) in slots.iter().zip(weighted::GRID_MEMBERS) {
+        let Slot::Registered(run) = source else {
+            continue;
+        };
+        let current_plan = checked_plan(run, fixture, &instance)?;
+        let current_shared = shared_definition(&run["definition"]);
+        if let (Some(plan), Some(shared)) = (&plan, &shared) {
+            ensure!(
+                *plan == current_plan && *shared == current_shared,
+                "integrity_failed"
+            );
+        } else {
+            plan = Some(current_plan);
+            shared = Some(current_shared);
+        }
+    }
+    let plan = plan.context("not_found")?;
+    Ok(GridArchive {
+        instance,
+        plan,
+        slots,
+    })
 }
 
 #[cfg(test)]

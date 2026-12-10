@@ -572,6 +572,15 @@ impl ResearchService {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_grid::read(&self.history, owner, body);
             }
+            "factor-grid-outcomes" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::grid_outcomes::read(
+                    &self.history,
+                    self.audit.as_ref().map(AuditHost::outcome_archive),
+                    owner,
+                    body,
+                );
+            }
             "component-study" => {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_component_report::read(&self.history, owner, body);

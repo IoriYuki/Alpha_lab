@@ -51,6 +51,7 @@ struct Version {
 
 pub(crate) struct AuditHost {
     ledger: Connection,
+    outcome_archive: Connection,
     source: Connection,
     grant: Grant,
     read_only: bool,
@@ -148,13 +149,27 @@ impl AuditHost {
             seen == metadata.to_string(),
             "audit database identity mismatch"
         );
+        let outcome_archive = Connection::open_with_flags(
+            root.join(DATABASE),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        outcome_archive.busy_timeout(Duration::from_secs(3))?;
+        outcome_archive.execute_batch("PRAGMA query_only=ON")?;
+        let archive_binding: String =
+            outcome_archive.query_row("SELECT binding FROM audit_identity", [], |r| r.get(0))?;
+        ensure!(archive_binding == seen, "audit database identity mismatch");
         Ok(Self {
             ledger,
+            outcome_archive,
             source,
             grant,
             read_only: options.read_only,
             _lock: lock,
         })
+    }
+
+    pub(crate) fn outcome_archive(&self) -> (&Connection, &str) {
+        (&self.outcome_archive, &self.grant.principal)
     }
 
     pub(crate) fn principal(&self, token: &str) -> Option<&str> {
@@ -251,6 +266,19 @@ mod tests {
             read_only: false,
         };
         let host = AuditHost::open(options, &runs).unwrap();
+        fn check_archive(host: &AuditHost) {
+            let (reader, reviewer) = host.outcome_archive();
+            assert_eq!(reviewer, "reviewer");
+            assert!(reader.is_readonly(rusqlite::DatabaseName::Main).unwrap());
+            assert_eq!(
+                reader
+                    .query_row("PRAGMA query_only", [], |r| r.get::<_, u8>(0))
+                    .unwrap(),
+                1
+            );
+            assert!(reader.execute_batch("CREATE TABLE denied(value)").is_err());
+        }
+        check_archive(&host);
         assert!(host
             .source
             .is_readonly(rusqlite::DatabaseName::Main)
@@ -278,6 +306,7 @@ mod tests {
             &runs,
         )
         .unwrap();
+        check_archive(&archived);
         assert!(archived
             .ledger
             .is_readonly(rusqlite::DatabaseName::Main)

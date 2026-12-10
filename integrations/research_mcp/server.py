@@ -1404,7 +1404,7 @@ class ResearchServer(FastMCP):
         read_fields = RESEARCH_READ_FIELDS.get(name) if self.read_tools_enabled else None
         cancel_tool = self.cancel_enabled and name == "cancel_run"
         plan_tool = self.planning_enabled and name == "plan_research"
-        grid_tool = self.grid_enabled and name == "get_factor_grid"
+        grid_tool = self.grid_enabled and name in ("get_factor_grid", "get_factor_grid_outcomes")
         component_tool = self.component_study_enabled and name == "get_component_comparison"
         campaign_tool = self.component_study_enabled and name == "get_component_campaign"
         baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"

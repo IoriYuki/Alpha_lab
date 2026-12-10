@@ -328,7 +328,272 @@ def project_receipt(study_key: str, value: Any) -> dict[str, Any]:
     return receipt.model_dump(by_alias=True)
 
 
+OutcomeCounter = Annotated[int, Field(ge=0, le=(1 << 64) - 1)]
+OutcomeZero = Annotated[int, Field(ge=0, le=0)]
+OutcomeCpuReason = Literal["missing_execution_measurement", "execution_in_progress",
+                          "cpu_measurement_unavailable", "cpu_total_overflow"]
+OutcomeSlotName = Literal["w11", "w22", "w12"]
+OUTCOME_LIMITATIONS = [
+    "Counts describe one fixed synthetic grid, not scientific validation or candidate selection.",
+    "Positive coefficient ratios identify only this frozen expression and context; they do not establish economic interchangeability.",
+    "Execution CPU covers the attempt thread and reaped subprocesses; full real-world costs are unknown.",
+    "Run and audit snapshots are separate; no cross-database atomic snapshot is claimed.",
+]
+TERMINAL_STATUSES = ("succeeded", "blocked", "failed", "interrupted", "cancelled")
+FINAL_REVIEWS = ("matched", "mismatch", "blocked")
+EXPECTED_REVIEW_METHOD = "independent_weighted_difference_pit_oracle"
+
+
+class OutcomeCounting(Closed):
+    deduplication: Literal["positive_coefficient_ratio_within_verified_frozen_grid"]
+    group_rule: Literal["all_predeclared_members_succeeded_and_matched"]
+    http_submissions: Literal["not_recorded"]
+    cpu_scope: Literal["attempt_thread_plus_reaped_subprocesses"]
+
+
+class OutcomeCounts(Closed):
+    declared_slots: Annotated[int, Field(ge=3, le=3)]
+    registered_runs: Count
+    charged_attempts: Count
+    terminal_runs: Count
+    succeeded_runs: Count
+    http_submissions: None
+    distinct_candidate_models: Count
+    duplicate_registered_runs: Count
+    raw_matched_attempts: Count
+    unique_matched_models: Count
+
+
+class OutcomeCosts(Closed):
+    work_units: Count
+    paid_api_usd: OutcomeZero
+    execution_cpu_us: OutcomeCounter | None
+    cpu_reason: OutcomeCpuReason | None
+    real_full_cost_usd: None
+
+
+class OutcomeRatio(Closed):
+    value: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+    numerator: OutcomeCounter | None
+    denominator: OutcomeCounter
+    reason: Literal["grid_incomplete", "reviews_incomplete", "zero_denominator", "cost_unknown"] | None
+
+
+class OutcomeRatios(Closed):
+    raw_matched_per_charged_attempt: OutcomeRatio
+    unique_matched_per_candidate: OutcomeRatio
+    work_units_per_unique_match: OutcomeRatio
+    execution_cpu_us_per_unique_match: OutcomeRatio
+    paid_api_usd_per_unique_match: OutcomeRatio
+
+
+class OutcomeReview(Closed):
+    status: Literal["not_applicable", "unavailable", "not_assigned", "assigned", "matched", "mismatch", "blocked"]
+    review_id: RunId | None
+    assignment_sha256: Digest | None
+    verification_sha256: Digest | None
+    method: Literal["none", "independent_pit_oracle", "independent_weighted_difference_pit_oracle"] | None
+
+
+class OutcomeSlot(Closed):
+    slot: OutcomeSlotName
+    fixture: Literal["factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"]
+    factor_sha256: Digest
+    model_sha256: Digest
+    normalized_coefficients: Parameters
+    run_id: RunId | None
+    definition_sha256: Digest | None
+    attempt: Annotated[int, Field(ge=1, le=1)] | None
+    manifest_sha256: Digest | None
+    status: Literal["not_submitted", "unavailable", "awaiting_approval", "queued", "running",
+                    "succeeded", "blocked", "failed", "interrupted", "cancelled"]
+    charged_attempts: Unit
+    work_units: Unit
+    execution_cpu_us: OutcomeCounter | None
+    cpu_reason: OutcomeCpuReason | None
+    review: OutcomeReview
+
+    def independently_matched(self) -> bool:
+        return self.status == "succeeded" and self.review.status == "matched"
+
+
+class OutcomeModel(Closed):
+    model_sha256: Digest
+    normalized_coefficients: Parameters
+    slots: Annotated[list[OutcomeSlotName], Field(min_length=1, max_length=2)]
+    registered_runs: Annotated[int, Field(ge=0, le=2)]
+    status: Literal["matched", "not_matched", "pending"]
+    reason: Literal["member_not_matched", "slot_incomplete", "review_incomplete"] | None
+    raw_matched_attempts: Annotated[int, Field(ge=0, le=2)]
+
+
+class OutcomeReceipt(Closed):
+    schema_version: Annotated[int, Field(ge=1, le=1)]
+    scope: Literal["synthetic_factor_grid_outcomes"]
+    policy_version: Literal["grid-outcomes-v1"]
+    status: Literal["complete", "incomplete"]
+    study_key: StudyKey
+    study_instance_sha256: Digest
+    plan_sha256: Digest
+    audit_evidence: Literal["configured_snapshot", "not_configured"]
+    counting: OutcomeCounting
+    counts: OutcomeCounts
+    costs: OutcomeCosts
+    ratios: OutcomeRatios
+    slots: Annotated[list[OutcomeSlot], Field(min_length=3, max_length=3)]
+    models: Annotated[list[OutcomeModel], Field(min_length=2, max_length=2)]
+    limitations: Annotated[list[str], Field(min_length=4, max_length=4)]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+    read_only: Literal[True]
+    review_signature_created: Literal[False]
+
+
+def check_outcome_model(model: OutcomeModel, members: list[OutcomeSlot]) -> None:
+    expected_matched = sum(slot.independently_matched() for slot in members)
+    if expected_matched == len(members):
+        status, reason = "matched", None
+    elif any(slot.status in TERMINAL_STATUSES and slot.status != "succeeded"
+             or slot.review.status in FINAL_REVIEWS and not slot.independently_matched() for slot in members):
+        status, reason = "not_matched", "member_not_matched"
+    elif any(slot.status not in TERMINAL_STATUSES for slot in members):
+        status, reason = "pending", "slot_incomplete"
+    else:
+        status, reason = "pending", "review_incomplete"
+    if (model.slots != [slot.slot for slot in members] or model.model_sha256 != members[0].model_sha256
+            or model.normalized_coefficients != members[0].normalized_coefficients
+            or model.registered_runs != sum(slot.run_id is not None for slot in members)
+            or model.raw_matched_attempts != expected_matched or (model.status, model.reason) != (status, reason)):
+        raise ValueError("Grid model deduplication or outcome mismatch.")
+
+
+def check_outcome_ratios(receipt: OutcomeReceipt, gate: str | None) -> None:
+    counts, costs = receipt.counts, receipt.costs
+    inputs = (
+        ("raw_matched_per_charged_attempt", counts.raw_matched_attempts, counts.charged_attempts),
+        ("unique_matched_per_candidate", counts.unique_matched_models, counts.distinct_candidate_models),
+        ("work_units_per_unique_match", costs.work_units, counts.unique_matched_models),
+        ("execution_cpu_us_per_unique_match", costs.execution_cpu_us, counts.unique_matched_models),
+        ("paid_api_usd_per_unique_match", costs.paid_api_usd, counts.unique_matched_models),
+    )
+    for field, numerator, denominator in inputs:
+        reason = gate or ("zero_denominator" if denominator == 0 else "cost_unknown" if numerator is None else None)
+        value = float(numerator) / float(denominator) if reason is None else None
+        ratio = getattr(receipt.ratios, field)
+        if (ratio.numerator, ratio.denominator, ratio.reason, ratio.value) != (numerator, denominator, reason, value):
+            raise ValueError("Grid outcome ratio mismatch.")
+
+
+def check_outcome_slot(slot: OutcomeSlot, fixture: str, name: str, parameters: dict[str, int],
+                       receipt: OutcomeReceipt) -> None:
+    gcd = math.gcd(parameters["left_weight"], parameters["right_weight"])
+    normalized = {field: value // gcd for field, value in parameters.items()}
+    model_sha = canonical_sha({
+        "version": "positive-coefficient-ratio-v1", "plan_sha256": receipt.plan_sha256, **normalized,
+    })
+    if (slot.fixture != fixture or slot.slot != name or slot.factor_sha256 != formula_hash(parameters)
+            or slot.normalized_coefficients.model_dump() != normalized or slot.model_sha256 != model_sha
+            or slot.work_units != slot.charged_attempts):
+        raise ValueError("Grid outcome does not match its fixed slot.")
+    absent = slot.status in ("not_submitted", "unavailable")
+    if ((slot.run_id is None) != absent or (slot.definition_sha256 is None) != absent
+            or absent and any(item is not None for item in (slot.attempt, slot.manifest_sha256))
+            or slot.status == "awaiting_approval" and slot.attempt is not None
+            or slot.status not in TERMINAL_STATUSES and slot.manifest_sha256 is not None
+            or slot.status in TERMINAL_STATUSES and (slot.attempt is None) != (slot.manifest_sha256 is None)
+            or slot.status in ("queued", "running", "succeeded", "blocked", "failed", "interrupted") and slot.attempt != 1
+            or slot.status in ("running", "succeeded", "blocked") and slot.work_units != 1
+            or slot.status in ("not_submitted", "unavailable", "awaiting_approval", "queued", "cancelled")
+            and slot.work_units != 0):
+        raise ValueError("Grid outcome has inconsistent archive references.")
+    review = slot.review
+    assigned = review.status in ("assigned", *FINAL_REVIEWS)
+    final = review.status in FINAL_REVIEWS
+    archived = slot.manifest_sha256 is not None
+    if ((review.review_id is not None) != assigned or (review.assignment_sha256 is not None) != assigned
+            or (review.verification_sha256 is not None) != final or (review.method is not None) != final
+            or (not archived) != (review.status == "not_applicable")
+            or (archived and receipt.audit_evidence == "not_configured") != (review.status == "unavailable")
+            or review.status == "matched" and (slot.status != "succeeded" or review.method != EXPECTED_REVIEW_METHOD)):
+        raise ValueError("Grid outcome review evidence is inconsistent.")
+
+
+def check_outcome_costs(receipt: OutcomeReceipt) -> None:
+    null_reasons: set[str] = set()
+    measured_cpu = 0
+    for slot in receipt.slots:
+        cpu, reason = slot.execution_cpu_us, slot.cpu_reason
+        if (slot.work_units == 0 and (cpu, reason) != (0, None)
+                or slot.status == "running" and (cpu, reason) != (None, "execution_in_progress")
+                or slot.status != "running" and reason == "execution_in_progress"
+                or (cpu is None) != (reason is not None)):
+            raise ValueError("Grid slot CPU measurement mismatch.")
+        if cpu is not None:
+            measured_cpu += cpu
+        else:
+            null_reasons.add(reason)
+    if measured_cpu >= 1 << 64:
+        null_reasons.add("cpu_total_overflow")
+    priority = ("execution_in_progress", "missing_execution_measurement", "cpu_measurement_unavailable", "cpu_total_overflow")
+    total_reason = next((reason for reason in priority if reason in null_reasons), None)
+    if (receipt.costs.execution_cpu_us, receipt.costs.cpu_reason) != (
+        measured_cpu if total_reason is None else None, total_reason
+    ):
+        raise ValueError("Grid CPU total does not match the archived slots.")
+
+
+def project_outcomes(study_key: str, value: Any) -> dict[str, Any]:
+    receipt = OutcomeReceipt.model_validate(value)
+    flags = {"synthetic_only": True, "research_validated": False, "deployment_permitted": False,
+             "read_only": True, "review_signature_created": False}
+    if (receipt.study_key != study_key or receipt.limitations != OUTCOME_LIMITATIONS
+            or any(value[name] is not expected for name, expected in flags.items())):
+        raise ValueError("Grid outcome scope or request binding mismatch.")
+
+    slots = receipt.slots
+    for slot, (fixture, name, parameters) in zip(slots, GRID_POINTS, strict=True):
+        check_outcome_slot(slot, fixture, name, parameters, receipt)
+    for model, members in zip(receipt.models, (slots[:2], slots[2:]), strict=True):
+        check_outcome_model(model, members)
+    run_ids = [slot.run_id for slot in slots if slot.run_id is not None]
+    review_ids = [slot.review.review_id for slot in slots if slot.review.review_id is not None]
+    registered_models = sum(model.registered_runs > 0 for model in receipt.models)
+    terminal = sum(slot.status in TERMINAL_STATUSES for slot in slots)
+    successes = [slot for slot in slots if slot.status == "succeeded"]
+    charged = sum(slot.charged_attempts for slot in slots)
+    expected = {
+        "declared_slots": 3, "registered_runs": len(run_ids), "charged_attempts": charged,
+        "terminal_runs": terminal, "succeeded_runs": len(successes), "http_submissions": None,
+        "distinct_candidate_models": registered_models, "duplicate_registered_runs": len(run_ids) - registered_models,
+        "raw_matched_attempts": sum(slot.independently_matched() for slot in slots),
+        "unique_matched_models": sum(model.status == "matched" for model in receipt.models),
+    }
+    if (not run_ids or len(set(run_ids)) != len(run_ids) or len(set(review_ids)) != len(review_ids)
+            or receipt.counts.model_dump() != expected or receipt.costs.work_units != charged):
+        raise ValueError("Grid outcome counts do not match the archived slots.")
+    gate = ("grid_incomplete" if terminal != len(slots) else "reviews_incomplete"
+            if any(slot.review.status not in FINAL_REVIEWS for slot in successes) else None)
+    if (receipt.status == "complete") != (gate is None):
+        raise ValueError("Grid outcome completion mismatch.")
+    check_outcome_costs(receipt)
+    check_outcome_ratios(receipt, gate)
+    return receipt.model_dump()
+
+
 def register_grid_tool(server: Any, transport: Any, *, loopback_error: type[Exception], tool_error: Any) -> None:
+    async def read_grid(route, project, study_key):
+        try:
+            _, value = await transport.receive("POST", f"/v1/workspace/research/runs/{route}",
+                "Factor grid", HTTP_ERRORS, submission={"study_key":study_key}, success_status=200)
+            output = project(study_key, value)
+            return CallToolResult(content=[TextContent(type="text",text=json.dumps(output,ensure_ascii=False))],
+                                  structuredContent=output)
+        except loopback_error as error:
+            return tool_error(str(error))
+        except (ValidationError,ValueError,TypeError,KeyError,RecursionError,OverflowError):
+            return tool_error("Factor grid returned an invalid or unbound response.")
+
     @server.tool(annotations=READ_ONLY)
     async def get_factor_grid(study_key: StudyKey) -> CallToolResult:
         """Read one fixed three-point synthetic parameter grid owned by the configured grant.
@@ -336,13 +601,9 @@ def register_grid_tool(server: Any, transport: Any, *, loopback_error: type[Exce
         The result preserves missing and unsuccessful points. It neither runs a
         recipe nor chooses a candidate, and it creates no reviewer signature.
         """
-        try:
-            _, value = await transport.receive("POST", "/v1/workspace/research/runs/factor-grid",
-                "Factor grid", HTTP_ERRORS, submission={"study_key":study_key}, success_status=200)
-            output = project_receipt(study_key,value)
-            return CallToolResult(content=[TextContent(type="text",text=json.dumps(output,ensure_ascii=False))],
-                                  structuredContent=output)
-        except loopback_error as error:
-            return tool_error(str(error))
-        except (ValidationError,ValueError,TypeError,KeyError,RecursionError,OverflowError):
-            return tool_error("Factor grid returned an invalid or unbound response.")
+        return await read_grid("factor-grid", project_receipt, study_key)
+
+    @server.tool(annotations=READ_ONLY)
+    async def get_factor_grid_outcomes(study_key: StudyKey) -> CallToolResult:
+        """Read archived outcomes and redundancy for one owned synthetic factor grid."""
+        return await read_grid("factor-grid-outcomes", project_outcomes, study_key)

@@ -29,7 +29,8 @@ async def verify(profile, project, options):
     history_fixture, reads_fixture = options.history_fixture, options.reads_fixture
     use_history = bool(history_fixture or options.study_pair)
     use_components = bool(options.component_study or options.component_campaign)
-    use_runs = bool(run_key or use_history or reads_fixture or options.plan or options.factor_grid or use_components)
+    use_grid = bool(options.factor_grid or options.factor_grid_outcomes)
+    use_runs = bool(run_key or use_history or reads_fixture or options.plan or use_grid or use_components)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if options.evidence_read:
         env.update({name: os.environ[name] for name in EVIDENCE_ENV})
@@ -48,7 +49,7 @@ async def verify(profile, project, options):
         env["ALPHALAB_BASELINE_PLAN_TOOLS"] = "1"
     if use_history:
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
-    if options.factor_grid:
+    if use_grid:
         env["ALPHALAB_RESEARCH_GRID_TOOLS"] = "1"
     if use_components:
         env["ALPHALAB_COMPONENT_STUDY_TOOLS"] = "1"
@@ -85,7 +86,7 @@ async def verify(profile, project, options):
                     continue
                 if frame.get("id") == request_id:
                     if "error" in frame:
-                        if options.evidence_read or use_components:
+                        if options.evidence_read or use_components or use_grid:
                             raise RuntimeError(f"App Server rejected {method}")
                         raise RuntimeError(f"{method}: {frame['error']}")
                     return frame["result"]
@@ -107,8 +108,8 @@ async def verify(profile, project, options):
         expected = TOOLS | (CATALOG_TOOLS if catalog_fixture else set())
         if use_runs:
             expected = expected | {"submit_research", "get_run_status"}
-        if options.factor_grid:
-            expected.add("get_factor_grid")
+        if use_grid:
+            expected |= {"get_factor_grid", "get_factor_grid_outcomes"}
         if use_components:
             expected |= {"get_component_comparison", "get_component_campaign"}
         if options.plan:
@@ -132,7 +133,7 @@ async def verify(profile, project, options):
             tool, argument = EVIDENCE_TOOLS[role]
             expected = {tool}
         if len(servers) != 1 or set(servers[0]["tools"]) != expected:
-            if options.evidence_read or use_components:
+            if options.evidence_read or use_components or use_grid:
                 raise RuntimeError("Unexpected owner or evidence role tool inventory")
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
 
@@ -201,6 +202,21 @@ async def verify(profile, project, options):
             assert grid["synthetic_only"] is True
             assert grid["research_validated"] is False and grid["deployment_permitted"] is False
             print(json.dumps({"tools": sorted(expected), "factor_grid": grid}))
+            return
+
+        if options.factor_grid_outcomes:
+            outcomes = await call("get_factor_grid_outcomes", {"study_key": options.factor_grid_outcomes})
+            assert outcomes == await call("get_factor_grid_outcomes", {"study_key": options.factor_grid_outcomes})
+            assert outcomes["scope"] == "synthetic_factor_grid_outcomes"
+            assert outcomes["policy_version"] == "grid-outcomes-v1"
+            assert outcomes["status"] in {"complete", "incomplete"}
+            assert outcomes["audit_evidence"] in {"configured_snapshot", "not_configured"}
+            assert outcomes["read_only"] is True and outcomes["synthetic_only"] is True
+            assert outcomes["research_validated"] is False and outcomes["deployment_permitted"] is False
+            assert outcomes["review_signature_created"] is False and outcomes["counts"]["http_submissions"] is None
+            encoded = json.dumps({"tools": sorted(expected), "factor_grid_outcomes": outcomes, "model_turns": 0})
+            assert env["SYNTHETIC_RUN_TOKEN"] not in encoded
+            print(encoded)
             return
 
         if options.component_campaign:
@@ -468,6 +484,8 @@ def main():
                         help="Check in-window and expired use evidence through the local MCP host")
     parser.add_argument("--factor-grid", metavar="STUDY_KEY",
                         help="Read the three declared weight settings from one owner's grid")
+    parser.add_argument("--factor-grid-outcomes", metavar="STUDY_KEY",
+                        help="Read owner-visible grid outcome and archived-review summaries without signing a review")
     parser.add_argument("--component-study", metavar="KEY",
                         help="Read two archived IC component attempts using only the owner run grant")
     parser.add_argument("--component-campaign", metavar="KEY",
@@ -484,7 +502,7 @@ def main():
         role, evidence_id = args.evidence_read
         if role not in EVIDENCE_TOOLS or not re.fullmatch(r"[0-9a-f]{32}", evidence_id):
             parser.error("--evidence-read requires researcher or reviewer and a lowercase 32-digit hexadecimal ID")
-        if any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid, args.component_study, args.component_campaign,
+        if any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid, args.factor_grid_outcomes, args.component_study, args.component_campaign,
                 args.catalog_fixture, args.run_fixture, args.audit_fixture, args.baseline,
                 args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
             parser.error("--evidence-read requires a separate role-scoped session")
@@ -492,15 +510,20 @@ def main():
             parser.error("--evidence-read requires ALPHALAB_EVIDENCE_URL and ALPHALAB_EVIDENCE_TOKEN")
     if args.source_admission and args.baseline_plan:
         parser.error("Select one standalone check")
-    if (args.source_admission or args.baseline_plan) and any((args.study_pair, args.factor_grid, args.component_study, args.component_campaign, args.catalog_fixture,
+    if (args.source_admission or args.baseline_plan) and any((args.study_pair, args.factor_grid, args.factor_grid_outcomes, args.component_study, args.component_campaign, args.catalog_fixture,
             args.run_fixture, args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture,
             args.plan, args.cancel_draft)):
         parser.error("Run the selected check in a separate credential-free session")
-    if sum(bool(value) for value in (args.study_pair, args.factor_grid, args.component_study, args.component_campaign)) > 1:
+    if sum(bool(value) for value in (args.study_pair, args.factor_grid, args.factor_grid_outcomes, args.component_study, args.component_campaign)) > 1:
         parser.error("Select one stored study per read-only session")
-    if (args.study_pair or args.factor_grid or args.component_study or args.component_campaign) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,
+    if (args.study_pair or args.factor_grid or args.factor_grid_outcomes or args.component_study or args.component_campaign) and any((args.catalog_fixture, args.run_fixture, args.audit_fixture,
             args.baseline, args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
         parser.error("Stored studies are checked in a separate read-only session")
+    if args.factor_grid_outcomes:
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,110}", args.factor_grid_outcomes):
+            parser.error("--factor-grid-outcomes requires a valid study key of at most 110 characters")
+        if any(not os.environ.get(name) for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN")):
+            parser.error("--factor-grid-outcomes requires SYNTHETIC_RUN_URL and SYNTHETIC_RUN_TOKEN")
     if args.component_study or args.component_campaign:
         key, length = (args.component_study, 108) if args.component_study else (args.component_campaign, 100)
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1," + str(length) + "}", key):

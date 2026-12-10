@@ -180,6 +180,7 @@ class DurableFactorGridTests(unittest.IsolatedAsyncioTestCase):
                 async with self.client(flag=flag, configured=configured, without_python=True) as session:
                     tools = {tool.name: tool for tool in (await session.list_tools()).tools}
                     self.assertEqual("get_factor_grid" in tools, wanted)
+                    self.assertEqual("get_factor_grid_outcomes" in tools, wanted)
                     self.assertNotIn("search_research", tools, "grid access must not require the history opt-in")
                     self.assertNotIn("get_backtest_results", tools, "grid access must not require the read-tools opt-in")
                     if wanted:

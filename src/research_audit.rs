@@ -1,6 +1,6 @@
 //! Immutable independent audit assignments, separate from the original run database.
 //! The host owns state-format validation, authentication/grants and the service lock.
-use crate::{policy, research_audit_metrics, research_runs};
+use crate::{policy, research_audit_metrics, research_runs, research_weighted_difference};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
@@ -314,6 +314,129 @@ fn saved_verification(audit: &Connection, assigned: &Value) -> Result<Option<(Va
     })
     .transpose()
 }
+
+/// Resolve only the configured independent reviewer for the immutable first
+/// attempt of a fixed grid point. The caller supplies an owner-checked run.
+pub(crate) fn grid_review(
+    audit: &Connection,
+    owner: &str,
+    reviewer: &str,
+    run: &Value,
+) -> Result<Value> {
+    const ORACLE: &str = "independent_weighted_difference_pit_oracle";
+    let run_id = run["run_id"].as_str().context("integrity_failed")?;
+    let definition = &run["definition"];
+    ensure!(
+        identifier(owner)
+            && identifier(reviewer)
+            && hex(run_id, 32)
+            && run["schema_version"] == 1
+            && run["scope"] == "synthetic_research_run"
+            && definition["fixture"]
+                .as_str()
+                .and_then(research_weighted_difference::grid)
+                .is_some(),
+        "integrity_failed"
+    );
+    let mut projection = json!({"status":"not_assigned","review_id":null,
+        "assignment_sha256":null,"verification_sha256":null,"method":null});
+    if owner == reviewer {
+        return Ok(projection);
+    }
+    let id: Option<String> = audit
+        .query_row(
+            "SELECT id FROM reviews WHERE author=? AND run_id=? AND attempt=1 AND reviewer=?",
+            params![owner, run_id, reviewer],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(id) = id else {
+        return Ok(projection);
+    };
+    let assigned = load(audit, owner, &id)?;
+    let assignment = &assigned["assignment"];
+    let evidence = &assigned["evidence"];
+    let [attempt] = run["attempts"]
+        .as_array()
+        .context("integrity_failed")?
+        .as_slice()
+    else {
+        anyhow::bail!("integrity_failed");
+    };
+    let manifest = &attempt["manifest"];
+    let approval = &evidence["approval"];
+    ensure!(
+        assignment["author_principal"] == owner
+            && assignment["reviewer_principal"] == reviewer
+            && assignment["run_id"] == run_id
+            && assignment["attempt"] == 1
+            && assignment["policy_version"] == POLICY_VERSION
+            && assignment["definition_sha256"] == run["definition_sha256"]
+            && assignment["manifest_sha256"] == attempt["manifest_sha256"]
+            && attempt["manifest_sha256"] == run["manifest_sha256"]
+            && attempt["attempt"] == 1
+            && attempt["status"] == run["status"]
+            && matches!(
+                attempt["status"].as_str(),
+                Some("succeeded" | "blocked" | "failed" | "interrupted" | "cancelled")
+            )
+            && manifest["run_id"] == run_id
+            && manifest["definition_sha256"] == run["definition_sha256"]
+            && manifest["attempt"] == 1
+            && manifest["status"] == attempt["status"]
+            && evidence["manifest"]["status"] == attempt["status"]
+            && evidence["definition"]["fixture"] == definition["fixture"]
+            && evidence["approval_sha256"] == manifest["approval_sha256"]
+            && evidence["result_sha256"] == manifest["result_sha256"]
+            && approval["run_id"] == run_id
+            && approval["owner"] == owner
+            && approval["attempt"] == 1
+            && approval["definition_sha256"] == run["definition_sha256"]
+            && approval["approved_at"] == manifest["approved_at"],
+        "integrity_failed"
+    );
+    projection["status"] = json!("assigned");
+    projection["review_id"] = json!(id);
+    projection["assignment_sha256"] = assigned["assignment_sha256"].clone();
+    let Some((verification, sha)) = saved_verification(audit, &assigned)? else {
+        return Ok(projection);
+    };
+    let metrics = &verification["metrics"];
+    let verdict = metrics["verdict"].as_str().context("integrity_failed")?;
+    let method = metrics["method"].as_str().context("integrity_failed")?;
+    ensure!(
+        metrics["schema_version"] == 1
+            && metrics["scope"] == "synthetic_metric_audit"
+            && metrics["verifier_version"] == research_audit_metrics::version_for(definition)
+            && metrics["synthetic_only"] == true
+            && metrics["research_validated"] == false
+            && metrics["deployment_permitted"] == false
+            && matches!(method, ORACLE | "none" | "independent_pit_oracle"),
+        "integrity_failed"
+    );
+    // Both definitions are bound to a recognized grid fixture above. This
+    // verifier path uses only frozen inputs and the Rust oracle. It cannot
+    // execute a worker or write a second verification to the archive.
+    let expected = research_audit_metrics::verify(&evidence["definition"], &evidence["result"])
+        .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+    ensure!(
+        policy::digest(&expected) == policy::digest(metrics),
+        "integrity_failed"
+    );
+    if verdict == "matched" {
+        ensure!(
+            attempt["status"] == "succeeded"
+                && evidence["result"]["status"] == "computed"
+                && method == ORACLE,
+            "integrity_failed"
+        );
+    }
+    projection["status"] = json!(verdict);
+    projection["verification_sha256"] = json!(sha);
+    projection["method"] = json!(method);
+    Ok(projection)
+}
+
 fn receipt(audit: &Connection, assigned: &Value) -> Result<Value> {
     let a = &assigned["assignment"];
     let saved = saved_verification(audit, assigned)?;
@@ -607,6 +730,260 @@ mod tests {
         )
         .unwrap()
     }
+
+    fn approved_grid_point(runs: &mut Connection) -> Value {
+        let run = research_runs::submit(runs, "author", &json!({"idempotency_key":"grid-audit.w11",
+            "question":"Read one archived independent grid review.","fixture":"factor_grid_11_v1","budget_units":1})).unwrap();
+        research_runs::approve(
+            runs,
+            "author",
+            run["run_id"].as_str().unwrap(),
+            run["definition_sha256"].as_str().unwrap(),
+        )
+        .unwrap();
+        run
+    }
+
+    #[test]
+    fn grid_lookup_uses_only_the_configured_reviewers_archived_verification() {
+        let mut runs = db(research_runs::SCHEMA);
+        let mut audit = db(SCHEMA);
+        let run = approved_grid_point(&mut runs);
+        assert!(research_runs::perform_next(&mut runs).unwrap());
+        let run = research_runs::status(&runs, "author", run["run_id"].as_str().unwrap()).unwrap();
+        assert_eq!(run["status"], "succeeded");
+        let missing = grid_review(&audit, "author", "reviewer", &run).unwrap();
+        assert_eq!(
+            missing,
+            json!({"status":"not_assigned","review_id":null,
+            "assignment_sha256":null,"verification_sha256":null,"method":null})
+        );
+        let assigned = assign_run(&mut audit, &runs, &run);
+        let id = assigned["review_id"].as_str().unwrap();
+        assert_eq!(
+            grid_review(&audit, "author", "reviewer", &run).unwrap(),
+            json!({
+            "status":"assigned","review_id":id,"assignment_sha256":assigned["assignment_sha256"],
+            "verification_sha256":null,"method":null})
+        );
+        let complete = verify(&mut audit, &runs, "reviewer", id, &verification(&run)).unwrap();
+        assert_eq!(complete["verdict"], "matched");
+        let before = audit.total_changes();
+        audit.execute_batch("PRAGMA query_only=ON").unwrap();
+        let snapshot = audit.unchecked_transaction().unwrap();
+        assert_eq!(
+            grid_review(&snapshot, "author", "reviewer", &run).unwrap(),
+            json!({
+            "status":"matched","review_id":id,"assignment_sha256":assigned["assignment_sha256"],
+            "verification_sha256":complete["verification_sha256"],"method":"independent_weighted_difference_pit_oracle"})
+        );
+        for (owner, reviewer) in [
+            ("author", "rotated-reviewer"),
+            ("foreign", "reviewer"),
+            ("author", "author"),
+        ] {
+            assert_eq!(
+                grid_review(&snapshot, owner, reviewer, &run).unwrap(),
+                missing
+            );
+        }
+        snapshot.commit().unwrap();
+        assert_eq!(audit.total_changes(), before);
+    }
+
+    #[test]
+    fn missing_result_remains_assigned_then_blocked_for_an_interrupted_grid_attempt() {
+        let mut runs = db(research_runs::SCHEMA);
+        let mut audit = db(SCHEMA);
+        let run = approved_grid_point(&mut runs);
+        let id = run["run_id"].as_str().unwrap();
+        runs.execute(
+            "UPDATE runs SET status='running',lease='test-claim',started=?,deadline=? WHERE id=?",
+            params![policy::now() as u64, policy::now() as u64 + 60, id],
+        )
+        .unwrap();
+        research_runs::recover(&mut runs).unwrap();
+        let run = research_runs::status(&runs, "author", id).unwrap();
+        assert_eq!(run["status"], "interrupted");
+        assert_eq!(
+            grid_review(&audit, "author", "reviewer", &run).unwrap()["status"],
+            "not_assigned"
+        );
+        let assignment = assign_run(&mut audit, &runs, &run);
+        let review_id = assignment["review_id"].as_str().unwrap();
+        assert_eq!(
+            grid_review(&audit, "author", "reviewer", &run).unwrap()["status"],
+            "assigned"
+        );
+        let complete = verify(
+            &mut audit,
+            &runs,
+            "reviewer",
+            review_id,
+            &verification(&run),
+        )
+        .unwrap();
+        assert_eq!(
+            grid_review(&audit, "author", "reviewer", &run).unwrap(),
+            json!({
+            "status":"blocked","review_id":review_id,"assignment_sha256":assignment["assignment_sha256"],
+            "verification_sha256":complete["verification_sha256"],"method":"none"})
+        );
+    }
+
+    #[test]
+    fn grid_lookup_refuses_rehashed_stale_results_and_incomplete_independent_attestations() {
+        let mut runs = db(research_runs::SCHEMA);
+        let mut audit = db(SCHEMA);
+        let run = approved_grid_point(&mut runs);
+        assert!(research_runs::perform_next(&mut runs).unwrap());
+        let run = research_runs::status(&runs, "author", run["run_id"].as_str().unwrap()).unwrap();
+        let assigned = assign_run(&mut audit, &runs, &run);
+        let id = assigned["review_id"].as_str().unwrap();
+        let reviewed = verify(&mut audit, &runs, "reviewer", id, &verification(&run)).unwrap();
+        for field in ["manifest_sha256", "approval_sha256", "result_sha256"] {
+            let mut stale = run.clone();
+            if field == "manifest_sha256" {
+                stale["attempts"][0][field] = json!("0".repeat(64));
+            } else {
+                stale["attempts"][0]["manifest"][field] = json!("0".repeat(64));
+            }
+            assert_eq!(
+                grid_review(&audit, "author", "reviewer", &stale)
+                    .unwrap_err()
+                    .to_string(),
+                "integrity_failed"
+            );
+        }
+        let original = load(&audit, "author", id).unwrap();
+        let archived = serialize(&original).unwrap();
+        let run_id = run["run_id"].as_str().unwrap();
+        for field in [
+            "attempt",
+            "run_id",
+            "input_sha256",
+            "approval_sha256",
+            "method",
+            "verified_metrics",
+            "result_sha256",
+            "duplicate_check",
+            "missing_check",
+            "null_check",
+            "duplicate_metric",
+            "wrong_count",
+            "wrong_ic",
+            "null_ic",
+            "wrong_tolerance",
+        ] {
+            let other = db(SCHEMA);
+            other.execute("INSERT INTO reviews(id,author,reviewer,run_id,attempt,document,sha256) VALUES (?,'author','reviewer',?,1,?,?)",
+                params![id, run_id, archived, policy::hash(archived.as_bytes())]).unwrap();
+            let mut forged = reviewed["verification"].clone();
+            match field {
+                "attempt" => forged[field] = json!(2),
+                "run_id" => forged[field] = json!("1".repeat(32)),
+                "method" => forged["metrics"][field] = json!("independent_pit_oracle"),
+                "verified_metrics" => forged["metrics"][field] = json!([]),
+                "result_sha256" => forged["metrics"][field] = json!("0".repeat(64)),
+                "duplicate_check" => {
+                    forged["metrics"]["checks"][1] = forged["metrics"]["checks"][0].clone()
+                }
+                "missing_check" => {
+                    forged["metrics"]["checks"].as_array_mut().unwrap().pop();
+                }
+                "null_check" | "wrong_count" | "wrong_ic" | "null_ic" => {
+                    let (id, wrong) = match field {
+                        "null_check" => ("raw_input_bindings_and_roster", Value::Null),
+                        "wrong_count" => ("sample_size", json!(4)),
+                        "null_ic" => ("rank_ic", Value::Null),
+                        _ => ("pearson_ic", json!(2.0)),
+                    };
+                    let check = forged["metrics"]["checks"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|check| check["id"] == id)
+                        .unwrap();
+                    check["observed"] = wrong.clone();
+                    check["expected"] = wrong;
+                }
+                "duplicate_metric" => {
+                    forged["metrics"]["verified_metrics"][1] =
+                        forged["metrics"]["verified_metrics"][0].clone()
+                }
+                "wrong_tolerance" => {
+                    forged["metrics"]["numeric_tolerance"]["absolute"] = json!(0.1)
+                }
+                _ => forged[field] = json!("0".repeat(64)),
+            }
+            let raw = serialize(&forged).unwrap();
+            other
+                .execute(
+                    "INSERT INTO review_verifications(review_id,document,sha256) VALUES (?,?,?)",
+                    params![id, raw, policy::hash(raw.as_bytes())],
+                )
+                .unwrap();
+            assert_eq!(
+                grid_review(&other, "author", "reviewer", &run)
+                    .unwrap_err()
+                    .to_string(),
+                "integrity_failed",
+                "{field}"
+            );
+        }
+
+        // A different original result with its own complete digest chain can
+        // have a genuine independent mismatch. Preserve that stored verdict.
+        let mut disputed = original;
+        let evidence = &mut disputed["evidence"];
+        let coefficient = &mut evidence["result"]["calculation"]["periods"][0]["pearson_ic"];
+        *coefficient = json!(if coefficient.as_f64().unwrap() >= 0.0 {
+            -0.9
+        } else {
+            0.9
+        });
+        let result_raw = serialize(&evidence["result"]).unwrap();
+        evidence["result_sha256"] = json!(policy::hash(result_raw.as_bytes()));
+        evidence["original_bytes"]["result"] = json!(result_raw);
+        evidence["manifest"]["result_sha256"] = evidence["result_sha256"].clone();
+        let manifest_raw = serialize(&evidence["manifest"]).unwrap();
+        evidence["manifest_sha256"] = json!(policy::hash(manifest_raw.as_bytes()));
+        evidence["original_bytes"]["manifest"] = json!(manifest_raw);
+        evidence.as_object_mut().unwrap().remove("input_sha256");
+        evidence["input_sha256"] = json!(policy::digest(evidence));
+        let metrics =
+            research_audit_metrics::verify(&evidence["definition"], &evidence["result"]).unwrap();
+        assert_eq!(metrics["verdict"], "mismatch");
+        let mut disputed_run = run.clone();
+        for field in ["manifest", "manifest_sha256", "result"] {
+            disputed_run[field] = evidence[field].clone();
+            disputed_run["attempts"][0][field] = evidence[field].clone();
+        }
+        disputed["assignment"]["manifest_sha256"] = disputed["evidence"]["manifest_sha256"].clone();
+        disputed["assignment"]["input_sha256"] = disputed["evidence"]["input_sha256"].clone();
+        disputed["assignment_sha256"] = json!(policy::digest(&disputed["assignment"]));
+        let other = db(SCHEMA);
+        let raw = serialize(&disputed).unwrap();
+        other.execute("INSERT INTO reviews(id,author,reviewer,run_id,attempt,document,sha256) VALUES (?,'author','reviewer',?,1,?,?)",
+            params![id, run_id, raw, policy::hash(raw.as_bytes())]).unwrap();
+        let mut stored = reviewed["verification"].clone();
+        stored["metrics"] = metrics;
+        stored["assignment_sha256"] = disputed["assignment_sha256"].clone();
+        stored["manifest_sha256"] = disputed["assignment"]["manifest_sha256"].clone();
+        stored["input_sha256"] = disputed["assignment"]["input_sha256"].clone();
+        let raw = serialize(&stored).unwrap();
+        other
+            .execute(
+                "INSERT INTO review_verifications(review_id,document,sha256) VALUES (?,?,?)",
+                params![id, raw, policy::hash(raw.as_bytes())],
+            )
+            .unwrap();
+        assert_eq!(
+            grid_review(&other, "author", "reviewer", &disputed_run).unwrap()["status"],
+            "mismatch"
+        );
+    }
+
     #[test]
     fn separate_principals_strict_inputs_and_owner_scoped_reads() {
         let mut runs = db(research_runs::SCHEMA);
