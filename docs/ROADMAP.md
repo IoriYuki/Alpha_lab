@@ -27,7 +27,7 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 | Retail tradability | Reuse + adapt + custom; defer | Recheck long-only/unlevered portfolios, cash/sellable holdings, lots, fees, liquidity, limits, suspensions and delistings against adopted dated rules |
 | Evidence governance and marginal alpha | Custom + reuse; defer beyond preflight | Reproducible artifacts, independent replication, fixed baseline portfolio, search-count ledger and failure preservation |
 | Autonomous proposal and scheduling | Custom + optional RD-Agent adaptation; defer | Begin with reasoned proposals and cost/uncertainty; execute only after enforced budgets, admitted data and explicit authority |
-| Knowledge and lifecycle | Custom + reuse; defer | Versioned experiment keys, reviewed near-duplicates, invalidation dependencies and reopening reasons; never automatic trading |
+| Knowledge and lifecycle | Research questions and previous terminal attempts are searchable by owner. The comparison tool checks whether their measured outputs share the same scope. | [Search and comparison](RESEARCH_HISTORY.md). Next link factor definitions and data vintages to prior failures. Exposure correlation, marginal contribution, revalidation and retirement need new evidence. |
 | AlphaAgent new-main / QuantaAlpha direct code reuse | Blocked + defer | Missing license text/permission evidence and dependency/runtime verification |
 | Public HTTPS service, deployment, live trading | Defer | Separate operational review and authority; preflight cannot grant either |
 

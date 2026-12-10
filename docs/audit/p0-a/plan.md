@@ -39,6 +39,8 @@ Site 经既有登录边界进入同一领域读服务。项目 MCP 在现有 `in
 
 ## 其余候选的引入条件
 
+2026-12-10 的 P1 增量已将历史实验检索和指定尝试比较接入现有账本。检索支持问题文字、配方、状态与游标；比较回执说明哪些指标可并列展示及原因。后续候选包括按因子定义或数据版本关联旧失败，以及在独立样本上衡量相关性与组合增量贡献。[实现合同](../../RESEARCH_HISTORY.md) · [合成验收](../../evidence/research-history.synthetic.json)
+
 | 阶段 | 候选接口、模块与最小投入 | 何时进入／如何退出 |
 | --- | --- | --- |
 | P0-B 之后 | `check_data_admission` 可薄适配 `src/research.rs::evaluate`；`get_run_status` 优先复用 `Workspace::task(owner,id)`；`list_datasets` 只读已授权的元数据 | 预检响应须保留 `synthetic_contract_check`、缺证原因与不可部署状态。文本任务显式声明其类型。没有数据目录时不虚列数据集。 |

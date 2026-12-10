@@ -58,6 +58,10 @@ RUN_FIELDS = {
     "submit_research": {"idempotency_key", "question", "fixture", "budget_units"},
     "get_run_status": {"run_id"},
 }
+HISTORY_FIELDS = {
+    "search_research": {"query", "fixture", "status", "limit", "cursor", "match_mode"},
+    "compare_factors": {"left", "right"},
+}
 RUNS_PATH = "/v1/workspace/research/runs"
 RUN_HTTP_ERRORS = {
     400: "Synthetic research service rejected the input.",
@@ -128,6 +132,12 @@ RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
 RunQuestion = Annotated[str, Strict(), Field(min_length=1, max_length=500)]
 RunStatus = Literal["awaiting_approval", "queued", "running", "succeeded", "blocked", "failed", "interrupted"]
 AttemptStatus = Literal["succeeded", "blocked", "failed", "interrupted"]
+HistoryQuery = Annotated[str, Strict(), Field(min_length=1, max_length=200)]
+HistoryLimit = Annotated[int, Strict(), Field(ge=1, le=20)]
+HistoryCursor = Annotated[str, Strict(), Field(
+    pattern=r"^history-v1:[a-f0-9]{64}(?::[a-f0-9]{32}:(?:[1-9]|[12][0-9]|30)){2}$",
+)]
+HistoryMatchMode = Literal["literal", "related"]
 RunCounter = Annotated[int, Field(ge=0)]
 RunUsage = Annotated[int, Field(ge=0, le=10)]
 RunErrorCode = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,80}$")]
@@ -156,6 +166,128 @@ class PortfolioInput(BaseModel):
 
 class CatalogProjection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class HistoryAttempt(CatalogProjection):
+    run_id: RunId
+    attempt: Annotated[int, Field(ge=1, le=30)]
+
+
+class ComparedAttempt(HistoryAttempt):
+    fixture: RunFixture
+    attempt_status: AttemptStatus
+    definition_sha256: CatalogHash
+    manifest_sha256: CatalogHash
+    result_sha256: CatalogHash | None
+
+
+HistoryLabel = Annotated[str, Field(min_length=1, max_length=128)]
+HistoryReason = Annotated[str, Field(min_length=1, max_length=1024)]
+
+
+class ComparisonDimension(CatalogProjection):
+    id: HistoryLabel
+    relation: Literal["same", "different", "unknown", "not_applicable"]
+    left: HistoryReason | None
+    right: HistoryReason | None
+    reason: HistoryReason
+
+
+class ComparisonMetric(CatalogProjection):
+    name: HistoryLabel
+    unit: HistoryLabel
+    left: int | float | None
+    right: int | float | None
+    comparable: bool
+    reason: HistoryReason | None
+
+
+class HistoryComparison(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_attempt_comparison"]
+    comparison_version: Literal["fixed-recipe-comparison-v1"]
+    status: Literal["comparable", "not_comparable"]
+    basis: Literal["same_scope_synthetic_software_metrics_only"]
+    left: ComparedAttempt
+    right: ComparedAttempt
+    dimensions: Annotated[list[ComparisonDimension], Field(min_length=1, max_length=48)]
+    differences: Annotated[list[ComparisonDimension], Field(max_length=48)]
+    metrics: Annotated[list[ComparisonMetric], Field(max_length=48)]
+    ranking: None
+    benchmark_comparison: None
+    annualized_metrics: None
+    out_of_sample_metrics: None
+    limitations: Annotated[list[HistoryReason], Field(max_length=16)]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+class HistoryFilters(CatalogProjection):
+    query: HistoryQuery | None
+    fixture: RunFixture | None
+    status: AttemptStatus | None
+    limit: HistoryLimit
+    match_mode: HistoryMatchMode
+
+
+class HistoryMatching(CatalogProjection):
+    literal: HistoryReason
+    related: HistoryReason
+    related_chinese: HistoryReason
+
+
+class HistoryTermOverlap(CatalogProjection):
+    matched: Annotated[int, Field(ge=0, le=32)]
+    query: Annotated[int, Field(ge=0, le=32)]
+    required: Annotated[int, Field(ge=0, le=16)]
+
+
+HistoryOutcomeCode = Annotated[str, Field(pattern=r"^[A-Za-z0-9_:-]{1,80}$")]
+
+
+class HistoryOutcome(CatalogProjection):
+    error_code: HistoryOutcomeCode | None
+    block_stage: HistoryOutcomeCode | None
+    block_reason: HistoryOutcomeCode | None
+    message: HistoryReason
+
+
+class HistoryMatch(HistoryAttempt):
+    status: AttemptStatus
+    fixture: RunFixture
+    question: RunQuestion
+    definition_sha256: CatalogHash
+    manifest_sha256: CatalogHash
+    result_status: Literal["computed", "blocked"] | None
+    finished_at: RunCounter
+    work_units: Literal[0, 1]
+    paid_api_cost_usd: Literal[0]
+    reason: Annotated[list[Literal[
+        "shared_question_terms", "literal_question_substring", "same_fixture", "attempt_status",
+    ]], Field(min_length=1, max_length=3)]
+    matched_terms: Annotated[list[Annotated[str, Field(min_length=1, max_length=600)]], Field(max_length=32)]
+    term_overlap: HistoryTermOverlap
+    outcome_hint: HistoryOutcome
+
+
+class HistorySearch(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_research_history"]
+    filters: HistoryFilters
+    attempt_scope: Literal["terminal_attempts_only"]
+    order: Literal["most_recently_stored_attempt_first"]
+    semantic_search: Literal[False]
+    matches: Annotated[list[HistoryMatch], Field(max_length=20)]
+    truncated: bool
+    next_cursor: HistoryCursor | None
+    scanned_candidates: Annotated[int, Field(ge=0, le=512)]
+    scan_limit: Literal[512]
+    matching: HistoryMatching
+    limitations: Annotated[list[HistoryReason], Field(max_length=16)]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
 
 
 class FactorSummary(CatalogProjection):
@@ -487,7 +619,7 @@ def tool_error(message: str) -> CallToolResult:
 class ResearchServer(FastMCP):
     def __init__(
         self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
-        baseline_enabled: bool = False,
+        baseline_enabled: bool = False, history_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
@@ -496,6 +628,8 @@ class ResearchServer(FastMCP):
             instructions += " Read definitions and stored replay evidence from the configured factor catalog."
         if runs_enabled:
             instructions += " Submit and read synthetic research runs. The owner approves each run separately."
+        if history_enabled:
+            instructions += " Search your synthetic research history and compare stored attempts without rerunning them."
         if audit_enabled:
             instructions += " Inspect assigned synthetic source documents before requesting a fixed independent verification."
         if baseline_enabled:
@@ -510,6 +644,7 @@ class ResearchServer(FastMCP):
         self.runs_enabled = runs_enabled
         self.audit_enabled = audit_enabled
         self.baseline_enabled = baseline_enabled
+        self.history_enabled = history_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -521,6 +656,7 @@ class ResearchServer(FastMCP):
         catalog_fields = CATALOG_FIELDS.get(name) if self.catalog_enabled else None
         run_fields = RUN_FIELDS.get(name) if self.runs_enabled else None
         audit_fields = AUDIT_FIELDS.get(name) if self.audit_enabled else None
+        history_fields = HISTORY_FIELDS.get(name) if self.history_enabled else None
         if audit_fields is not None:
             if arguments.keys() != audit_fields:
                 return tool_error("Supply exactly the declared research audit arguments.")
@@ -530,6 +666,9 @@ class ResearchServer(FastMCP):
         elif run_fields is not None:
             if arguments.keys() != run_fields:
                 return tool_error("Supply exactly the declared synthetic research arguments.")
+        elif history_fields is not None:
+            if arguments.keys() - history_fields or any(value is None for value in arguments.values()):
+                return tool_error("Supply only the declared synthetic history arguments.")
         elif catalog_fields is not None:
             if arguments.keys() - catalog_fields:
                 return tool_error("Supply only the declared factor catalog arguments.")
@@ -548,6 +687,8 @@ class ResearchServer(FastMCP):
                     return tool_error("Invalid research audit arguments. Check the tool schema.")
                 if run_fields is not None:
                     return tool_error("Invalid synthetic research arguments. Check the tool schema.")
+                if history_fields is not None:
+                    return tool_error("Invalid synthetic history arguments. Check the tool schema.")
                 if catalog_fields is not None:
                     return tool_error("Invalid factor catalog arguments. Check the tool schema.")
                 return tool_error("Invalid tool input. Supply all required JSON text fields and no extra fields.")
@@ -700,7 +841,7 @@ class LoopbackService:
         errors: dict[int, str],
         *,
         parameters: dict[str, str | int] | None = None,
-        submission: dict[str, str | int] | None = None,
+        submission: dict[str, Any] | None = None,
         success_status: int | None = None,
         response_limit: int = MAX_LOOPBACK_BYTES,
         timeout_seconds: int = LOOPBACK_TIMEOUT,
@@ -777,6 +918,22 @@ class SyntheticRuns(LoopbackService):
                 "Synthetic research service", RUN_HTTP_ERRORS, submission=submission,
             )
             projection = project_run_receipt(receipt, submission, run_id)
+            return CallToolResult(
+                content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+                structuredContent=projection,
+            )
+        except LoopbackError as exc:
+            return tool_error(str(exc))
+
+    async def read_history(
+        self, operation: Literal["search", "compare"], request: dict[str, Any],
+    ) -> CallToolResult:
+        try:
+            _, receipt = await self.receive(
+                "POST", f"{RUNS_PATH}/{operation}", "Synthetic research history", RUN_HTTP_ERRORS,
+                submission=request, success_status=200,
+            )
+            projection = project_history_receipt(operation, request, receipt)
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
                 structuredContent=projection,
@@ -1000,6 +1157,105 @@ def project_run_receipt(
         rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status)
         projected["attempts"].append(rendered)
     return projected
+
+
+def history_schema_error() -> LoopbackError:
+    return LoopbackError("Synthetic research history returned an unexpected or unbound response.")
+
+
+def project_history_search(request: dict[str, Any], value: Any) -> dict[str, Any]:
+    search = HistorySearch.model_validate(value)
+    query = request.get("query")
+    fixture = request.get("fixture")
+    status = request.get("status")
+    mode = request.get("match_mode", "literal")
+    limit = request.get("limit", 10)
+    if (
+        not audit_wire_flags(value) or value["semantic_search"] is not False
+        or search.filters.model_dump() != {"query": query, "fixture": fixture, "status": status,
+                                          "limit": limit, "match_mode": mode}
+        or len({(item.run_id, item.attempt) for item in search.matches}) != len(search.matches)
+        or len(search.matches) > min(limit, search.scanned_candidates)
+        or search.truncated != (search.next_cursor is not None)
+    ):
+        raise history_schema_error()
+    if search.next_cursor is not None and "cursor" in request:
+        previous = request["cursor"].split(":")
+        upcoming = search.next_cursor.split(":")
+        if upcoming[:4] != previous[:4] or upcoming[4:] == previous[4:]:
+            raise history_schema_error()
+    reasons = []
+    if query is not None:
+        reasons.append("shared_question_terms" if mode == "related" else "literal_question_substring")
+    if fixture is not None:
+        reasons.append("same_fixture")
+    if status is not None:
+        reasons.append("attempt_status")
+    for item, original in zip(search.matches, value["matches"], strict=True):
+        overlap = item.term_overlap
+        if (
+            not item.question.strip() or any(unicodedata.category(char) == "Cc" for char in item.question)
+            or (fixture is not None and item.fixture != fixture) or (status is not None and item.status != status)
+            or item.reason != reasons
+            or item.result_status != {"succeeded": "computed", "blocked": "blocked"}.get(item.status)
+            or type(original["paid_api_cost_usd"]) is not int or type(original["work_units"]) is not int
+            or list(sorted(set(item.matched_terms))) != item.matched_terms
+            or overlap.matched != len(item.matched_terms) or overlap.matched > overlap.query
+            or overlap.required != (overlap.query + 1) // 2
+        ):
+            raise history_schema_error()
+        if mode == "literal":
+            if overlap.query != 0 or (query is not None and query not in item.question):
+                raise history_schema_error()
+        elif overlap.query < 1 or overlap.matched < overlap.required:
+            raise history_schema_error()
+    return search.model_dump()
+
+
+def project_history_receipt(operation: str, request: dict[str, Any], value: Any) -> dict[str, Any]:
+    try:
+        if operation == "search":
+            return project_history_search(request, value)
+        comparison = HistoryComparison.model_validate(value)
+        if not audit_wire_flags(value):
+            raise history_schema_error()
+        for side in ("left", "right"):
+            attempt = getattr(comparison, side)
+            reference = request[side]
+            if (
+                attempt.run_id != reference["run_id"] or attempt.attempt != reference["attempt"]
+                or (attempt.attempt_status in ("succeeded", "blocked")) != (attempt.result_sha256 is not None)
+            ):
+                raise history_schema_error()
+        if len({item.id for item in comparison.dimensions}) != len(comparison.dimensions):
+            raise history_schema_error()
+        differences = [item for item in comparison.dimensions if item.relation in ("different", "unknown")]
+        if (
+            comparison.differences != differences
+            or len({item.name for item in comparison.metrics}) != len(comparison.metrics)
+            or (comparison.status == "comparable") != (not differences)
+        ):
+            raise history_schema_error()
+        if comparison.status == "comparable" and (
+            comparison.left.attempt_status != "succeeded" or comparison.right.attempt_status != "succeeded"
+            or comparison.left.fixture != comparison.right.fixture or comparison.differences
+        ):
+            raise history_schema_error()
+        for metric in comparison.metrics:
+            if metric.comparable:
+                if (
+                    comparison.status != "comparable" or metric.left is None or metric.right is None
+                    or not math.isfinite(metric.left) or not math.isfinite(metric.right) or metric.reason is not None
+                ):
+                    raise history_schema_error()
+            elif metric.reason not in (
+                "comparison_basis_mismatch", "left_metric_unavailable",
+                "right_metric_unavailable", "both_metrics_unavailable",
+            ) or any(value is not None and not math.isfinite(value) for value in (metric.left, metric.right)):
+                raise history_schema_error()
+        return comparison.model_dump()
+    except (ValidationError, TypeError, ValueError, RecursionError, OverflowError):
+        raise history_schema_error() from None
 
 
 def audit_schema_error() -> LoopbackError:
@@ -1330,10 +1586,11 @@ def project_upstream_comparison(receipt: Any, input_sha256: str, code: int) -> d
 def build_server(
     binary: Path, catalog: FactorCatalog | None = None, runs: SyntheticRuns | None = None,
     audit: ResearchAudit | None = None, baseline_enabled: bool = False,
+    history_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
-        baseline_enabled=baseline_enabled,
+        baseline_enabled=baseline_enabled, history_enabled=history_enabled and runs is not None,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -1412,6 +1669,31 @@ def build_server(
             """Read a synthetic research run and its available evidence."""
             return await runs.call(run_id=run_id)
 
+        if history_enabled:
+            @server.tool(annotations=READ_ONLY)
+            async def search_research(
+                query: HistoryQuery | None = None, fixture: RunFixture | None = None,
+                status: AttemptStatus | None = None, limit: HistoryLimit | None = None,
+                cursor: HistoryCursor | None = None, match_mode: HistoryMatchMode | None = None,
+            ) -> CallToolResult:
+                """Search only the configured owner's synthetic attempts. Related mode uses word overlap."""
+                if query is None and fixture is None and status is None:
+                    return tool_error("Supply at least one research history filter.")
+                if query is not None and (not query.strip() or any(unicodedata.category(char) == "Cc" for char in query)):
+                    return tool_error("Supply a research query without control characters.")
+                if match_mode == "related" and query is None:
+                    return tool_error("Related history search requires a query.")
+                filters = {"query": query, "fixture": fixture, "status": status, "limit": limit,
+                           "cursor": cursor, "match_mode": match_mode}
+                return await runs.read_history(
+                    "search", {name: value for name, value in filters.items() if value is not None},
+                )
+
+            @server.tool(annotations=READ_ONLY)
+            async def compare_factors(left: HistoryAttempt, right: HistoryAttempt) -> CallToolResult:
+                """Compare two stored synthetic attempts by reference without running either."""
+                return await runs.read_history("compare", {"left": left.model_dump(), "right": right.model_dump()})
+
     if audit is not None:
         @server.tool(annotations=READ_ONLY)
         async def get_audit_evidence(review_id: RunId) -> CallToolResult:
@@ -1471,7 +1753,8 @@ def main() -> None:
         os.environ.get("ALPHALAB_BASELINE_TOOLS") == "1"
         and (ROOT / "integrations" / "rdagent_baseline" / "compare.py").is_file()
     )
-    build_server(binary, catalog, runs, audit, baseline_enabled).run(transport="stdio")
+    history_enabled = os.environ.get("ALPHALAB_RESEARCH_HISTORY_TOOLS") == "1"
+    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,325 @@
+"""Official MCP stdio checks for read-only synthetic run history."""
+
+from contextlib import asynccontextmanager, contextmanager
+from datetime import timedelta
+import hashlib
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import selectors
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from time import monotonic, sleep
+import unittest
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER = ROOT / "integrations/research_mcp/server.py"
+BINARY = Path(os.environ.get("ALPHALAB_TEST_BINARY", str(ROOT / "target/release/alpha-lab")))
+ENDPOINT = "/v1/workspace/research/runs"
+OWNER = "history-test-owner"
+OTHER = "history-test-other"
+TOKEN = "c" * 64
+BASE = {"research_pit_ic", "research_portfolio_replay"}
+RUNS = {"submit_research", "get_run_status"}
+HISTORY = {"search_research", "compare_factors"}
+
+
+@asynccontextmanager
+async def client(origin=None, token=None, history=False):
+    environment = {"PATH": os.defpath}
+    if origin is not None:
+        environment["SYNTHETIC_RUN_URL"] = origin
+    if token is not None:
+        environment["SYNTHETIC_RUN_TOKEN"] = token
+    if history:
+        environment["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
+    parameters = StdioServerParameters(
+        command=sys.executable, args=["-I", "-B", str(SERVER), "--binary", str(BINARY)],
+        env=environment, cwd=ROOT,
+    )
+    async with stdio_client(parameters) as (reader, writer):
+        async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=10)) as session:
+            await session.initialize()
+            yield session
+
+
+@contextmanager
+def temporary_history():
+    with TemporaryDirectory(prefix="alphalab-history-sdk-") as directory:
+        root = Path(directory)
+        workspace, research = root / "workspace", root / "research"
+        arguments = [str(BINARY), "workspace", "--directory", str(workspace), "--cwd", str(ROOT), "--port", "0",
+                     "--research-state", str(research), "--research-agent-owner", OWNER]
+        with subprocess.Popen(
+            arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            env={"PATH": str(Path(sys.executable).parent) + ":" + os.defpath},
+        ) as process:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    if not selector.select(timeout=8):
+                        raise RuntimeError("Disposable Rust service did not report readiness")
+                startup = json.loads(process.stdout.readline())
+                port = int(startup["listening"].rsplit(":", 1)[-1])
+                assert startup["execution_enabled"] is False
+                token = (workspace / "workspace.key").read_text().strip()
+                grant = json.loads((research / "research-agent-grant.json").read_text())
+                assert grant["owner"] == OWNER and grant["token"] != token
+                yield port, token, grant["token"], research
+            finally:
+                process.terminate()
+                process.wait(timeout=8)
+
+
+def http_call(port, token, method, path, body=None, owner=None):
+    headers = {"Authorization": "Bearer " + token}
+    if owner:
+        headers["X-Alpha-User-Id"] = owner
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request(method, path, json.dumps(body).encode() if body is not None else None, headers)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        connection.close()
+
+
+def seed_run(port, token, owner, key, question, fixture="pit_ic_v1", approve=False):
+    status, run = http_call(port, token, "POST", ENDPOINT, {
+        "idempotency_key": key, "question": question, "fixture": fixture, "budget_units": 1,
+    }, owner)
+    assert status == 201, status
+    if not approve:
+        return run
+    path = ENDPOINT + "/" + run["run_id"]
+    status, _ = http_call(port, token, "POST", path + "/approve", {"definition_sha256": run["definition_sha256"]}, owner)
+    assert status == 200, status
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        status, run = http_call(port, token, "GET", path, owner=owner)
+        assert status == 200, status
+        if run["status"] in {"succeeded", "blocked", "failed", "interrupted"}:
+            return run
+        sleep(0.025)
+    raise RuntimeError("Synthetic attempt did not reach a terminal state")
+
+
+@contextmanager
+def mock_history(response):
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append((self.path, data, self.headers.get("Authorization") == f"Bearer {TOKEN}",
+                          self.headers.get("Origin"), self.headers.get("X-Alpha-User-Id")))
+            status, value = response(self.path, data)
+            raw = json.dumps(value).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", calls
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
+    async def test_opt_in_and_owner_grant_are_both_required(self):
+        with mock_history(lambda *_: (404, {})) as (origin, calls):
+            for url, token, enabled, expected in (
+                (None, None, True, BASE), (origin, None, True, BASE),
+                (origin, TOKEN, False, BASE | RUNS), (origin, TOKEN, True, BASE | RUNS | HISTORY),
+            ):
+                async with client(url, token, enabled) as session:
+                    tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                    self.assertEqual(set(tools), expected)
+                    if enabled and token:
+                        for name in HISTORY:
+                            self.assertTrue(tools[name].annotations.readOnlyHint)
+                            self.assertFalse(tools[name].inputSchema["additionalProperties"])
+            self.assertEqual(calls, [])
+
+    async def test_arguments_cannot_add_scope_or_forward_unbound_results(self):
+        ref = {"run_id": "a" * 32, "attempt": 1}
+        with mock_history(lambda *_: (200, {"research_validated": True, "leak": TOKEN})) as (origin, calls):
+            async with client(origin, TOKEN, True) as session:
+                for name, args in (
+                    ("search_research", {"owner": OTHER}),
+                    ("search_research", {}),
+                    ("search_research", {"limit": True}),
+                    ("search_research", {"fixture": "pit_ic_v1", "limit": 21}),
+                    ("search_research", {"status": "running"}),
+                    ("search_research", {"query": None, "fixture": "pit_ic_v1"}),
+                    ("search_research", {"fixture": "pit_ic_v1", "match_mode": "related"}),
+                    ("search_research", {"fixture": "pit_ic_v1", "cursor": "/tmp/previous"}),
+                    ("compare_factors", {"left": {**ref, "owner": OTHER}, "right": ref}),
+                    ("compare_factors", {"left": {**ref, "run_id": "https://outside.invalid"}, "right": ref}),
+                    ("compare_factors", {"left": {**ref, "attempt": 31}, "right": ref}),
+                ):
+                    self.assertTrue((await session.call_tool(name, args)).isError)
+                self.assertEqual(calls, [])
+                for name, args in (
+                    ("search_research", {"query": "sample", "limit": 1}),
+                    ("compare_factors", {"left": ref, "right": {**ref, "run_id": "b" * 32}}),
+                ):
+                    rejected = await session.call_tool(name, args)
+                    self.assertTrue(rejected.isError)
+                    self.assertNotIn(TOKEN, rejected.content[0].text)
+            self.assertEqual(calls, [
+                (ENDPOINT + "/search", {"query": "sample", "limit": 1}, True, None, None),
+                (ENDPOINT + "/compare", {"left": ref, "right": {**ref, "run_id": "b" * 32}}, True, None, None),
+            ])
+
+    async def test_comparison_accepts_only_request_bound_scoped_decisions(self):
+        args = {"left": {"run_id": "a" * 32, "attempt": 1}, "right": {"run_id": "b" * 32, "attempt": 1}}
+        attempt = {"fixture": "pit_ic_v1", "attempt_status": "succeeded", "definition_sha256": "d" * 64,
+                   "manifest_sha256": "e" * 64, "result_sha256": "f" * 64}
+        dimension = {"id": "fixture", "relation": "same", "left": "pit_ic_v1", "right": "pit_ic_v1", "reason": "Same scope."}
+        metric = {"name": "pearson_ic", "unit": "coefficient", "left": 0.95, "right": 0.95, "comparable": True, "reason": None}
+        valid = {"schema_version": 1, "scope": "synthetic_attempt_comparison",
+                 "comparison_version": "fixed-recipe-comparison-v1", "status": "comparable",
+                 "basis": "same_scope_synthetic_software_metrics_only",
+                 **{side: {**attempt, **reference} for side, reference in args.items()},
+                 "dimensions": [dimension], "differences": [], "metrics": [metric], "ranking": None,
+                 "benchmark_comparison": None, "annualized_metrics": None, "out_of_sample_metrics": None,
+                 "limitations": ["Stored synthetic software evidence only."], "synthetic_only": True,
+                 "research_validated": False, "deployment_permitted": False}
+        invalid = [
+            {**valid, "right": {**valid["right"], "run_id": "0" * 32}},
+            {**valid, "left": {**valid["left"], "manifest_sha256": "not-a-sha"}},
+            {**valid, "deployment_permitted": 0},
+            {**valid, "ranking": {"winner": "left"}},
+            {**valid, "status": "not_comparable"},
+            {**valid, "dimensions": [{**dimension, "relation": "unknown"}]},
+        ]
+        replies = iter([valid, *invalid])
+        with mock_history(lambda *_: (200, next(replies))) as (origin, _):
+            async with client(origin, TOKEN, True) as session:
+                accepted = await session.call_tool("compare_factors", args)
+                self.assertFalse(accepted.isError, accepted.content)
+                self.assertEqual(accepted.structuredContent, valid)
+                for _ in invalid:
+                    self.assertTrue((await session.call_tool("compare_factors", args)).isError)
+
+    async def test_search_receipts_match_the_requested_literal_filter(self):
+        item = {
+            "run_id": "a" * 32, "attempt": 1, "status": "blocked", "fixture": "pit_ic_late_v1",
+            "question": "literal sample", "definition_sha256": "b" * 64, "manifest_sha256": "d" * 64,
+            "result_status": "blocked", "finished_at": 100, "work_units": 1, "paid_api_cost_usd": 0,
+            "reason": ["literal_question_substring"], "matched_terms": [],
+            "term_overlap": {"matched": 0, "query": 0, "required": 0},
+            "outcome_hint": {"error_code": None, "block_stage": "score", "block_reason": "incomplete_panel",
+                             "message": "Synthetic score arrived late."},
+        }
+        valid = {
+            "schema_version": 1, "scope": "synthetic_research_history", "attempt_scope": "terminal_attempts_only",
+            "order": "most_recently_stored_attempt_first", "semantic_search": False,
+            "filters": {"query": "literal", "fixture": None, "status": None, "limit": 10, "match_mode": "literal"},
+            "matches": [item], "truncated": False, "next_cursor": None, "scanned_candidates": 1, "scan_limit": 512,
+            "matching": {"literal": "Literal substring.", "related": "Word overlap.", "related_chinese": "Use literal."},
+            "limitations": ["Only stored terminal attempts."], "synthetic_only": True,
+            "research_validated": False, "deployment_permitted": False,
+        }
+        invalid = [
+            {**valid, "semantic_search": True},
+            {**valid, "matches": [{**item, "question": "Literal sample"}]},
+            {**valid, "filters": {**valid["filters"], "limit": 1}},
+            {**valid, "matches": [{**item, "manifest_sha256": "a" * 32}]},
+            {**valid, "truncated": True, "next_cursor": "foreign-cursor"},
+        ]
+        replies = iter([valid, *invalid])
+        with mock_history(lambda *_: (200, next(replies))) as (origin, _):
+            async with client(origin, TOKEN, True) as session:
+                accepted = await session.call_tool("search_research", {"query": "literal"})
+                self.assertFalse(accepted.isError, accepted.content)
+                self.assertEqual(accepted.structuredContent, valid)
+                for _ in invalid:
+                    self.assertTrue((await session.call_tool("search_research", {"query": "literal"})).isError)
+
+    @unittest.skipUnless(os.environ.get("ALPHALAB_REAL_HISTORY_TEST") == "1", "requires the built Rust service")
+    async def test_real_owner_scoped_search_and_fixed_attempt_comparison(self):
+        with temporary_history() as (port, token, grant, research):
+            origin = f"http://127.0.0.1:{port}"
+            question = "Archived SDK receipt for history"
+            first = seed_run(port, token, OWNER, "history-one", question, approve=True)
+            second = seed_run(port, token, OWNER, "history-two", question, approve=True)
+            blocked = seed_run(port, token, OWNER, "history-late", question, "pit_ic_late_v1", approve=True)
+            foreign = seed_run(port, token, OTHER, "foreign", question, approve=True)
+            pending = seed_run(port, token, OWNER, "pending", question)
+            self.assertEqual((first["status"], second["status"], blocked["status"], foreign["status"], pending["status"]),
+                             ("succeeded", "succeeded", "blocked", "succeeded", "awaiting_approval"))
+            database = research / "runs.sqlite3"
+            frozen = hashlib.sha256(database.read_bytes()).digest()
+
+            def selection(run):
+                return {"run_id": run["run_id"], "attempt": 1}
+
+            async with client(origin, grant, True) as session:
+                result = await session.call_tool("search_research", {
+                    "query": question, "fixture": "pit_ic_v1", "status": "succeeded", "limit": 20,
+                })
+                self.assertFalse(result.isError, result.content)
+                history = result.structuredContent
+                self.assertEqual({item["run_id"] for item in history["matches"]}, {first["run_id"], second["run_id"]})
+                self.assertFalse(history["research_validated"])
+                self.assertFalse(history["deployment_permitted"])
+                related_input = {"query": "ARCHIVED receipt", "match_mode": "related",
+                                 "fixture": "pit_ic_v1", "status": "succeeded", "limit": 1}
+                page = await session.call_tool("search_research", related_input)
+                self.assertFalse(page.isError, page.content)
+                self.assertTrue(page.structuredContent["truncated"])
+                self.assertEqual(page.structuredContent["matches"][0]["matched_terms"], ["archived", "receipt"])
+                cursor = page.structuredContent["next_cursor"]
+                other_page = await session.call_tool("search_research", {**related_input, "cursor": cursor})
+                self.assertFalse(other_page.isError, other_page.content)
+                self.assertNotEqual(other_page.structuredContent["matches"][0]["run_id"],
+                                    page.structuredContent["matches"][0]["run_id"])
+                self.assertTrue((await session.call_tool(
+                    "search_research", {**related_input, "status": "blocked", "cursor": cursor},
+                )).isError)
+
+                result = await session.call_tool("compare_factors", {"left": selection(first), "right": selection(second)})
+                self.assertFalse(result.isError, result.content)
+                self.assertEqual(result.structuredContent["status"], "comparable")
+                self.assertEqual(result.structuredContent["left"]["manifest_sha256"], first["manifest_sha256"])
+                self.assertTrue(any(metric["comparable"] for metric in result.structuredContent["metrics"]))
+                self.assertIsNone(result.structuredContent["ranking"])
+
+                result = await session.call_tool("compare_factors", {"left": selection(first), "right": selection(blocked)})
+                self.assertFalse(result.isError, result.content)
+                self.assertEqual(result.structuredContent["status"], "not_comparable")
+                self.assertTrue(result.structuredContent["differences"])
+                self.assertTrue(all(not metric["comparable"] for metric in result.structuredContent["metrics"]))
+                self.assertIsNone(result.structuredContent["out_of_sample_metrics"])
+
+                for right in (selection(foreign), {"run_id": first["run_id"], "attempt": 30}):
+                    result = await session.call_tool("compare_factors", {"left": selection(first), "right": right})
+                    self.assertTrue(result.isError)
+                    self.assertIn("not_found", result.content[0].text)
+                    self.assertNotIn(foreign["run_id"], result.content[0].text)
+            self.assertEqual(frozen, hashlib.sha256(database.read_bytes()).digest())
+
+
+if __name__ == "__main__":
+    unittest.main()

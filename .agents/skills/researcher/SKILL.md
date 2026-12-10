@@ -38,3 +38,17 @@ For independent review, nominate a distinct authorized principal for one frozen
 attempt. Keep its run ID, attempt number, definition and manifest digests. Resolve
 a conflict by rereading the intended version. Prior negative or interrupted
 attempts remain part of the evidence. [Audit workflow](../../../docs/RESEARCH_AUDIT.md)
+
+Before proposing another study in a history-enabled project session, call
+`search_research` with the question and then the fixture, including earlier
+failed, interrupted and blocked attempts. Follow the next cursor when present.
+Open the original attempt with `get_run_status`. For an equivalent completed
+calculation, cite its run ID, attempt and manifest digest. For a failed or
+blocked attempt, explain what changed before requesting another approval.
+Textual overlap is a lead to inspect. Two differently named hypotheses can use
+the same recipe, and wholly different recipes can have similar names.
+
+Use `compare_factors` on two named attempts before reporting differences in
+their numbers. Report any blockers it returns and retain the scope of each
+metric. Matching synthetic outputs do not establish incremental alpha.
+[History and comparison](../../../docs/RESEARCH_HISTORY.md)

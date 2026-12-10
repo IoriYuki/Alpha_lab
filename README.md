@@ -6,6 +6,11 @@ Codex and other MCP clients can call `research_pit_ic` and `research_portfolio_r
 
 To read an authorized synthetic factor catalog, the same MCP server offers `search_factors`, `get_factor`, and `get_replay_evidence`. These tools query stored definitions and replay evidence through the Site's catalog endpoint. [Local catalog setup and acceptance](docs/FACTOR_CATALOG.md)
 
+To check whether an experiment has already run, use `search_research` in a
+history-enabled session. It includes failed attempts retained after a retry.
+`compare_factors` compares two specific attempts and explains incompatible
+measurement conditions. [Research history and comparison](docs/RESEARCH_HISTORY.md)
+
 ## Run the synthetic portfolio example
 
 Use Linux with GNU timeout, Rust 1.85 or later and the Python dependencies in workers/qlib_ic/requirements.txt.

@@ -93,3 +93,8 @@ from same-engine portfolio replay. Preserve blocked and mismatched findings.
 For GitHub reuse, verify commit, blob and license before executing a fixed component
 on bounded synthetic input. Compare the results under the documented scope.
 [Independent review](docs/RESEARCH_AUDIT.md) · [Pinned components](docs/RDAGENT_BASELINE.md)
+
+In a history-enabled researcher session, inspect the owner's earlier attempts
+before requesting additional work. Cite the specific attempt and manifest and
+explain any changed inputs after a failure. Compare only metrics the frozen
+records support at the same scope. [History contract](docs/RESEARCH_HISTORY.md)

@@ -15,12 +15,12 @@ TOOLS = {"research_pit_ic", "research_portfolio_replay"}
 CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
 
 
-async def verify(profile, project, catalog_fixture, run_key, audit_fixture, baseline):
+async def verify(profile, project, catalog_fixture, run_key, audit_fixture, baseline, history_fixture):
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if catalog_fixture:
         for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
             env[name] = os.environ[name]
-    if run_key:
+    if run_key or history_fixture:
         for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN"):
             env[name] = os.environ[name]
     if audit_fixture:
@@ -28,6 +28,8 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
             env[name] = os.environ[name]
     if baseline:
         env["ALPHALAB_BASELINE_TOOLS"] = "1"
+    if history_fixture:
+        env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
     process = await asyncio.create_subprocess_exec(
         "codex", "app-server", "--listen", "stdio://",
         cwd=project, env=env,
@@ -71,8 +73,10 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
         inventory = await request("mcpServerStatus/list", {"threadId": thread, "serverName": "alphalab"})
         servers = [s for s in inventory["data"] if s["name"] == "alphalab"]
         expected = TOOLS | (CATALOG_TOOLS if catalog_fixture else set())
-        if run_key:
+        if run_key or history_fixture:
             expected = expected | {"submit_research", "get_run_status"}
+        if history_fixture:
+            expected |= {"search_research", "compare_factors"}
         if audit_fixture:
             expected |= {"get_audit_evidence", "verify_research_attempt"}
         if baseline:
@@ -137,6 +141,18 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
             compared = await call("compare_upstream_fixture", {})
             assert compared["status"] == "matched" and compared["research_validated"] is False
             audit_summary["component_comparison"] = compared["status"]
+        if history_fixture:
+            question, run_a, run_b, blocked_run = history_fixture
+            found = await call("search_research", {"query": question})
+            assert {run_a, run_b}.issubset({row["run_id"] for row in found["matches"]})
+            left = {"run_id": run_a, "attempt": 1}
+            comparisons = []
+            for right_id, expected_status in ((run_b, "comparable"), (blocked_run, "not_comparable")):
+                pair = await call("compare_factors", {"left": left, "right": {"run_id": right_id, "attempt": 1}})
+                assert pair["status"] == expected_status
+                assert pair["research_validated"] is False and pair["deployment_permitted"] is False
+                comparisons.append(pair["status"])
+            run_summary["history"] = {"matches": len(found["matches"]), "comparisons": comparisons}
         print(json.dumps({"tools": sorted(expected), **run_summary, **audit_summary, "pearson_ic": calc["periods"][0]["pearson_ic"],
                           "ending_cash_minor": result["ending_cash_minor"], "max_drawdown": result["max_drawdown"]}))
     finally:
@@ -156,6 +172,8 @@ def main():
     parser.add_argument("--audit-fixture", nargs=3, metavar=("REVIEW_ID","DEFINITION_SHA","MANIFEST_SHA"),
                         help="Review a preassigned local synthetic attempt through the dedicated reviewer grant")
     parser.add_argument("--baseline", action="store_true", help="Check the pinned offline GitHub component comparison")
+    parser.add_argument("--history-fixture", nargs=4, metavar=("QUERY", "RUN_A", "RUN_B", "BLOCKED_RUN"),
+                        help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
     args = parser.parse_args()
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
@@ -172,7 +190,8 @@ def main():
         ]
         config += [f"{k} = {json.dumps(v)}" for k, v in registration.items()]
         (profile / "config.toml").write_text("\n".join(config) + "\n")
-        asyncio.run(verify(profile, project, args.catalog_fixture, args.run_fixture, args.audit_fixture, args.baseline))
+        asyncio.run(verify(profile, project, args.catalog_fixture, args.run_fixture, args.audit_fixture,
+                           args.baseline, args.history_fixture))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 use crate::{
     policy::{hash, id},
     research_audit,
-    research_service::{check_regular_files, lock_directory, request_object},
+    research_service::{check_regular_files, connect_reader, lock_directory, request_object},
     store::secure_read,
     workspace::{owner_valid, valid_id, write_new},
 };
@@ -69,12 +69,7 @@ impl AuditHost {
         let marker = root.join(MARKER);
         let fresh = !marker.exists();
         let source_digest = hash(&secure_read(&run_root.join("research-run-format.json"))?);
-        let source = Connection::open_with_flags(
-            run_root.join("runs.sqlite3"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )?;
-        source.busy_timeout(Duration::from_secs(3))?;
-        source.execute_batch("PRAGMA query_only=ON")?;
+        let source = connect_reader(run_root)?;
         check_regular_files(
             root,
             &[

@@ -38,6 +38,7 @@ struct AgentGrant {
 pub(crate) struct ResearchService {
     audit: Option<AuditHost>,
     db: Connection,
+    history: Connection,
     grant: Option<AgentGrant>,
     wake: Option<SyncSender<()>>,
     worker: Option<JoinHandle<Result<()>>>,
@@ -78,6 +79,16 @@ fn connect(root: &Path) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(3))?;
     db.execute_batch("PRAGMA foreign_keys=ON")?;
     Ok(db)
+}
+
+pub(crate) fn connect_reader(root: &Path) -> Result<Connection> {
+    let reader = Connection::open_with_flags(
+        root.join(DATABASE),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    reader.busy_timeout(Duration::from_secs(3))?;
+    reader.execute_batch("PRAGMA query_only=ON")?;
+    Ok(reader)
 }
 
 pub(crate) fn separate_path(directory: &Path, workspace: &Path) -> Result<PathBuf> {
@@ -243,6 +254,7 @@ impl ResearchService {
         } else {
             None
         };
+        let history = connect_reader(root)?;
         let audit = options.map(|cfg| AuditHost::open(cfg, root)).transpose()?;
         research_runs::recover(&mut db)?;
         let mut worker_db = connect(root)?;
@@ -259,6 +271,7 @@ impl ResearchService {
         Ok(Self {
             audit,
             db,
+            history,
             grant,
             wake: Some(wake),
             worker: Some(worker),
@@ -318,6 +331,17 @@ impl ResearchService {
             .strip_prefix(ENDPOINT)
             .and_then(|s| s.strip_prefix('/'))
             .context("not_found")?;
+        match subpath {
+            "search" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::research_history::search(&self.history, owner, body);
+            }
+            "compare" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::research_compare::compare(&self.history, owner, body);
+            }
+            _ => {}
+        }
         let mut parts = subpath.split('/');
         let id = parts
             .next()
@@ -386,6 +410,26 @@ impl Drop for ResearchService {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn history_queries_use_a_read_only_handle_on_the_existing_ledger() {
+        let scratch = tempdir().unwrap();
+        let runs = scratch.path().join("runs");
+        let service = ResearchService::start(&runs, "gateway", None).unwrap();
+        assert!(service
+            .history
+            .is_readonly(rusqlite::DatabaseName::Main)
+            .unwrap());
+        let restricted: bool = service
+            .history
+            .query_row("PRAGMA query_only", [], |r| r.get(0))
+            .unwrap();
+        assert!(restricted);
+        assert!(service
+            .history
+            .execute("UPDATE runs SET status='failed'", [])
+            .is_err());
+    }
 
     #[test]
     fn validates_unambiguous_submission_and_retry_envelopes() {

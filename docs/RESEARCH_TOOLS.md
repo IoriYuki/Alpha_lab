@@ -86,6 +86,12 @@ The receipt records the scope and versions actually tested. [Verification receip
 
 An optional owner-scoped grant adds `submit_research` and `get_run_status` for persisted synthetic runs. The user reviews the definition and approves attempts in the research workspace. [Recoverable runs](RESEARCH_RUNS.md)
 
+## Search prior runs
+
+For an owner with an existing run grant, setting `ALPHALAB_RESEARCH_HISTORY_TOOLS=1`
+adds `search_research` and `compare_factors` for prior synthetic attempts. Both
+read from the original ledger. [Arguments, examples and scope](RESEARCH_HISTORY.md)
+
 ## Inspect an assigned synthetic audit
 
 For a reviewer session, set `RESEARCH_AUDIT_URL` to the Rust service's bare numeric

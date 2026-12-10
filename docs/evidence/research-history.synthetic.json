@@ -1,0 +1,522 @@
+{
+  "milestone": "P1 owner-scoped research history and comparison of saved synthetic attempts",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "observed_at": "2026-12-10T13:13:16+08:00",
+  "base_commit": "04f0e6ab49957386634ac73159af11f598507b62",
+  "branch": "feature/research-mcp",
+  "guidance": {
+    "file": "AlphaLab_MCP_Agent_Architecture_Handoff_v0.1.md",
+    "sha256": "3c066abd77b0e8332671b81c0e93e13f4e368c741cebdd9296e88355c3217625",
+    "sections": [
+      "4: MCP tool contracts",
+      "9: deterministic negative evaluations",
+      "11: P1 research extensions"
+    ]
+  },
+  "reuse": [
+    "Existing P0-C SQLite tables, owner-scoped verification of original run receipts and approvals, existing loopback transport and the official MCP SDK. No schema migration or separate index or tracking service.",
+    "PIT IC and portfolio outputs were originally calculated through the pinned Qlib components. Searching and comparing them did not run a worker."
+  ],
+  "software": {
+    "previous_release_sha256": "8c06752c7149200e193ce0293729a570d08156f426fa3e3ce7c245a2d1cda351",
+    "tested_release_sha256": "3ddaf8b2ba1f79cddb462dfaea2fb181d4779f28fbefcfc03f5e2be812c8c6ad",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "codex": "codex-cli 0.172.0-alpha.2",
+    "python_mcp_sdk": "1.29.0"
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 202,
+    "failed": 0,
+    "ignored": 0,
+    "log_sha256": "fef9428c7e9469d0c9ae7784abebfec5acc97928de2051e33ee82f3fb7ff4d5b"
+  },
+  "python": {
+    "passed": 36,
+    "suites": [
+      {
+        "suite": "P1 persisted HTTP, ownership, historical failures, pagination and prior binary",
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<verified P0-D release> python3 -I -B tests/research_history_http.py",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 11.528,
+        "log_sha256": "17b6366101c802e4c861778a200483cfcb31ad61431bff4e94dec2e01a303126"
+      },
+      {
+        "suite": "P1 official MCP SDK using the real Rust service",
+        "command": "ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 9.164,
+        "log_sha256": "fa64a25526977a614950865f0e507b80fd288a5e4a2bdf2f1de59f4d30ccaac5"
+      },
+      {
+        "suite": "P0-C existing HTTP",
+        "command": "python3 -I -B tests/research_runs_http.py",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 4.828,
+        "log_sha256": "c1d3abe4bcbfa5c968365d0ad41aff43ad041c2929a4a7bec32c024b3c3fe841"
+      },
+      {
+        "suite": "P0-D existing HTTP and CLI negatives",
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 9.318,
+        "log_sha256": "0f1667ad4b78f6721937267aebaad566eec787d39f1bc254599b6c6854ed6675"
+      },
+      {
+        "suite": "P0-C existing MCP contracts",
+        "command": "python3 -I -B tests/test_research_run_tools.py",
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 6.178,
+        "log_sha256": "b0546e784c11d096956d588ccc6f28ae5a84b5a6bd45d04d582e765c8b1e51ea"
+      },
+      {
+        "suite": "P0-D reviewer SDK and RD-Agent baseline SDK",
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 10.392,
+        "log_sha256": "00133368e083f6ac7efe4157821e3aca1e271dbd85c9818cc3baaf97dd3cc37f"
+      }
+    ]
+  },
+  "official_codex_app_server": {
+    "command": "python3 -I -B tests/codex_mcp_smoke.py --history-fixture history RUN_A RUN_B BLOCKED_RUN",
+    "actual": {
+      "tools": [
+        "compare_factors",
+        "get_run_status",
+        "research_pit_ic",
+        "research_portfolio_replay",
+        "search_research",
+        "submit_research"
+      ],
+      "history": {
+        "matches": 3,
+        "comparisons": [
+          "comparable",
+          "not_comparable"
+        ]
+      },
+      "pearson_ic": 0.9607689228305228,
+      "ending_cash_minor": 2070,
+      "max_drawdown": 0.105
+    },
+    "model_turns": 0
+  },
+  "isolated_http_examples": {
+    "source": "Disposable ledger. Prior release created two fixed PIT runs and one data-blocked attempt. The new release reopened the original files and created one explicitly approved same-recipe run. Search/compare calls did not change any research-directory file. All identities and questions are synthetic.",
+    "related_query": {
+      "filters": {
+        "fixture": null,
+        "limit": 10,
+        "match_mode": "related",
+        "query": "momentum decision",
+        "status": null
+      },
+      "attempt_scope": "terminal_attempts_only",
+      "truncated": false,
+      "matches": [
+        {
+          "run_id": "4e68b28def2a49f8960dc2b15fbe8e8f",
+          "attempt": 1,
+          "status": "blocked",
+          "fixture": "pit_ic_late_v1",
+          "question": "SYNTHETIC history: momentum held for late evidence",
+          "definition_sha256": "ed704b12da13f46564b52cac163c9a82085a77278f771220838dd2e9a5b7874e",
+          "manifest_sha256": "9c947fe47cbfaefac3f65f8f1fdceb71ef4186f91b5fd508bf8f14ed18e13e1a",
+          "matched_terms": [
+            "momentum"
+          ],
+          "outcome_hint": {
+            "block_reason": "incomplete_panel",
+            "block_stage": "score",
+            "error_code": null,
+            "message": "The synthetic calculation lacked admissible input or evidence; inspect the pinned attempt for the blocking condition."
+          }
+        },
+        {
+          "run_id": "38b9f50160dd4110bbf9d81d35481db4",
+          "attempt": 1,
+          "status": "succeeded",
+          "fixture": "pit_ic_v1",
+          "question": "SYNTHETIC history: decision momentum cross-section",
+          "definition_sha256": "cb265b912fe14e5f814198d41c4aa9ab4b8b417dc124bc77a4c2740d5713ae75",
+          "manifest_sha256": "30ce82c2b7f9724424a178fa5188e1d8a19c4492e8ef2c180f678ac588cab2d8",
+          "matched_terms": [
+            "decision",
+            "momentum"
+          ],
+          "outcome_hint": {
+            "block_reason": null,
+            "block_stage": null,
+            "error_code": null,
+            "message": "The fixed synthetic calculation completed; this does not establish scientific validation."
+          }
+        },
+        {
+          "run_id": "079466ae1a5f4eac81d6a735f579a4b8",
+          "attempt": 1,
+          "status": "succeeded",
+          "fixture": "pit_ic_v1",
+          "question": "SYNTHETIC history: turnover momentum at decision",
+          "definition_sha256": "c1bc7c179b5f52a0ec52bd009b613832791d2062d6fb63ee062f2c200bde1fcc",
+          "manifest_sha256": "e5517069fecc92bc3751c80d3d64399c2b7f121439c29be21efbd29e89299d5c",
+          "matched_terms": [
+            "decision",
+            "momentum"
+          ],
+          "outcome_hint": {
+            "block_reason": null,
+            "block_stage": null,
+            "error_code": null,
+            "message": "The fixed synthetic calculation completed; this does not establish scientific validation."
+          }
+        }
+      ]
+    },
+    "blocked_query": {
+      "filters": {
+        "fixture": null,
+        "limit": 10,
+        "match_mode": "literal",
+        "query": null,
+        "status": "blocked"
+      },
+      "attempt_scope": "terminal_attempts_only",
+      "truncated": false,
+      "matches": [
+        {
+          "run_id": "4e68b28def2a49f8960dc2b15fbe8e8f",
+          "attempt": 1,
+          "status": "blocked",
+          "fixture": "pit_ic_late_v1",
+          "question": "SYNTHETIC history: momentum held for late evidence",
+          "definition_sha256": "ed704b12da13f46564b52cac163c9a82085a77278f771220838dd2e9a5b7874e",
+          "manifest_sha256": "9c947fe47cbfaefac3f65f8f1fdceb71ef4186f91b5fd508bf8f14ed18e13e1a",
+          "matched_terms": [],
+          "outcome_hint": {
+            "block_reason": "incomplete_panel",
+            "block_stage": "score",
+            "error_code": null,
+            "message": "The synthetic calculation lacked admissible input or evidence; inspect the pinned attempt for the blocking condition."
+          }
+        }
+      ]
+    },
+    "same_scope": {
+      "basis": "same_scope_synthetic_software_metrics_only",
+      "status": "comparable",
+      "left": {
+        "attempt": 1,
+        "attempt_status": "succeeded",
+        "definition_sha256": "c1bc7c179b5f52a0ec52bd009b613832791d2062d6fb63ee062f2c200bde1fcc",
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "e5517069fecc92bc3751c80d3d64399c2b7f121439c29be21efbd29e89299d5c",
+        "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47",
+        "run_id": "079466ae1a5f4eac81d6a735f579a4b8"
+      },
+      "right": {
+        "attempt": 1,
+        "attempt_status": "succeeded",
+        "definition_sha256": "cb265b912fe14e5f814198d41c4aa9ab4b8b417dc124bc77a4c2740d5713ae75",
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "30ce82c2b7f9724424a178fa5188e1d8a19c4492e8ef2c180f678ac588cab2d8",
+        "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47",
+        "run_id": "38b9f50160dd4110bbf9d81d35481db4"
+      },
+      "differences": [],
+      "metrics": [
+        {
+          "comparable": true,
+          "left": 3,
+          "name": "member_count",
+          "reason": null,
+          "right": 3,
+          "unit": "observations"
+        },
+        {
+          "comparable": true,
+          "left": 3,
+          "name": "observation_count",
+          "reason": null,
+          "right": 3,
+          "unit": "observations"
+        },
+        {
+          "comparable": true,
+          "left": 3,
+          "name": "sample_size",
+          "reason": null,
+          "right": 3,
+          "unit": "observations"
+        },
+        {
+          "comparable": true,
+          "left": 0.9607689228305228,
+          "name": "pearson_ic",
+          "reason": null,
+          "right": 0.9607689228305228,
+          "unit": "unitless_correlation"
+        },
+        {
+          "comparable": true,
+          "left": 1.0,
+          "name": "rank_ic",
+          "reason": null,
+          "right": 1.0,
+          "unit": "unitless_correlation"
+        }
+      ],
+      "ranking": null,
+      "benchmark_comparison": null,
+      "annualized_metrics": null,
+      "out_of_sample_metrics": null,
+      "research_validated": false,
+      "deployment_permitted": false
+    },
+    "late_evidence": {
+      "basis": "same_scope_synthetic_software_metrics_only",
+      "status": "not_comparable",
+      "left": {
+        "attempt": 1,
+        "attempt_status": "succeeded",
+        "definition_sha256": "c1bc7c179b5f52a0ec52bd009b613832791d2062d6fb63ee062f2c200bde1fcc",
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "e5517069fecc92bc3751c80d3d64399c2b7f121439c29be21efbd29e89299d5c",
+        "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47",
+        "run_id": "079466ae1a5f4eac81d6a735f579a4b8"
+      },
+      "right": {
+        "attempt": 1,
+        "attempt_status": "blocked",
+        "definition_sha256": "ed704b12da13f46564b52cac163c9a82085a77278f771220838dd2e9a5b7874e",
+        "fixture": "pit_ic_late_v1",
+        "manifest_sha256": "9c947fe47cbfaefac3f65f8f1fdceb71ef4186f91b5fd508bf8f14ed18e13e1a",
+        "result_sha256": "880615f0d10b1e8ada905586b98b7112f6258bb55e58fc6f0b0fb5404f117f3c",
+        "run_id": "4e68b28def2a49f8960dc2b15fbe8e8f"
+      },
+      "differences": [
+        {
+          "id": "recipe",
+          "left": "pit_ic_v1",
+          "reason": "recipe_mismatch",
+          "relation": "different",
+          "right": "pit_ic_late_v1"
+        },
+        {
+          "id": "attempt_outcome",
+          "left": "succeeded",
+          "reason": "completed_metrics_unavailable",
+          "relation": "unknown",
+          "right": "blocked"
+        },
+        {
+          "id": "input_documents",
+          "left": "e3d8cd1d2e7f2a73ff7f31d0a752dbd27bb5b32b70be0cb5ee53a21b645729fc",
+          "reason": "input_documents_mismatch",
+          "relation": "different",
+          "right": "e19d3359b047769c2a0eaa79be4808fe673832879e9fbff3fe0b246940dafe0b"
+        },
+        {
+          "id": "execution_policy",
+          "left": "41fe32a3047f68e44af728b0bd215df2fca05a82bbebec1b73aea75e9a4bcabd",
+          "reason": "execution_policy_mismatch",
+          "relation": "different",
+          "right": "88c5b720b3c8611772611f284f4730db993bc6f7c74a500d3b84dace103ee588"
+        },
+        {
+          "id": "environment",
+          "left": "{\"declared_sha256\":\"ce963367493373d9435a61bb9c18ef9f0a29e9e7270f579f83ebc1906f8de63e\",\"reported_versions\":{\"numpy\":\"2.3.5\",\"pandas\":\"2.2.3\",\"python\":\"3.12.14\",\"scipy\":\"1.17.0\"}}",
+          "reason": "environment_unavailable",
+          "relation": "unknown",
+          "right": null
+        },
+        {
+          "id": "metric_availability",
+          "left": null,
+          "reason": "selected_metrics_unavailable",
+          "relation": "unknown",
+          "right": null
+        }
+      ],
+      "metrics": [
+        {
+          "comparable": false,
+          "left": 3,
+          "name": "member_count",
+          "reason": "right_metric_unavailable",
+          "right": null,
+          "unit": "observations"
+        },
+        {
+          "comparable": false,
+          "left": 3,
+          "name": "observation_count",
+          "reason": "right_metric_unavailable",
+          "right": null,
+          "unit": "observations"
+        },
+        {
+          "comparable": false,
+          "left": 3,
+          "name": "sample_size",
+          "reason": "right_metric_unavailable",
+          "right": null,
+          "unit": "observations"
+        },
+        {
+          "comparable": false,
+          "left": 0.9607689228305228,
+          "name": "pearson_ic",
+          "reason": "right_metric_unavailable",
+          "right": null,
+          "unit": "unitless_correlation"
+        },
+        {
+          "comparable": false,
+          "left": 1.0,
+          "name": "rank_ic",
+          "reason": "right_metric_unavailable",
+          "right": null,
+          "unit": "unitless_correlation"
+        }
+      ],
+      "ranking": null,
+      "benchmark_comparison": null,
+      "annualized_metrics": null,
+      "out_of_sample_metrics": null,
+      "research_validated": false,
+      "deployment_permitted": false
+    },
+    "changed_executable": {
+      "basis": "same_scope_synthetic_software_metrics_only",
+      "status": "not_comparable",
+      "left": {
+        "attempt": 1,
+        "attempt_status": "succeeded",
+        "definition_sha256": "c1bc7c179b5f52a0ec52bd009b613832791d2062d6fb63ee062f2c200bde1fcc",
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "e5517069fecc92bc3751c80d3d64399c2b7f121439c29be21efbd29e89299d5c",
+        "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47",
+        "run_id": "079466ae1a5f4eac81d6a735f579a4b8"
+      },
+      "right": {
+        "attempt": 1,
+        "attempt_status": "succeeded",
+        "definition_sha256": "f56730c1d370843f4e96aa48aa12ca5bd392b188d611521c6900adf7ec1990e3",
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "168f31413477992a9f791c6f4a3535e68383641c9dbd9ec56375098844e2241a",
+        "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47",
+        "run_id": "4d478072fe7e4cc088d37e0f6c57b79c"
+      },
+      "differences": [
+        {
+          "id": "code",
+          "left": "6ab2f98d08af7494d7c1ca0bb52aa83a8691bdb3f267b7bfb6c41bee88514aa8",
+          "reason": "code_mismatch",
+          "relation": "different",
+          "right": "6d10799d8b8ebc7bcabe9cb12bea93f73c78410619e41dd9ddd4d67f0822f9b3"
+        },
+        {
+          "id": "execution_policy",
+          "left": "41fe32a3047f68e44af728b0bd215df2fca05a82bbebec1b73aea75e9a4bcabd",
+          "reason": "execution_policy_mismatch",
+          "relation": "different",
+          "right": "2bac88c46c215ad7984e262f7c0824cb923c6af6d08d8c6b580e3a24fc05e36c"
+        }
+      ],
+      "metrics": [
+        {
+          "comparable": false,
+          "left": 3,
+          "name": "member_count",
+          "reason": "comparison_basis_mismatch",
+          "right": 3,
+          "unit": "observations"
+        },
+        {
+          "comparable": false,
+          "left": 3,
+          "name": "observation_count",
+          "reason": "comparison_basis_mismatch",
+          "right": 3,
+          "unit": "observations"
+        },
+        {
+          "comparable": false,
+          "left": 3,
+          "name": "sample_size",
+          "reason": "comparison_basis_mismatch",
+          "right": 3,
+          "unit": "observations"
+        },
+        {
+          "comparable": false,
+          "left": 0.9607689228305228,
+          "name": "pearson_ic",
+          "reason": "comparison_basis_mismatch",
+          "right": 0.9607689228305228,
+          "unit": "unitless_correlation"
+        },
+        {
+          "comparable": false,
+          "left": 1.0,
+          "name": "rank_ic",
+          "reason": "comparison_basis_mismatch",
+          "right": 1.0,
+          "unit": "unitless_correlation"
+        }
+      ],
+      "ranking": null,
+      "benchmark_comparison": null,
+      "annualized_metrics": null,
+      "out_of_sample_metrics": null,
+      "research_validated": false,
+      "deployment_permitted": false
+    }
+  },
+  "programmatic_evaluations": [
+    "Only authorized owner history returned; changing owner/filters invalidates the continuation. New attempts did not enter a historical cursor snapshot. Bounded sparse matching returned a continuation and reached the later match.",
+    "Earlier failed attempt remained discoverable after a successful retry; unapproved or pending work was excluded from the terminal search.",
+    "PIT and portfolio, unequal budget, missing evidence and changed executable produced explicit differences; there was no ranking or adoption.",
+    "Unicode, maximum question lengths, wrong JSON shapes/attempt numbers, ungranted owners, stored digest corruption and SQLite read-only behavior were exercised."
+  ],
+  "limits": [
+    "Fixed registered synthetic recipes only. Text search and shared recipe identity are retrieval hints. No economic equivalence, expression fingerprint, vector search or external literature catalog was evaluated.",
+    "Portfolio worker dependency versions were declared but were not measured by its original receipts. No ranking, independent factor replication, benchmark-relative results, annualization, out-of-sample evidence or marginal portfolio alpha.",
+    "No Site changes, live market access, paid API calls, real model turns, formal Register writes or public GitHub publication were part of this acceptance."
+  ],
+  "changed_source_sha256": {
+    ".agents/skills/researcher/SKILL.md": "e2ccc7a020ebb4cc0732d66d80d4d2fd3901be6c8d5fe76be06f70eacd1905b4",
+    ".codex/config.toml": "4f2d08b8864a5ecc609a7a80b99bee8dace54fca82822aab014b3d3901af9a23",
+    "AGENTS.md": "24c40952ec238fdb1976a4084db955578a56b1cf4ddb9497bc75ee0654c4178d",
+    "README.md": "9c3b930c4f55c1cdd4951af7652a53b7778e50f9c1484cb4a7b5e52cd833c022",
+    "docs/ARCHITECTURE_INCREMENT.md": "97c5cfc76bd8ccb9e8aaa710c0b1b510762bbd274db6ff64522386102b8d88e0",
+    "docs/RESEARCH_HISTORY.md": "e557054af45efa43a9c7a81c0a3c0bf86666a613eb52a42831976adf2b995596",
+    "docs/RESEARCH_TOOLS.md": "048cbdc09d136f5be356d925ce4d39cc29dcd3d899f04b4c8744f19bd71332e1",
+    "docs/ROADMAP.md": "19bd7d8f703d18e1e7c3674e131ef41f2a9ab55f739212b0bdb72484cf6aef87",
+    "docs/audit/p0-a/plan.md": "2cc6259c7d560a683db8b2468212295c6a1358f1991f4c64970f784e33be7fa6",
+    "integrations/research_mcp/server.py": "a8171009eeebc1e60db14ad170cdce24586798b3d1a5081522f4a66089e5ab2b",
+    "src/lib.rs": "396606806437cb2a7433a33d4364c82da094d272cc1b25adf4c7be8e1b7c3f47",
+    "src/research_audit_host.rs": "ba316936b3492b42d92f826ca0c1a4137efd5665944071a6c144133594d446e0",
+    "src/research_compare.rs": "273726b870ccdc1b20a211e91d4ba2793ae90bb74500ecf8275b6aa0cebd85d4",
+    "src/research_history.rs": "ca4c047fe76642a64ab75412036b651e2510894cae07d106db7300b9fa9101f4",
+    "src/research_runs.rs": "c3fa3b8786add8488981bde45f60dbb22f49da8b08ca6af7986361c040dfb6b7",
+    "src/research_service.rs": "8f2498c127b5872de3444fd47c2ebd9def4095882076160e936b9d0ec21d241e",
+    "tests/codex_mcp_smoke.py": "57feef7e05870eadba492c9960beed39a91db1d1c407a9050824460f9794c916",
+    "tests/research_history_http.py": "903515f6c3fe9b58356a9c68f3cf8f74864230d3b6a2c06c737239eccc7803e8",
+    "tests/test_research_history_mcp.py": "b7b398384f7caaf331cc10e290f75edc99ac82baa638676b9201964b8370a0d0"
+  }
+}

@@ -196,7 +196,7 @@ fn usage(db: &Connection, owner: &str, id: Option<&str>) -> Result<(u64, u64)> {
         params![owner,id,id],|r|r.get(0))?;
     Ok((reserved, finished + running))
 }
-fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Value> {
+pub(crate) fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Value> {
     let run = load(db, owner, id)?;
     let approvals = approvals(db, &run)?;
     let mut statement=db.prepare("SELECT attempt,spent_units,manifest,sha256,result FROM run_attempts WHERE run_id=? ORDER BY attempt")?;
