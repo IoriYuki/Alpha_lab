@@ -70,3 +70,10 @@ For a persisted two-field factor experiment, select `weighted_difference_v1`.
 Its definition freezes the source fields and the two unit weights. Preserve the
 run ID and approved definition digest, then cite the exact attempt and result
 digest when reporting the IC. A different set of weights changes the experiment.
+
+For the fixed portfolio overlay study, use one study key and one question for
+both arms. Submit `<key>.baseline` and `<key>.candidate` with one unit each.
+Preserve the owner's approval for each arm and each run's first attempt. Once both arms
+have finished, use `compare_factors` to report candidate minus baseline. Cite
+the two manifests. A missing or failed arm leaves the net contribution unknown.
+[Paired study contract](../../../docs/RESEARCH_RUNS.md)

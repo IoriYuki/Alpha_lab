@@ -28,6 +28,10 @@ python3 -I -B integrations/factor_recipe/sensitivity.py --output "$study_dir/gri
 
 ## 固定两组交易条件后比较净贡献
 
+在持久化流程中，基线组与候选组分别获批，归档后的净贡献可通过 `compare_factors` 读取。下方命令仍能从同一组原件独立启动两次回放，用于核对集成结果。[持久化运行方式](RESEARCH_RUNS.md) · [归档对照验收](evidence/durable-portfolio-pair.synthetic.json)
+
+两条路径共用已有的输入准备程序、Rust 回放和 Qlib 逐笔记账。归档读取在 Rust 内核对两份账本、金额和观察窗口，再计算差值，因此服务重启后没有 Python worker 也能读取。验收使用离线程序逐项检查两个分支的十个指标和候选减基线的差值。
+
 ```sh
 python3 -I -B integrations/portfolio_study/compare.py
 ```

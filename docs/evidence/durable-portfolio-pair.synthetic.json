@@ -1,0 +1,267 @@
+{
+  "scope": "Durable paired synthetic portfolio replay and read-only historical attribution",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T09:48:06+00:00",
+  "implementation_commit": "9807ec0468855bb81ae1d17066394ac0958f1f29",
+  "base_commit": "1ba38cc55b8f84e914dedf9acdbbb4c569cbdcd5",
+  "build": {
+    "command": "cargo build --release --locked --offline",
+    "release_sha256": "2809f1ff57f1a9c3cfb27422a511a7f485f7b3c357c0a020b4966166d06e137e",
+    "prior_release_sha256": "a63a6544681231fed99712e4f63d172dbc06ed0678c358fb99532d6cfe31f3f4",
+    "log": {
+      "file": "logs/release.log",
+      "sha256": "81c0b2f42b5126765e5d237766cad162b025ab13471f773495ed55be0ce5c885"
+    },
+    "mcp_sdk": "1.29.0",
+    "fmt": {
+      "command": "cargo fmt --all -- --check",
+      "passed": true,
+      "file": "logs/format.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 258,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/cargo-tests.log",
+    "sha256": "dd90fb1fbc7a62aa522422bdb6a3ba91524ee379df568f269cef4c5beaddd16f"
+  },
+  "python": {
+    "passed": 85,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "command": "python3 -I -B tests/test_durable_portfolio_study.py",
+        "passed": 2,
+        "file": "logs/test_durable_portfolio_study.log",
+        "sha256": "e7c21d4249880beb0a5b39140842b36349efc6bff798f96c8c922d6669b19127"
+      },
+      {
+        "command": "python3 -I -B tests/test_portfolio_study.py",
+        "passed": 5,
+        "file": "logs/test_portfolio_study.log",
+        "sha256": "b0726428cb4c732a6e66e4aabbdfad1a5b34f080f35f7c84c21ca8bf7967ab73"
+      },
+      {
+        "command": "python3 -I -B tests/test_durable_factor_recipe.py",
+        "passed": 2,
+        "file": "logs/test_durable_factor_recipe.log",
+        "sha256": "f38eb3d2be29cd0d4fd3313824bcb50a9fb76917f89b0c8db32cc2f0c92c938d"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-release> python3 -I -B tests/research_runs_http.py",
+        "passed": 8,
+        "file": "logs/research_runs_http.log",
+        "sha256": "3d16c0c0f9ab5caf3130d96b756dd7ae7ec60959868daac80769c53742e76d98"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-release> python3 -I -B tests/research_history_http.py",
+        "passed": 7,
+        "file": "logs/research_history_http.log",
+        "sha256": "35404eb4a9ec5ffe2a124f3641731152309ab5641598cddac2b0566f163b9541"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-release> python3 -I -B tests/research_factor_history_http.py",
+        "passed": 6,
+        "file": "logs/research_factor_history_http.log",
+        "sha256": "5596428e121b855a618312eab9c1b89610510e5ee94535790eb4782ccaefc6e6"
+      },
+      {
+        "command": "ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py",
+        "passed": 5,
+        "file": "logs/test_research_history_mcp.log",
+        "sha256": "9dc35f667fa1aec9dd89c52ac07218cbbd328528e730fabc47d96f40ba25c4a7"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_plan_mcp.py",
+        "passed": 3,
+        "file": "logs/test_research_plan_mcp.log",
+        "sha256": "ea02ed86b8c8dabc1d18ab445233985801aa11e776593dceed0f567c46d53470"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_run_tools.py",
+        "passed": 2,
+        "file": "logs/test_research_run_tools.log",
+        "sha256": "29405eca6f5c34b56296601b82c00a6f2d42d3dcd36e69397f2a88e76800d4a9"
+      },
+      {
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 7,
+        "file": "logs/test_research_audit_mcp.log",
+        "sha256": "8b7abe7345eee40e459553f80d117ea128e39cffd984623a0d30f4ad97eb6266"
+      },
+      {
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 11,
+        "file": "logs/research_audit_http.log",
+        "sha256": "1f6fe3260795d841d718f6958ac9e24b2a8d40d13da1a607f084e7182f8b1fbc"
+      },
+      {
+        "command": "python3 -I -B tests/test_rdagent_baseline.py",
+        "passed": 7,
+        "file": "logs/test_rdagent_baseline.log",
+        "sha256": "892164d939d60329067a74673c93193f86e8e191e4da2d55a5da665327863dae"
+      },
+      {
+        "command": "ALPHALAB_SITE_ROOT=<prepared-local-site> python3 -I -B tests/test_catalog_mcp.py",
+        "passed": 7,
+        "file": "logs/test_catalog_mcp.log",
+        "sha256": "fc7ff21602869a002f4c652e2cf8cc110cf5e7237f53ecb3299120fb6c5ff813"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_read_tools.py",
+        "passed": 7,
+        "file": "logs/test_research_read_tools.log",
+        "sha256": "aba2d02055fb4718d8690bc1b7dc1f3abcec9dd51a7f09c28e9e37a059550229"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_cancel_mcp.py",
+        "passed": 6,
+        "file": "logs/test_research_cancel_mcp.log",
+        "sha256": "afba7077421285ba322a54cbb4123a4be3186c97390beddc33f0a0c49264f2a8"
+      }
+    ]
+  },
+  "local_bridge": {
+    "passed": 15,
+    "file": "logs/bridge.log",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "project_tools": {
+    "submitted_through": "Codex App Server project MCP submit_research",
+    "approved_through": "separate_synthetic_owner_gateway",
+    "historical_read": "compare_factors in a new App Server session after restarting the Rust service with no worker on PATH",
+    "run_keys": "same per-owner experiment prefix, .baseline and .candidate",
+    "owner_and_study_instance_sha256": "c92b6f4f97f25183adffdea4f047ba0a75fc104f65524ffce99d23b7209ae1d8",
+    "charged_units": 2,
+    "retries": 0,
+    "research_storage_unchanged_by_read": true,
+    "model_turns": 0,
+    "checks_matched": 14,
+    "file": "logs/app-pair.json",
+    "sha256": "05e6a08b8891076d3dca0c683e44c6f9eb78744d677d109d56c50605f3313d97"
+  },
+  "accounting": {
+    "baseline": {
+      "attempt": {
+        "run_id": "0abc7801cb9a481d9d0e904f95b5388e",
+        "attempt": 1,
+        "fixture": "portfolio_study_baseline_v1",
+        "attempt_status": "succeeded",
+        "definition_sha256": "ca6f23c315ea728c20dd51f8b55da2841358f695b3916b66ded5bc0d1bdfac58",
+        "manifest_sha256": "144ca6dfba82b69882c641f407125afc30de2b928e74c2f5cd67d41ad526d8ae",
+        "result_sha256": "842c45692fc62584c616f6d52a649fbc69051a088f718a4bce2b0640242fcfe7"
+      },
+      "metrics": {
+        "net_pnl_minor": 40,
+        "gross_pnl_minor": 60,
+        "fees_minor": 20,
+        "ending_cash_minor": 2040,
+        "net_return": 0.02,
+        "gross_return": 0.03,
+        "max_drawdown": 0.015,
+        "gross_traded_notional_minor": 3100,
+        "gross_turnover_of_initial_cash": 1.55,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      }
+    },
+    "candidate": {
+      "attempt": {
+        "run_id": "2994833a8ab946e1ac5efd96d54fbdb4",
+        "attempt": 1,
+        "fixture": "portfolio_study_candidate_v1",
+        "attempt_status": "succeeded",
+        "definition_sha256": "32bb3933aab62c3def0cdd15ad4088d28e9dee132f66db01bae1fe7d80e6871b",
+        "manifest_sha256": "aaf3cdf57fcda125da969c550390a2d603b9534f4951b34d346a91d87be125ee",
+        "result_sha256": "4581e1326cb4b955acd8cbf1e1aa83fcc695935ec0443cf30b9426d26962ac72"
+      },
+      "metrics": {
+        "net_pnl_minor": 30,
+        "gross_pnl_minor": 70,
+        "fees_minor": 40,
+        "ending_cash_minor": 2030,
+        "net_return": 0.015,
+        "gross_return": 0.035,
+        "max_drawdown": 0.025,
+        "gross_traded_notional_minor": 5790,
+        "gross_turnover_of_initial_cash": 2.895,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      }
+    },
+    "candidate_minus_baseline": {
+      "orientation": "candidate_minus_baseline",
+      "scope": "paired_holdout_account_path_with_fixed_overlay_and_common_execution_costs",
+      "net_pnl_minor": -10,
+      "gross_pnl_minor": 10,
+      "fees_minor": 20,
+      "net_return": -0.005,
+      "max_drawdown": 0.010000000000000002,
+      "gross_turnover_of_initial_cash": 1.345
+    },
+    "net_improved": false,
+    "after_cost_reversal": true,
+    "all_arm_metrics_equal_offline": true,
+    "offline_invocations_in_reference_comparison": 2,
+    "offline_command": "python3 -I -B integrations/portfolio_study/compare.py",
+    "file": "logs/offline-comparison.json",
+    "sha256": "1ec13efb6dff8976e365ac757ac34faca62f57e0a83d447d99229c2a92938a00"
+  },
+  "negative_checks": [
+    "Same-role, different-instance, missing and failed attempts cannot produce paired contribution.",
+    "Each arm accepts exactly one unit. Conflicting study registration races cannot create two incompatible drafts.",
+    "One exhausted owner budget leaves the second arm pending; an unissued attempt cannot be read.",
+    "Explicit retry is denied, including after an unspent approval expired. Another owner cannot read the study."
+  ],
+  "archive_compatibility": {
+    "old_fixture": "weighted_difference_v1",
+    "evidence_digests_unchanged": 7,
+    "research_and_review_databases_byte_identical": true,
+    "workspace_restart": {
+      "existing_events_unchanged": true,
+      "added_event_count": 1,
+      "added_event": {
+        "task_id": "service",
+        "actor": "system",
+        "action": "startup_recovery"
+      },
+      "other_business_tables_unchanged": [
+        "meta",
+        "tasks"
+      ],
+      "schema_unchanged": true,
+      "only_events_sequence_advanced": true
+    },
+    "file": "logs/compatibility.json",
+    "sha256": "067b900fc5b1de5579e7f6a63ca41fd0d298cb483b87c8ff3f28c689bb778129"
+  },
+  "reuse": {
+    "qlib": "microsoft/qlib@8a165037314818e6d6b93dc165841e5582063a74",
+    "license": "MIT",
+    "materializer": "integrations/portfolio_study/compare.py::prepare",
+    "materializer_sha256": "4feed113040bfd4b2cbf8c4d11fca45fe9609296db341345a67086976fe70e4c",
+    "replay": "asof::portfolio::evaluate + pinned Qlib Position",
+    "source_documents_sha256": {
+      "observations.synthetic.json": "5d945e1ca51fe45d96cd14a89d1664b30b9eab772737abad6776c6139031f6a3",
+      "plan.synthetic.json": "7819a1bed02c3e23ab60356bad5e757e7c0a153c1a029a0f7c47d7b7984e5eb8",
+      "query.baseline.generated.json": "4612593da3afcea2c241fe9bc2d6334fadaa93c1dde1be9708bd32339ec2a0e1",
+      "query.candidate.generated.json": "44cda9c27ff1103e5b3a153f8454db8a96795c5c7391f706a89ffa7e1b1115a9",
+      "quotes.generated.json": "a51739f892ec0a5e68ec62ad6dc06903f21e2f6f0782678c9334923dc3296d26",
+      "roster1.generated.json": "1aaa5429e0ff52944ae1aaa37952a0cb1a1c240ec7b6b24a4002252a479a5f66",
+      "roster2.generated.json": "2b13e89259b34eba8af8d192f87783d27cdd15c3b95c87f4c028632240409cb5",
+      "roster3.generated.json": "63548cf073db570fa9b3b3ecf887a6ec54861aa597513531488a9f27d451d8d4",
+      "scores.generated.json": "a572a8687efb477ad54b57a40f522ee6e6be734cd5298f7957a0e93e49d0a253"
+    }
+  },
+  "limits": [
+    "Synthetic declared holdout with the existing fees and lots. The study does not enable the optional settlement calendar.",
+    "Approvals reserve each arm independently. A new study instance has its own recorded identity within the owner's total limit.",
+    "Market data rights, independently sealed market holdout, uncertainty and superiority over a full RD-Agent + Qlib baseline remain unverified.",
+    "The parameter grid still runs offline. No research model turns, paid calls, production register changes or deployments."
+  ],
+  "research_validated": false,
+  "deployment_permitted": false
+}

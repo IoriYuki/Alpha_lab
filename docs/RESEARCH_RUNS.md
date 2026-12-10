@@ -8,6 +8,8 @@ The research workspace links to `/research-runs`. Choose a question, a built-in 
 | `portfolio_v1` | Replay the synthetic portfolio and reconcile its ledger with Qlib Position. |
 | `pit_ic_late_v1` | Deliver a score after the decision. The existing PIT selection rules return the blocking evidence. |
 | `weighted_difference_v1` | Generate a score from two bundled raw fields with weights (1,1), check the generated inputs against the approved version and compute one PIT cross-sectional IC. |
+| `portfolio_study_baseline_v1` | Replay the fixed baseline scores on the synthetic holdout. |
+| `portfolio_study_candidate_v1` | Replay the baseline plus a fixed overlay on the same holdout with the same capital, lots and fees. |
 
 The question records the purpose of the attempt. The named recipe determines the calculation. The definition binds the input bytes, compiled executable, dependency declaration, research question, policy, preflight and budget. Scientific admission remains blocked on missing evidence. Human economic judgment, live market research, independent validation and deployment belong to later stages.
 
@@ -49,8 +51,35 @@ Read the expression, weights and input bindings before approving the returned
 After execution, read `get_backtest_results` with the run ID and attempt number in
 a session with research read tools enabled. A retry of a failed attempt requires
 remaining budget and a fresh owner approval. Resubmitting the same request with
-the same key retrieves the existing run. The offline parameter grid and paired
-portfolio study retain their own multi-attempt budgets.
+the same key retrieves the existing run. The three-setting parameter grid has
+its own offline budget.
+
+### Compare two approved portfolio arms
+
+Call `submit_research` twice with the same owner grant and question. Choose a
+study key of 1–110 ASCII letters, digits, dots, colons, underscores or hyphens.
+Each of these rows gives the three fields that accompany the shared question.
+
+| fixture | idempotency_key | budget_units |
+| --- | --- | --- |
+| `portfolio_study_baseline_v1` | `overlay-example.baseline` | 1 |
+| `portfolio_study_candidate_v1` | `overlay-example.candidate` | 1 |
+
+Inspect both frozen definitions. Their instance digests must agree. Each
+definition binds eight documents including the original study plan and
+observations. Approve each definition digest through the owner gateway.
+Approval reserves one unit per arm. A worker claim consumes that unit. The
+second arm can remain pending if the owner's budget has been exhausted.
+Each arm's fixed plan permits one attempt and zero retries. Repeating the
+same submission retrieves the original run.
+
+With history enabled, call `compare_factors` using the two run IDs, each
+with `attempt: 1`. Either argument order reports the difference as candidate
+minus baseline. A terminal failure remains in the history and withholds the
+comparison. A draft has no attempt to read. The archived comparison can be
+read after restart with the numerical worker unavailable. The standalone
+[portfolio study](RESEARCH_EXPERIMENTS.md) uses the same synthetic originals
+and remains available for checking the numbers.
 
 ## Approval, accounting and restart
 

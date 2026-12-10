@@ -106,5 +106,8 @@ generating formula unknown when it is absent from the original documents.
 For new formula experiments, preserve the original input bytes, generating expression,
 parameters and decision clocks. For a paired portfolio comparison, retain both arms,
 their common execution assumptions and costs. Record missing arms as unavailable.
+The durable fixed-overlay study uses an owner-bound instance key, one approved
+invocation per arm, and zero retries. Report paired effects only from the
+archived first attempts of that instance. [Run contract](docs/RESEARCH_RUNS.md)
 For planning and cancellation, keep owner scope, the exact attempt, its authority and
 the difference between a pre-execution cancellation and an interrupted worker.
