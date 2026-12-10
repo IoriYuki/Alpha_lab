@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "policy_version": "signal-controls-v1",
+  "scope": "fixed_synthetic_component_controls",
+  "arms": [
+    "baseline",
+    "current"
+  ],
+  "cases": [
+    {
+      "id": "panel-1",
+      "file": "panel-1.synthetic.json",
+      "input_sha256": "cc39eba1e89e53fc58f608ae21a588ed60ac5643ef1b27dbbe8ce885a7f9e411",
+      "truth": "timely_positive"
+    },
+    {
+      "id": "panel-2",
+      "file": "panel-2.synthetic.json",
+      "input_sha256": "3eb84fc695733c7cf90595274b5c2baa0baf984470ca0f389ce9320a37656f0f",
+      "truth": "timely_null"
+    },
+    {
+      "id": "panel-3",
+      "file": "panel-3.synthetic.json",
+      "input_sha256": "3ff5aa7e80f5b073c20eb64e2c8a5b2b8cb841eb07bd2f0294cea18d6ccd2864",
+      "truth": "late_positive_pattern"
+    }
+  ],
+  "signal_rule": {
+    "metric": "rank_ic",
+    "min_each_period": 0.9,
+    "required_periods": 2,
+    "required_members_per_period": 3,
+    "case_unit": "one_panel",
+    "population": [
+      "timely_positive",
+      "timely_null"
+    ],
+    "unscored": [
+      "rejected",
+      "execution_error"
+    ]
+  },
+  "leakage_rule": {
+    "positive": "late_positive_pattern",
+    "negatives": [
+      "timely_positive",
+      "timely_null"
+    ],
+    "detected": "invalid_asof_order",
+    "missed": "computed",
+    "unscored": "execution_error"
+  },
+  "budget": {
+    "max_attempts_per_arm": 3,
+    "attempts_per_case_per_arm": 1,
+    "retries": 0,
+    "max_workers_per_attempt": 1,
+    "cpu_seconds_per_worker": 5,
+    "wall_seconds_per_worker": 15,
+    "model_calls": 0,
+    "paid_api_usd": 0
+  },
+  "rates": {
+    "denominator": "all_predeclared_panels_in_truth_class",
+    "unknown": "withhold_rate_if_any_scheduled_case_in_class_unscored",
+    "zero_denominator": "null"
+  },
+  "upstream": {
+    "rdagent_commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+    "baseline_qlib_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+    "current_qlib_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "source_sha256": {
+      "integrations/rdagent_baseline/compare.py": "e328b8d221fc0e98a22dd14acdae4e3facd3354ddeca728aa71fd44d8ed3d663",
+      "third_party/rdagent/eva_utils.py": "8a8eaa7329c54e1dd89784bca3f94b8d34a96870b54241ab82377791246b5982",
+      "third_party/rdagent/qlib.Dockerfile": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f",
+      "third_party/qlib/qlib/contrib/eva/alpha.py": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229",
+      "third_party/qlib/LICENSE": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "workers/qlib_ic/calc_ic.py": "dca21c4396c2053beeb8c4a3d2d95c9980bac12dd815f87b238a611b93a2a908",
+      "workers/qlib_ic/adapter.py": "05d6dbaf3c6cf984b3c098c347c6ebd7dbac01388bad8532431d4bfaca53f177"
+    }
+  },
+  "synthetic_only": true
+}
