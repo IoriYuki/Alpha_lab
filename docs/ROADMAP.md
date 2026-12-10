@@ -1,8 +1,12 @@
 # Incremental roadmap and acceptance boundaries
 
-The multi-period synthetic replay was added on 2026-12-10 (Asia/Shanghai).
+The [phase-by-phase audit](audit/p0-a/plan.md) tracks delivery against the
+original P0-A through P2 plan and links each claim to its acceptance evidence.
+Researchers can now inspect the orders from one approved historical portfolio
+attempt. The next portfolio increment will preserve the preregistered order
+intentions and any partial execution for newly approved runs.
 
-The latest backend increment covers execution-before-claim cancellation, owner-scoped
+An earlier backend increment covered execution-before-claim cancellation, owner-scoped
 research planning, dataset and attempt reads, formula provenance, three fixed parameter
 settings and a paired portfolio cost comparison. Each check and its original measurement
 scope is listed in the [verification receipt](evidence/research-workflow.synthetic.json).
@@ -80,8 +84,8 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 - Compare protected artifacts and prior receipts before/after using the integration owner's
   recorded manifest. Never run mutating demos or migrations against preserved state.
 
-The [workflow receipt](evidence/research-workflow.synthetic.json) records the current
-backend commands and outcomes. The original preflight checks are documented in the
+The [workflow receipt](evidence/research-workflow.synthetic.json) records the
+commands and outcomes of that earlier increment. The original preflight checks are documented in the
 separately retained `RESEARCH_VALIDATION.md`. Usage is in [RESEARCH_PREFLIGHT.md](RESEARCH_PREFLIGHT.md). Earlier `VALIDATION*`,
 `ROLE_VALIDATION*`, `WORKSPACE_VALIDATION*` and their evidence remain historical records.
 

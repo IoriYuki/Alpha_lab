@@ -1,0 +1,260 @@
+{
+  "schema_version": 1,
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "synthetic_archived_portfolio_order_read_acceptance",
+  "recorded_utc": "2026-12-10T13:24:20.833704+00:00",
+  "implementation_commit": "457786fd19178ff383c44a77f92a260313b1debb",
+  "prior_source_commit": "c8f5514c4e150b467fbb07815282ba2627b7d20b",
+  "prior_binary_sha256": "703024b2ff353a1f63816d930b1a9753f9088f4880a792a171871d3b816e1e44",
+  "reader_binary_sha256": "1aae5c073049a24abaa802c492c63678296da8e733a3d5ad5450d51d85ebc2ea",
+  "mcp_sdk": "1.29.0",
+  "legacy_attempts": {
+    "baseline:1": {
+      "run_id": "e67232ace33b4857bc7a646b513e8486",
+      "attempt": 1,
+      "fixture": "portfolio_study_baseline_v1",
+      "attempt_status": "succeeded",
+      "coverage": "archived_fills",
+      "definition_sha256": "522f6f85d05521ccd10bc5ecab1425b4170afe1136da3050dc064188fa8c0353",
+      "approval_sha256": "1e798fb02a84996c7b664c62275e09292024e1f1765cbd182897567d47bf2c0e",
+      "inputs_sha256": "f2de469b10ddb959db1d9e85225a0cef3c79d1b925200e3c5aab8e362de78d7d",
+      "query_sha256": "4612593da3afcea2c241fe9bc2d6334fadaa93c1dde1be9708bd32339ec2a0e1",
+      "manifest_sha256": "ba9718fccf361ac0f1772ddbea54a408afb5931384f56b30b11015da6c8330b7",
+      "result_sha256": "842c45692fc62584c616f6d52a649fbc69051a088f718a4bce2b0640242fcfe7",
+      "archived_fill_count": 4,
+      "error": null,
+      "predeclared_intent_count": null,
+      "unreached_count": null,
+      "fully_known_fill_rate": null,
+      "execution_sha256": [
+        "b8a0b5d647e7c9e94f0d1b414402793ccceb7b3da3b73b694ea025bfb043b533",
+        "c5947631dc5980188ba1f8aad854b543dc68352e16961ae8f61c7e50154c337b",
+        "4980a563a35793eeb02feb1521cbd17407acc84c12450e1cfed5127b189f1e96",
+        "e9e848531609d7892ac8b7a74f9eb1ddf149c2c9266063551143fe787730a68b"
+      ],
+      "final_cash_minor": 2040
+    },
+    "candidate:1": {
+      "run_id": "f98c53871a914f449129def445458024",
+      "attempt": 1,
+      "fixture": "portfolio_study_candidate_v1",
+      "attempt_status": "succeeded",
+      "coverage": "archived_fills",
+      "definition_sha256": "4bbbdb7f1e57479638dd19d89d88b0bb47e3b06fa2db2c171e471ec04da619e3",
+      "approval_sha256": "c63baa2dea6517cab3229fc636b02246991cede73654586822ad638e1ae4b9e2",
+      "inputs_sha256": "07e25d840420ea9d5a6d167cd02549e15703b857511a64b06d935f73000b495f",
+      "query_sha256": "44cda9c27ff1103e5b3a153f8454db8a96795c5c7391f706a89ffa7e1b1115a9",
+      "manifest_sha256": "7f6a3c204694fae457d030161b384244e85ea725c8074e8abe6afcf48f86e25e",
+      "result_sha256": "4581e1326cb4b955acd8cbf1e1aa83fcc695935ec0443cf30b9426d26962ac72",
+      "archived_fill_count": 8,
+      "error": null,
+      "predeclared_intent_count": null,
+      "unreached_count": null,
+      "fully_known_fill_rate": null,
+      "execution_sha256": [
+        "b8a0b5d647e7c9e94f0d1b414402793ccceb7b3da3b73b694ea025bfb043b533",
+        "c5947631dc5980188ba1f8aad854b543dc68352e16961ae8f61c7e50154c337b",
+        "1073abe973de6a19de71983a49705ddb289a2aee09cf1616278a0bdecd044575",
+        "80213a10541de3fbd5c50cba0df92d1e0a62eeebd5ff6520a4814bf9e0bb4693",
+        "78c6f48d9183ec52dfaf32287dae0865a6dfc07d6f4323cb71c533792b59f70c",
+        "8109a33e97f2c1de862564f09d4884438384125b967528af970e47358c33a6b7",
+        "c281d4ce59f0e79555bced749f233798e971fcc347c70d88527b44166301abcc",
+        "41f229acd9be08ef272658997478ac522fcfae720839b8233a4ab40ebec502bf"
+      ],
+      "final_cash_minor": 2030
+    },
+    "retry:1": {
+      "run_id": "84380e6f9a2e499cb882f02c197b2af2",
+      "attempt": 1,
+      "fixture": "portfolio_v1",
+      "attempt_status": "failed",
+      "coverage": "no_archived_result",
+      "definition_sha256": "c9181fb06cd95c7354fa48b49473153b5fabbb86c6741de38a05f742e5ac6278",
+      "approval_sha256": "8abe5e0319967ebef8f077d70e1e4f046f85e1069a31a8e8a9ffcaf7e454a04a",
+      "inputs_sha256": "76a7d822d48df1ad7ff4d2a26a8faecdc1543f29460fc6933d7b662f12e42b2d",
+      "query_sha256": "5b64d4846384d8f2129b13bc6460babe7e674edb4cf4ba92c3b110a486293389",
+      "manifest_sha256": "21afb5e2b75ff18fadd0a4dbc0e7c91d8b79285cfeb3a1939205e044168fa761",
+      "result_sha256": null,
+      "archived_fill_count": null,
+      "error": "worker_failed",
+      "predeclared_intent_count": null,
+      "unreached_count": null,
+      "fully_known_fill_rate": null,
+      "execution_sha256": [],
+      "final_cash_minor": null
+    },
+    "retry:2": {
+      "run_id": "84380e6f9a2e499cb882f02c197b2af2",
+      "attempt": 2,
+      "fixture": "portfolio_v1",
+      "attempt_status": "succeeded",
+      "coverage": "archived_fills",
+      "definition_sha256": "c9181fb06cd95c7354fa48b49473153b5fabbb86c6741de38a05f742e5ac6278",
+      "approval_sha256": "f15216fade386485bff23ce2f8a155fb6eeae0204902a054e52ecc808a99dbed",
+      "inputs_sha256": "76a7d822d48df1ad7ff4d2a26a8faecdc1543f29460fc6933d7b662f12e42b2d",
+      "query_sha256": "5b64d4846384d8f2129b13bc6460babe7e674edb4cf4ba92c3b110a486293389",
+      "manifest_sha256": "490aa1559bc88a826f026d119ed9899a114d1293cc15e49a42f21c30332a5473",
+      "result_sha256": "553b30cb984eecf7dd1758b06435133acf5a8b4dc1d3584b974051585812fc23",
+      "archived_fill_count": 6,
+      "error": null,
+      "predeclared_intent_count": null,
+      "unreached_count": null,
+      "fully_known_fill_rate": null,
+      "execution_sha256": [
+        "e58edd98ad399d8f7d58ed4b75d28cbd8b126d97a8e9f5ad2e989258ecf7ee29",
+        "f1b705ad0adcbf532ef3ed23438ae0346306f5d9dd0f009dd2da01c5cd1139dc",
+        "4997f26c52ced156794a8ad10c762f4c74bd47e4af9f0348c0053dc4c0d6fc1f",
+        "382f8329c293785bdf3a9b4ce23a10cb2ed351e66f2420163abc80c701ce3b01",
+        "4b5d963e8c55a5cafbb2a4c074c54221b6ab0d06053cbf080a1abd5e6108e2ea",
+        "0a2c567d2852e054d5f5f5a193483720d3d07d658039f860f1bfe182371a079f"
+      ],
+      "final_cash_minor": 2070
+    }
+  },
+  "fixture_setup": {
+    "terminal_attempts": 4,
+    "claimed_invocation_units": 4,
+    "prior_numerical_worker_first_exit": 7,
+    "approvals_after_upgrade": 0,
+    "scope": "Four claimed prior attempts in the final SDK acceptance ledger.",
+    "earlier_diagnostic_setups": {
+      "separate_disposable_ledgers": 2,
+      "claimed_old_attempts_per_ledger": 4,
+      "reason": "An initial upgrade assertion expected identical workspace file bytes even across the service startup event. The final check verifies the exact new workspace event and the original research database bytes separately."
+    }
+  },
+  "read_boundary": {
+    "invalid_inputs": 15,
+    "not_found_cases": 4,
+    "duplicate_json_key_rejected": true,
+    "owner_and_gateway_scope_checked": true
+  },
+  "compatibility": {
+    "identical_raw_outputs": {
+      "legacy_portfolio": {
+        "status": "computed",
+        "raw_stdout_sha256": "eaaebcd9b93d6b130c104542d9688c97751e7685ec257b93c14f26524832c8f6"
+      },
+      "fixed_order_audit": {
+        "status": "audited",
+        "raw_stdout_sha256": "5f7d94a11bab5bd87cbafa170a367887cafa04c5f597ebdba0319703acd93fab"
+      },
+      "worker_unavailable": {
+        "status": "partial",
+        "raw_stdout_sha256": "4986a820e8ba96761bd1776a71a054e6ead634713f9741d92a373fd99b2173ad"
+      }
+    },
+    "prior_http_lookup_response_stable_after_restart": true,
+    "read_phase_started_numerical_worker": false,
+    "research_store_bytes_stable_across_startups": true,
+    "existing_workspace_startup_event": "service/system/startup_recovery",
+    "workspace_and_research_bytes_stable_during_reads": true,
+    "restart_observations": {
+      "before_restart": {
+        "research_database_sha256": "3c6364bae676f720e0f07208feb6aee2edbadcf4f1b98b7f4b4e23fd77e1e810",
+        "workspace_database_sha256": "2e075231c6acb59bd5d106ec1adc5f5fd91a3f19a2f93460a00ade6629590d00"
+      },
+      "after_restart": {
+        "research_database_sha256": "3c6364bae676f720e0f07208feb6aee2edbadcf4f1b98b7f4b4e23fd77e1e810",
+        "workspace_database_sha256": "98f6d1db01450b7d167504123d88e4c9118af9102df6c35add2354add779325c"
+      },
+      "after_reads": {
+        "research_database_sha256": "3c6364bae676f720e0f07208feb6aee2edbadcf4f1b98b7f4b4e23fd77e1e810",
+        "workspace_database_sha256": "98f6d1db01450b7d167504123d88e4c9118af9102df6c35add2354add779325c"
+      },
+      "workspace_startup_recovery_events_added": 1,
+      "http_sha256": {
+        "{\"attempt\": 1, \"run_id\": \"84380e6f9a2e499cb882f02c197b2af2\"}": "68b12110c4df6b94fa38241eb58c8e9a4e4ba8835d3a90f73de5e3b278b61aef",
+        "{\"attempt\": 2, \"run_id\": \"84380e6f9a2e499cb882f02c197b2af2\"}": "531df588de2c34238d867ebe6fc5b41f09f157caa7613f0451e5097316c873b7",
+        "{\"attempt\": 1, \"run_id\": \"e67232ace33b4857bc7a646b513e8486\"}": "75db2de8571c666c35f5642f315285ec313dd39bfef28670edfeca360cdeaa6c",
+        "{\"attempt\": 1, \"run_id\": \"f98c53871a914f449129def445458024\"}": "35a6cfb667d389783f06f4e070ccb67ee6698031317d65ca71f1742a3c70db81"
+      },
+      "byte_identical_http": true,
+      "unchanged_archived_runs": true,
+      "numeric_worker_available": false
+    }
+  },
+  "other_legacy_transitions": {
+    "source": "tests/test_archived_order_transitions.py",
+    "cancelled": {
+      "error": "owner_cancelled",
+      "spent_units": 0,
+      "archived_fill_count": null
+    },
+    "interrupted": {
+      "error": "service_restarted",
+      "spent_units": 1,
+      "archived_fill_count": null
+    }
+  },
+  "app_server": {
+    "original_run_sha256": "7f099d090c2031e20084c253bfcc3614de5d047f9daaacf70b22d85620fe537e",
+    "workerless_upgrade_read": true,
+    "full_original_run_unchanged": true,
+    "research_database_sha256_before": "0949a94526b9ece3bc0abdc5cd615d0659f87fde157dfbc336c048798d453231",
+    "research_database_sha256_after": "0949a94526b9ece3bc0abdc5cd615d0659f87fde157dfbc336c048798d453231",
+    "original_approval_manifest_result_bindings_verified": true,
+    "all_six_order_rows_equal_original_executions": true,
+    "closing_sell_orders": 2,
+    "final_positions": {},
+    "final_cash_minor": 2070,
+    "spent_units_before_after": 1,
+    "read_phase_approval_requests": 0,
+    "read_phase_replay_requests": 0,
+    "cross_owner_rejected": true,
+    "model_turns": 0,
+    "visible_tools": [
+      "check_data_admission",
+      "get_backtest_results",
+      "get_portfolio_order_evidence",
+      "get_run_status",
+      "inspect_portfolio_orders",
+      "list_datasets",
+      "research_pit_ic",
+      "research_portfolio_replay",
+      "submit_research"
+    ],
+    "run_id": "173187a88afd44c2b921a29394a1b3af",
+    "manifest_sha256": "4bc21dd46ce2a7984b686965c20c8a8e152e1f24c9198ce2e474325e193173e5"
+  },
+  "checks": {
+    "rust_tests": 378,
+    "python_tests": {
+      "prior_release_http_and_mcp": 3,
+      "mcp_adapter": 2,
+      "archived_state_transitions": 1,
+      "prior_order_audit_adapter": 2,
+      "read_tools": 11,
+      "evidence_role_configuration": 4
+    },
+    "local_tls_proxy_checks": 15,
+    "release_build": true,
+    "rustfmt": true
+  },
+  "limits": [
+    "All inputs and approvals belong to disposable synthetic fixtures.",
+    "Old portfolio v1 archives have no independent order-intention denominator or verified execution prefix when blocked.",
+    "Archived-block projection was exercised with controlled cases. The prior fixed portfolio recipes did not produce an authentic blocked archive in this acceptance.",
+    "The host invoked MCP directly without a model turn. Autonomous researcher judgment was not evaluated.",
+    "The upgrade exercise writes the existing workspace startup audit event; the research store is unchanged."
+  ],
+  "logs_sha256": {
+    "acceptance.json": "89a23f1cc87262496e0ef40847a66a4859ed106ebd877d7e688f6728f7f78d78",
+    "acceptance.log": "83d0443d34f1e4180232f8869ff6ed8197956ba9205fd60583833a98e9f5f210",
+    "adapter.stderr": "3d04f772738db816ba5276943844270d8fcd3db29345cb1c6e682191bc4aae31",
+    "app-server.json": "b93788c4123968f8df0f26ee162e7f4de57db3e79d2add82aa66e4e774b6618e",
+    "app-server.log": "e52f00657094ad123725b7f463802e5364db2fd9f3791c517f450160d997914b",
+    "build.log": "3881ef18746365d2a12262bf59af0e54f54d81d5906336478716d9e391a8d185",
+    "cargo-test.log": "ad5f025a460153a9d4e6a0bf264ad53ce49e3b31a0b3bc88033609e6f4d15e2b",
+    "compat.json": "44ce0f7f9331f559fb3e4f40894871049cea44d2a226fb7abf27b050a14e73f6",
+    "order-audit-mcp.stderr": "15aa03e809143027f82d310dd4eb105e627e91395c6133d07c635b6ab8e64fcd",
+    "proxy.log": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3",
+    "read-tools.stderr": "b0877be1a80eef41ed9a4148ec71c1bd93527c99017c589109be297bce2a9d53",
+    "role-config.stderr": "b3df6f4041c871532c129ab9195b4434c8fb921f84d2f0f7a18731ebd0fb0222",
+    "transitions.stderr": "799542ca834557b183e15a6ae3508a2ff51adf43e479aefd3e81b41708aa140d",
+    "execution-history.json": "18776d20657597395db144baa749e88cb5aa88cef2325b4a22d862df864d5dca"
+  },
+  "synthetic_only": true,
+  "research_validated": false,
+  "deployment_permitted": false
+}
