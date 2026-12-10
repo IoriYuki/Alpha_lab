@@ -62,6 +62,9 @@ model calls, paid APIs, data acquisition, formal Register writes or deployment.
 - In a trusted project MCP session, researcher and quant may call the two local synthetic
   diagnostics described in [the tool contract](docs/RESEARCH_TOOLS.md). For a blocked
   receipt, report the missing evidence. The Site workspace text runner has its own policy.
+- In a catalog-enabled project session, the researcher may read the explicitly granted
+  synthetic catalog. Keep the factor reference and source scope with the returned
+  evidence. A stored replay with missing returns cannot yield a performance claim.
 - For multi-period synthetic replays, bind each decision roster independently. Carry holdings
   and cash between decisions, and reconcile every fill to Qlib before reporting performance.
   Document the valuation times used for any drawdown statistic.

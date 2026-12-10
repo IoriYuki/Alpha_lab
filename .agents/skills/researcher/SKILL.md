@@ -19,5 +19,11 @@ For a project MCP task that explicitly requests a synthetic PIT evidence check, 
 `alphalab` / `research_pit_ic` with the supplied fixture. Preserve `blocked` and its
 reason if the roster, score or price evidence is incomplete. [Tool contract](../../../docs/RESEARCH_TOOLS.md)
 
+When assigned to review an authorized synthetic catalog, search for the factor first,
+then use its returned `factor_ref` to read its definition or stored evidence on a given
+day. Preserve missing values and the separate scopes of teaching and real-world evidence.
+If the catalog tools are unavailable, report that the session lacks a catalog connection.
+[Catalog contract](../../../docs/FACTOR_CATALOG.md)
+
 The role name is not a model selection. Native role files inherit the host model.
 The synthetic process backend is deterministic and does not execute this skill as an LLM.

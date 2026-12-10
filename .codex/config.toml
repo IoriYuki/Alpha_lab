@@ -13,7 +13,8 @@ hooks = true
 [mcp_servers.alphalab]
 command = "python3"
 args = ["-I", "-B", "integrations/research_mcp/server.py"]
-enabled_tools = ["research_pit_ic", "research_portfolio_replay"]
+enabled_tools = ["research_pit_ic", "research_portfolio_replay", "search_factors", "get_factor", "get_replay_evidence"]
+env_vars = ["CATALOG_URL", "CATALOG_READER_TOKEN"]
 startup_timeout_sec = 20
 tool_timeout_sec = 40
 

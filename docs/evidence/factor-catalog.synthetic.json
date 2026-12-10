@@ -1,0 +1,115 @@
+{
+  "milestone": "P0-B",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "SYNTHETIC ONLY",
+  "verification_date": "2026-12-10",
+  "timezone": "Asia/Shanghai",
+  "base_commit": "f26fbd38d5434c6528680f6859624c11bd68fe70",
+  "acceptance": "Passed for a local Site service and local project MCP client with explicit synthetic catalog grants.",
+  "reuse": [
+    "Existing Site factors/replays schema and migration",
+    "Existing Codex project MCP server and official MCP SDK",
+    "Unchanged Rust/Qlib tools"
+  ],
+  "source_sha256": {
+    "site/lib/factor-catalog.ts": "601ca068e27ad990645c1a58371f8484803653b5e5e463037ae4b36d3d76cba6",
+    "site/app/api/factor-catalog/route.ts": "d38445abf18f0f9517faa8458ddfd257a5c391fc4013a61d6270b37f6aef7534",
+    "integrations/research_mcp/server.py": "b70dc9394b7af3dcd80e43a2e7abb3f1d42a8947ce121b3bef6a47135e593c24",
+    "tests/test_catalog_mcp.py": "6fba5d46245c6eb6f635bba85b88e1f48174ffd68d870d6a4219c2887129b325",
+    "tests/catalog_fixture.mjs": "cb5d0375a142558a8e28930b0f2325f14a50491c864b04877dade6d880306c8e",
+    "tests/compiled_catalog_smoke.py": "d66bc65521ec08eb76a845e68f777224c910a093f94b7533d730f3006ad0296c",
+    "tests/test_catalog_transport.py": "d4dbfcd9cc0594a2f184ec5d1c9c24a5eab59d6b645739e3fb06696e9e09f4d0",
+    "tests/codex_mcp_smoke.py": "f8b3290e33b7d18a49494451da427bf38b58bb3288cc0a3be1d8e3139331d40c"
+  },
+  "software": {
+    "python": "3.12.14",
+    "mcp": "1.29.0",
+    "pydantic": "2.13.4",
+    "httpx": "0.28.1",
+    "codex": "codex-cli 0.172.0-alpha.2",
+    "node": "24.22.3",
+    "miniflare": "4.20260515.0",
+    "workerd": "1.20260515.1",
+    "esbuild": "0.28.0"
+  },
+  "catalog_integration": {
+    "command": "ALPHALAB_SITE_ROOT=/path/to/full/site python3 -I -B tests/test_catalog_mcp.py",
+    "tests_passed": 7,
+    "cases": [
+      "test_all_three_tools_match_real_d1_api_receipts",
+      "test_signed_pagination_binds_keyword_limit_subject_and_signing_key",
+      "test_capability_owner_foreign_catalog_and_forged_identity_are_isolated",
+      "test_invalid_arguments_missing_evidence_and_limits_fail_without_breaking_session",
+      "test_teaching_and_sparse_rows_never_create_returns_or_adoption",
+      "test_workerd_restart_reads_the_same_actual_persisted_d1_files",
+      "test_rate_limit_refuses_reads_without_changing_stored_data"
+    ],
+    "observations": {
+      "catalog_e2e": "real_workerd_persisted_d1",
+      "versions": {
+        "node": "24.22.3",
+        "miniflare": "4.20260515.0",
+        "workerd": "1.20260515.1",
+        "esbuild": "0.28.0"
+      },
+      "module_sha256": "601ca068e27ad990645c1a58371f8484803653b5e5e463037ae4b36d3d76cba6",
+      "migration_sha256": "b530592c4a9e3dd951ae86d6b8accb8f9694d4cb03f6d0a9e538d1122c24d29e",
+      "logical_data_sha256": "301c55da20461e902654c4ee2d039ccbb7b717391632ff9e38bbc6ac4b0503d0",
+      "persisted_sqlite_files": 4,
+      "stored_data_unchanged": true,
+      "sanitized_audit_events": 119,
+      "platform_identity_verified": false
+    }
+  },
+  "compiled_site": {
+    "command": "python3 -I -B tests/compiled_catalog_smoke.py /path/to/built/site",
+    "route": "/api/factor-catalog",
+    "anonymous_status": 401,
+    "caller_asserted_identity_status": 401,
+    "granted_reader_status": 200,
+    "tools_called_via_codex_app_server": [
+      "get_factor",
+      "get_replay_evidence",
+      "research_pit_ic",
+      "research_portfolio_replay",
+      "search_factors"
+    ],
+    "tools_called_without_catalog_configuration": [
+      "research_pit_ic",
+      "research_portfolio_replay"
+    ]
+  },
+  "regression": {
+    "python_suites_passed": {
+      "tests/test_catalog_mcp.py": 7,
+      "tests/test_catalog_transport.py": 4,
+      "tests/test_research_mcp.py": 7
+    },
+    "rust_tests_passed": 155,
+    "cargo_build_release_locked_offline": "passed",
+    "site_workspace_tests_passed": 22,
+    "site_bridge_contract_checks_passed": 15,
+    "site_build": "passed",
+    "catalog_eslint": "passed",
+    "full_typescript": {
+      "passed": false,
+      "baseline_diagnostics": 19,
+      "diagnostic_output_byte_identical_to_baseline": true
+    }
+  },
+  "site_baseline": {
+    "manifest": "docs/audit/p0-a/site-and-evidence.md",
+    "listed_files_checked": 15,
+    "matching": 15
+  },
+  "limits": {
+    "platform_login_verified": false,
+    "production_d1_accessed": false,
+    "site_deployed": false,
+    "research_model_turns": 0,
+    "real_research_executed": false,
+    "research_adoption": false,
+    "rate_limit_scope": "one worker isolate",
+    "stored_data_comparison": "logical row contents before reads and after restarting local workerd"
+  }
+}

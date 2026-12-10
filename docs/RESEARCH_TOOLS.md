@@ -1,8 +1,11 @@
 # Call AlphaLab's Qlib computations from an agent
 
-The project registers one local MCP server, `alphalab`. It exposes two operations
+The project registers one local MCP server, `alphalab`. By default it exposes two operations
 over stdio. A tool request passes through the same Rust input and evidence checks as a
 CLI request, then uses pinned Microsoft Qlib code for the calculation.
+
+An explicitly configured catalog adds three read-only tools to that session. They read
+persisted rows through the Site API. [Catalog configuration and result types](FACTOR_CATALOG.md)
 
 | MCP tool | Input documents | Bundled synthetic example |
 | --- | --- | --- |

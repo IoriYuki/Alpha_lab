@@ -4,6 +4,8 @@ Rust control plane and synthetic quantitative research tools. The portfolio repl
 
 Codex and other MCP clients can call `research_pit_ic` and `research_portfolio_replay` through the project-local stdio server. Each call returns the Rust receipt, including input hashes, evidence gaps and synthetic-only status. [Setup and tool contract](docs/RESEARCH_TOOLS.md)
 
+To read an authorized synthetic factor catalog, the same MCP server offers `search_factors`, `get_factor`, and `get_replay_evidence`. These tools query stored definitions and replay evidence through the Site's catalog endpoint. [Local catalog setup and acceptance](docs/FACTOR_CATALOG.md)
+
 ## Run the synthetic portfolio example
 
 Use Linux with GNU timeout, Rust 1.85 or later and the Python dependencies in workers/qlib_ic/requirements.txt.

@@ -1,5 +1,6 @@
 """Call both bundled synthetic examples through a local Codex App Server, without a model turn."""
 
+import argparse
 import asyncio
 import json
 import math
@@ -11,12 +12,17 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = {"research_pit_ic", "research_portfolio_replay"}
+CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
 
 
-async def verify(profile, project):
+async def verify(profile, project, catalog_fixture):
+    env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
+    if catalog_fixture:
+        for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
+            env[name] = os.environ[name]
     process = await asyncio.create_subprocess_exec(
         "codex", "app-server", "--listen", "stdio://",
-        cwd=project, env={"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]},
+        cwd=project, env=env,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         limit=1024 * 1024,
     )
@@ -56,16 +62,21 @@ async def verify(profile, project):
         thread = started["thread"]["id"]
         inventory = await request("mcpServerStatus/list", {"threadId": thread, "serverName": "alphalab"})
         servers = [s for s in inventory["data"] if s["name"] == "alphalab"]
-        if len(servers) != 1 or set(servers[0]["tools"]) != TOOLS:
+        expected = TOOLS | CATALOG_TOOLS if catalog_fixture else TOOLS
+        if len(servers) != 1 or set(servers[0]["tools"]) != expected:
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
-        receipts = {}
-        for tool in sorted(TOOLS):
+
+        async def call(tool, arguments):
             response = await request("mcpServer/tool/call", {
-                "threadId": thread, "server": "alphalab", "tool": tool, "arguments": {},
+                "threadId": thread, "server": "alphalab", "tool": tool, "arguments": arguments,
             })
             if response.get("isError"):
-                raise RuntimeError(f"{tool} failed: {response['content']}")
-            receipt = response["structuredContent"]
+                raise RuntimeError(f"{tool} returned an MCP error")
+            return response["structuredContent"]
+
+        receipts = {}
+        for tool in sorted(TOOLS):
+            receipt = await call(tool, {})
             assert receipt["status"] == "computed" and receipt["synthetic_only"] is True
             assert receipt["research_validated"] is False and receipt["deployment_permitted"] is False
             receipts[tool] = receipt
@@ -75,7 +86,16 @@ async def verify(profile, project):
         assert calc["periods"][0]["rank_ic"] == 1
         result = receipts["research_portfolio_replay"]["result"]
         assert result["ending_cash_minor"] == 2070 and math.isclose(result["max_drawdown"], 0.105)
-        print(json.dumps({"tools": sorted(TOOLS), "pearson_ic": calc["periods"][0]["pearson_ic"],
+        if catalog_fixture:
+            keyword, day = catalog_fixture
+            search = await call("search_factors", {"keyword": keyword})
+            ref = search["items"][0]["factor_ref"]
+            factor = await call("get_factor", {"factor_ref": ref})
+            replay = await call("get_replay_evidence", {"factor_ref": ref, "day": day})
+            assert search["catalog_id"] == factor["catalog_id"] == replay["catalog_id"]
+            assert factor["factor"]["factor_ref"] == ref
+            assert replay["evidence"]["factor_ref"] == ref and replay["evidence"]["day"] == day
+        print(json.dumps({"tools": sorted(expected), "pearson_ic": calc["periods"][0]["pearson_ic"],
                           "ending_cash_minor": result["ending_cash_minor"], "max_drawdown": result["max_drawdown"]}))
     finally:
         process.stdin.close()
@@ -87,6 +107,10 @@ async def verify(profile, project):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog-fixture", nargs=2, metavar=("KEYWORD", "DAY"),
+                        help="Also query an explicitly configured local synthetic catalog")
+    args = parser.parse_args()
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
         profile, project = Path(tmp) / "profile", Path(tmp) / "project"
@@ -102,7 +126,7 @@ def main():
         ]
         config += [f"{k} = {json.dumps(v)}" for k, v in registration.items()]
         (profile / "config.toml").write_text("\n".join(config) + "\n")
-        asyncio.run(verify(profile, project))
+        asyncio.run(verify(profile, project, args.catalog_fixture))
 
 
 if __name__ == "__main__":
