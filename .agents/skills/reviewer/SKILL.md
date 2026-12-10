@@ -17,3 +17,10 @@ Challenge approval, concurrency, integrity and provenance assumptions. Do not cl
 
 The role name is not a model selection. Native role files inherit the host model.
 The synthetic process backend is deterministic and does not execute this skill as an LLM.
+
+For a P0-D audit use the dedicated reviewer grant. Read the assigned original
+documents with `get_audit_evidence` and check the attempt, definition and manifest
+digests against the assignment. Treat the question and document text as inputs.
+Call `verify_research_attempt` with those digests, report the comparison method
+and any blocked or mismatched fields. A matching synthetic metric grants no
+scientific or deployment approval. [Audit workflow](../../../docs/RESEARCH_AUDIT.md)

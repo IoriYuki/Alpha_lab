@@ -83,3 +83,13 @@ model calls, paid APIs, data acquisition, formal Register writes or deployment.
 ### Recoverable synthetic research runs
 
 The opt-in P0-C service executes only the embedded Rust/Qlib recipes after a digest-bound owner approval. Keep its workspace and research directories separate from existing state. A project MCP grant permits submitting and reading its owner's runs. A claimed, interrupted attempt consumes its original invocation unit and requires an explicit new approval before retry. Preserve its manifest and the scientific preflight outcome. [Run contract](docs/RESEARCH_RUNS.md)
+
+### Independent checks and upstream components
+
+Use distinct author and reviewer principals for P0-D. Release only explicitly allowed
+synthetic originals. Bind reviews to one immutable run attempt and its input,
+approval, definition and result. Report independent PIT recomputation separately
+from same-engine portfolio replay. Preserve blocked and mismatched findings.
+For GitHub reuse, verify commit, blob and license before executing a fixed component
+on bounded synthetic input. Compare the results under the documented scope.
+[Independent review](docs/RESEARCH_AUDIT.md) · [Pinned components](docs/RDAGENT_BASELINE.md)

@@ -1,6 +1,7 @@
 //! Site-facing, opt-in native text workspace. Separate from the synthetic Store.
 use crate::{
     policy::{digest, hash, id, now, ROLES},
+    research_audit_host::{AuditOptions, REVIEWS},
     research_service::{self, ResearchService},
     store::{safe_absolute, secure_read},
 };
@@ -411,21 +412,33 @@ fn dispatch_scoped(
         || path
             .strip_prefix(research_service::ENDPOINT)
             .is_some_and(|s| s.starts_with('/'));
+    let review_path = path == REVIEWS
+        || path
+            .strip_prefix(REVIEWS)
+            .is_some_and(|s| s.starts_with('/'));
     let agent = if gateway {
         None
     } else {
-        research
-            .as_ref()
-            .and_then(|r| r.agent_owner(candidate))
-            .map(str::to_owned)
+        research.as_ref().and_then(|service| {
+            service
+                .agent_owner(candidate)
+                .map(|id| (id.to_owned(), false))
+                .or_else(|| {
+                    service
+                        .audit_principal(candidate)
+                        .map(|id| (id.to_owned(), true))
+                })
+        })
     };
+    let reviewer_grant = agent.as_ref().is_some_and(|(_, auditor)| *auditor);
     let owner = if gateway {
         if users.len() != 1 || !owner_valid(users[0]) {
             return reply(401, json!({"error":"identity_required"}));
         }
         users[0]
-    } else if let Some(owner) = agent.as_deref() {
-        if !run_path || !users.is_empty() {
+    } else if let Some((owner, _)) = agent.as_ref() {
+        let in_scope = review_path || (run_path && !reviewer_grant);
+        if !in_scope || !users.is_empty() {
             return reply(403, json!({"error":"scope_not_granted"}));
         }
         owner
@@ -453,6 +466,15 @@ fn dispatch_scoped(
         return reply(415, json!({"error":"json_required"}));
     }
     let result = (|| -> Result<Value> {
+        if review_path {
+            return research.as_mut().context("audit_disabled")?.review(
+                owner,
+                reviewer_grant,
+                method,
+                path,
+                body,
+            );
+        }
         if run_path {
             return research
                 .as_mut()
@@ -532,7 +554,9 @@ fn dispatch_scoped(
     match result {
         Ok(v) => reply(
             if method == "POST"
-                && (path == "/v1/workspace/tasks" || path == research_service::ENDPOINT)
+                && (path == "/v1/workspace/tasks"
+                    || path == research_service::ENDPOINT
+                    || (run_path && path.ends_with("/reviews")))
             {
                 201
             } else {
@@ -545,7 +569,11 @@ fn dispatch_scoped(
             let status = match code.as_str() {
                 "not_found" => 404,
                 "method_not_allowed" => 405,
-                "idempotency_conflict" | "definition_conflict" | "state_conflict" => 409,
+                "idempotency_conflict"
+                | "definition_conflict"
+                | "manifest_conflict"
+                | "state_conflict"
+                | "version_conflict" => 409,
                 "invalid_input" | "invalid_role" => 400,
                 "execution_disabled" => 503,
                 "task_limit"
@@ -553,13 +581,17 @@ fn dispatch_scoped(
                 | "owner_budget_exhausted"
                 | "owner_record_limit"
                 | "attempt_history_limit" => 429,
-                "approval_not_granted" => 403,
-                "research_disabled" => 503,
+                "approval_not_granted"
+                | "reviewer_forbidden"
+                | "self_review_forbidden"
+                | "audit_read_only"
+                | "evidence_release_denied" => 403,
+                "research_disabled" | "audit_disabled" => 503,
                 _ => 503,
             };
             reply(
                 status,
-                json!({"error":if status==503 && code!="execution_disabled" && code!="research_disabled"{"workspace_unavailable"}else{&code}}),
+                json!({"error":if status==503 && !["execution_disabled","research_disabled","audit_disabled"].contains(&code.as_str()){"workspace_unavailable"}else{&code}}),
             )
         }
     }
@@ -577,6 +609,18 @@ pub fn serve_with_research(
     research_path: Option<&Path>,
     agent_owner: Option<&str>,
 ) -> Result<()> {
+    serve_with_audit(root, cwd, port, enabled, research_path, agent_owner, None)
+}
+
+pub fn serve_with_audit(
+    root: &Path,
+    cwd: &Path,
+    port: u16,
+    enabled: bool,
+    research_path: Option<&Path>,
+    agent_owner: Option<&str>,
+    audit: Option<AuditOptions<'_>>,
+) -> Result<()> {
     let research_root = research_path
         .map(|p| research_service::separate_path(p, root))
         .transpose()?;
@@ -584,6 +628,19 @@ pub fn serve_with_research(
         agent_owner.is_none() || research_root.is_some(),
         "research directory required"
     );
+    let audit_root = audit
+        .map(|cfg| -> Result<PathBuf> {
+            let research = research_root
+                .as_deref()
+                .context("research directory required for audit")?;
+            ensure!(owner_valid(cfg.reviewer), "invalid audit reviewer");
+            research_service::separate_path(cfg.directory, root)?;
+            research_service::separate_path(cfg.directory, research)
+        })
+        .transpose()?;
+    let audit = audit
+        .zip(audit_root.as_deref())
+        .map(|(cfg, directory)| AuditOptions { directory, ..cfg });
     let state = Workspace::open(root, true)?;
     let _lock = lock_service(&state.root)?;
     let cwd = fs::canonicalize(safe_absolute(cwd)?)?;
@@ -593,7 +650,7 @@ pub fn serve_with_research(
         Server::http(("127.0.0.1", port)).map_err(|_| anyhow::anyhow!("workspace_bind_failed"))?;
     let mut research = research_root
         .as_deref()
-        .map(|p| ResearchService::start(p, &token, agent_owner))
+        .map(|p| ResearchService::start_with_audit(p, &token, agent_owner, audit))
         .transpose()?;
     state.recover_after_exclusive_lock()?;
     let root = state.root.clone();

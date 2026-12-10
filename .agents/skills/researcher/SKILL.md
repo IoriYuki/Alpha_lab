@@ -33,3 +33,8 @@ budget and an idempotency key. Retain the run ID and definition digest. On retry
 of a lost submission use the same key and exact request. Retrieve the outcome by
 ID, including prior failures and consumed units. Only the owner may approve a
 reviewed attempt through the Site. [Run contract](../../../docs/RESEARCH_RUNS.md)
+
+For independent review, nominate a distinct authorized principal for one frozen
+attempt. Keep its run ID, attempt number, definition and manifest digests. Resolve
+a conflict by rereading the intended version. Prior negative or interrupted
+attempts remain part of the evidence. [Audit workflow](../../../docs/RESEARCH_AUDIT.md)

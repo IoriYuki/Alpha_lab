@@ -1,9 +1,10 @@
-"""Local stdio MCP adapter for fixed replays, catalog reads, and synthetic runs."""
+"""Local stdio MCP adapter for fixed replays, catalog reads, runs, and audits."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import ipaddress
 import json
 import math
@@ -37,6 +38,8 @@ COMMAND_TIMEOUT = 30
 MAX_CONCURRENT_CALLS = 2
 LOOPBACK_TIMEOUT = 5
 MAX_LOOPBACK_BYTES = 512 * 1024
+MAX_AUDIT_WIRE_BYTES = 2 * 1024 * 1024
+MAX_AUDIT_ARCHIVE_BYTES = 512 * 1024
 CATALOG_FIELDS = {
     "search_factors": {"keyword", "limit", "cursor"},
     "get_factor": {"factor_ref"},
@@ -64,6 +67,20 @@ RUN_HTTP_ERRORS = {
     409: "Synthetic research submission conflicts with an existing definition.",
     429: "Synthetic research service quota or capacity exceeded.",
     503: "Synthetic research service unavailable.",
+}
+AUDIT_FIELDS = {
+    "get_audit_evidence": {"review_id"},
+    "verify_research_attempt": {"review_id", "definition_sha256", "manifest_sha256"},
+}
+REVIEWS_PATH = "/v1/workspace/research/reviews"
+AUDIT_HTTP_ERRORS = {
+    400: "Research audit rejected the input.",
+    401: "Research audit rejected the configured credential.",
+    403: "Research audit denied the configured grant.",
+    404: "Research audit assignment not_found.",
+    409: "Research audit evidence conflicts with the assigned review.",
+    429: "Research audit capacity exceeded.",
+    503: "Research audit is unavailable.",
 }
 LOOPBACK_ORIGIN = re.compile(
     r"https?://(?P<host>127(?:\.[0-9]{1,3}){3}|\[::1\])(?::(?P<port>[0-9]{1,5}))?"
@@ -104,6 +121,7 @@ CatalogHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 CatalogId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 CatalogTimestamp = Annotated[str, Field(max_length=64)]
 RunId = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{32}$")]
+AuditDigest = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{64}$")]
 RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"]
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
@@ -328,6 +346,132 @@ class ResearchRunReceipt(CatalogProjection):
     deployment_permitted: Literal[False]
 
 
+AuditPrincipal = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,200}$")]
+AuditAttempt = Annotated[int, Field(ge=1, le=30)]
+ArchiveText = Annotated[str, Field(min_length=1, max_length=MAX_AUDIT_ARCHIVE_BYTES)]
+
+
+class AuditOriginals(CatalogProjection):
+    definition: ArchiveText
+    manifest: ArchiveText
+    result: ArchiveText | None
+    approval: ArchiveText
+
+
+class AuditDefinition(ResearchDefinition):
+    question: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class AuditApproval(CatalogProjection):
+    run_id: RunId
+    owner: AuditPrincipal
+    attempt: AuditAttempt
+    retry_of: AuditAttempt | None
+    definition_sha256: CatalogHash
+    approved_at: RunCounter
+    expires_at: RunCounter
+
+
+class AuditEvidence(CatalogProjection):
+    definition: AuditDefinition
+    result: dict[str, Any] | None
+    manifest: ResearchManifest
+    approval: AuditApproval
+    original_bytes: AuditOriginals
+    definition_sha256: CatalogHash
+    manifest_sha256: CatalogHash
+    result_sha256: CatalogHash | None
+    approval_sha256: CatalogHash
+    input_sha256: CatalogHash
+
+
+class AuditDocument(CatalogProjection):
+    slot: Annotated[str, Field(min_length=1, max_length=16)]
+    source: Annotated[str, Field(min_length=1, max_length=160)]
+    embedded_source_sha256: CatalogHash
+    sha256: CatalogHash
+    bytes: Annotated[int, Field(ge=1, le=MAX_AUDIT_ARCHIVE_BYTES)]
+    encoding: Literal["utf-8"]
+    content: ArchiveText
+
+
+class AuditBinding(CatalogProjection):
+    schema_version: Literal[1]
+    policy_version: Literal["independent-audit-v1"]
+    review_id: RunId
+    author_principal: AuditPrincipal
+    reviewer_principal: AuditPrincipal
+    run_id: RunId
+    attempt: AuditAttempt
+    definition_sha256: CatalogHash
+    manifest_sha256: CatalogHash
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+class AuditAssignment(AuditBinding):
+    scope: Literal["synthetic_audit_assignment"]
+    input_sha256: CatalogHash
+    created_at: RunCounter
+
+
+AuditVerdict = Literal["matched", "mismatch", "blocked"]
+AuditMetricId = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,100}$")]
+
+
+class AuditMetricCheck(CatalogProjection):
+    id: AuditMetricId
+    status: AuditVerdict
+    expected: Any
+    observed: Any
+    message: Annotated[str, Field(max_length=512)]
+
+
+class AuditTolerance(CatalogProjection):
+    absolute: Literal[1e-12]
+    relative: Literal[1e-12]
+
+
+class AuditMetrics(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["synthetic_metric_audit"]
+    verifier_version: Literal["research-audit-metrics-v1"]
+    method: Literal["none", "independent_pit_oracle", "controlled_recomputation_same_engine"]
+    verdict: AuditVerdict
+    checks: Annotated[list[AuditMetricCheck], Field(min_length=1, max_length=64)]
+    verified_metrics: Annotated[list[AuditMetricId], Field(max_length=64)]
+    definition_sha256: CatalogHash
+    result_sha256: CatalogHash
+    numeric_tolerance: AuditTolerance
+    limitations: Annotated[list[Annotated[str, Field(max_length=512)]], Field(max_length=12)]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+class AuditVerification(AuditBinding):
+    scope: Literal["synthetic_independent_verification"]
+    assignment_sha256: CatalogHash
+    input_sha256: CatalogHash
+    approval_sha256: CatalogHash
+    verified_at: RunCounter
+    metrics: AuditMetrics
+
+
+class AuditReceipt(AuditBinding):
+    scope: Literal["synthetic_independent_audit"]
+    created_at: RunCounter
+    verified_at: RunCounter | None
+    status: Literal["assigned", "reviewed"]
+    verdict: AuditVerdict | None
+    assignment: AuditAssignment
+    assignment_sha256: CatalogHash
+    evidence: AuditEvidence
+    verification: AuditVerification | None
+    verification_sha256: CatalogHash | None
+
+
 class ReplayError(Exception):
     """A bounded input or execution error suitable for the MCP client."""
 
@@ -341,7 +485,10 @@ def tool_error(message: str) -> CallToolResult:
 
 
 class ResearchServer(FastMCP):
-    def __init__(self, catalog_enabled: bool = False, runs_enabled: bool = False) -> None:
+    def __init__(
+        self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
+        baseline_enabled: bool = False,
+    ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
         instructions = "Run fixed AlphaLab synthetic replays. Omit input to run the bundled fixture."
@@ -349,6 +496,10 @@ class ResearchServer(FastMCP):
             instructions += " Read definitions and stored replay evidence from the configured factor catalog."
         if runs_enabled:
             instructions += " Submit and read synthetic research runs. The owner approves each run separately."
+        if audit_enabled:
+            instructions += " Inspect assigned synthetic source documents before requesting a fixed independent verification."
+        if baseline_enabled:
+            instructions += " Compare the fixed synthetic fixture against a pinned upstream component."
         super().__init__(
             "alphalab-research",
             instructions=instructions,
@@ -357,6 +508,8 @@ class ResearchServer(FastMCP):
         self.calls = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
         self.catalog_enabled = catalog_enabled
         self.runs_enabled = runs_enabled
+        self.audit_enabled = audit_enabled
+        self.baseline_enabled = baseline_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -367,7 +520,14 @@ class ResearchServer(FastMCP):
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         catalog_fields = CATALOG_FIELDS.get(name) if self.catalog_enabled else None
         run_fields = RUN_FIELDS.get(name) if self.runs_enabled else None
-        if run_fields is not None:
+        audit_fields = AUDIT_FIELDS.get(name) if self.audit_enabled else None
+        if audit_fields is not None:
+            if arguments.keys() != audit_fields:
+                return tool_error("Supply exactly the declared research audit arguments.")
+        elif self.baseline_enabled and name == "compare_upstream_fixture":
+            if arguments:
+                return tool_error("The bundled upstream comparison takes no arguments.")
+        elif run_fields is not None:
             if arguments.keys() != run_fields:
                 return tool_error("Supply exactly the declared synthetic research arguments.")
         elif catalog_fields is not None:
@@ -378,12 +538,14 @@ class ResearchServer(FastMCP):
             if arguments.keys() - {"input"} or (data is not None and not isinstance(data, dict)):
                 return tool_error("Supply only the optional input object or null.")
         if self.calls.locked():
-            slots = "tool" if self.catalog_enabled or self.runs_enabled else "replay"
+            slots = "tool" if any((self.catalog_enabled, self.runs_enabled, self.audit_enabled, self.baseline_enabled)) else "replay"
             return tool_error(f"Both {slots} slots are busy. Retry after a call completes.")
         async with self.calls:
             try:
                 return await super().call_tool(name, arguments)
             except ToolError:
+                if audit_fields is not None:
+                    return tool_error("Invalid research audit arguments. Check the tool schema.")
                 if run_fields is not None:
                     return tool_error("Invalid synthetic research arguments. Check the tool schema.")
                 if catalog_fields is not None:
@@ -539,10 +701,13 @@ class LoopbackService:
         *,
         parameters: dict[str, str | int] | None = None,
         submission: dict[str, str | int] | None = None,
+        success_status: int | None = None,
+        response_limit: int = MAX_LOOPBACK_BYTES,
+        timeout_seconds: int = LOOPBACK_TIMEOUT,
     ) -> tuple[str, Any]:
         try:
-            async with asyncio.timeout(LOOPBACK_TIMEOUT):
-                async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+            async with asyncio.timeout(timeout_seconds):
+                async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout_seconds) as client:
                     async with client.stream(
                         method,
                         f"{self.origin}{path}",
@@ -554,7 +719,7 @@ class LoopbackService:
                             "Accept-Encoding": "identity",
                         },
                     ) as response:
-                        if response.status_code != (201 if method == "POST" else 200):
+                        if response.status_code != (success_status or (201 if method == "POST" else 200)):
                             raise LoopbackError(errors.get(
                                 response.status_code, f"{name} returned an unsuccessful response."
                             ))
@@ -562,8 +727,8 @@ class LoopbackService:
                             raise LoopbackError(f"{name} returned an unsupported response encoding.")
                         data = bytearray()
                         async for chunk in response.aiter_raw():
-                            if len(data) + len(chunk) > MAX_LOOPBACK_BYTES:
-                                raise LoopbackError(f"{name} response exceeded 512 KiB.")
+                            if len(data) + len(chunk) > response_limit:
+                                raise LoopbackError(f"{name} response exceeded {response_limit // 1024} KiB.")
                             data.extend(chunk)
         except (TimeoutError, httpx.TimeoutException):
             raise LoopbackError(f"{name} request timed out.") from None
@@ -612,6 +777,28 @@ class SyntheticRuns(LoopbackService):
                 "Synthetic research service", RUN_HTTP_ERRORS, submission=submission,
             )
             projection = project_run_receipt(receipt, submission, run_id)
+            return CallToolResult(
+                content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+                structuredContent=projection,
+            )
+        except LoopbackError as exc:
+            return tool_error(str(exc))
+
+
+class ResearchAudit(LoopbackService):
+    async def call(
+        self, review_id: str, verification: dict[str, str] | None = None,
+    ) -> CallToolResult:
+        try:
+            path = f"{REVIEWS_PATH}/{review_id}"
+            _, receipt = await self.receive(
+                "GET" if verification is None else "POST",
+                path if verification is None else path + "/verify",
+                "Research audit", AUDIT_HTTP_ERRORS, submission=verification, success_status=200,
+                response_limit=MAX_AUDIT_WIRE_BYTES,
+                timeout_seconds=COMMAND_TIMEOUT if verification is not None else LOOPBACK_TIMEOUT,
+            )
+            projection = project_audit_receipt(receipt, review_id, verification)
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
                 structuredContent=projection,
@@ -815,6 +1002,183 @@ def project_run_receipt(
     return projected
 
 
+def audit_schema_error() -> LoopbackError:
+    return LoopbackError("Research audit returned an unexpected or unbound response.")
+
+
+def archive_json(original: str) -> Any:
+    return json.loads(original, object_pairs_hook=unique_fields,
+                      parse_float=finite_number, parse_constant=finite_number)
+
+
+def utf8_sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def audit_metadata_sha256(value: Any) -> str:
+    # Assignment metadata and document descriptors contain no floating point numbers.
+    raw = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    return utf8_sha256(raw)
+
+
+def audit_wire_flags(value: dict[str, Any]) -> bool:
+    return (
+        type(value.get("schema_version")) is int
+        and value.get("synthetic_only") is True
+        and value.get("research_validated") is False
+        and value.get("deployment_permitted") is False
+    )
+
+
+def audit_binding(value: AuditBinding) -> tuple[str, ...]:
+    return (
+        value.review_id, value.author_principal, value.reviewer_principal, value.run_id,
+        str(value.attempt), value.definition_sha256, value.manifest_sha256, value.policy_version,
+    )
+
+
+def check_audit_archives(evidence: AuditEvidence, wire: dict[str, Any]) -> None:
+    total = 0
+    for field_name in ("definition", "manifest", "result", "approval"):
+        original = getattr(evidence.original_bytes, field_name)
+        expected_hash = getattr(evidence, field_name + "_sha256")
+        if original is None:
+            if expected_hash is not None or wire[field_name] is not None:
+                raise audit_schema_error()
+            continue
+        raw = original.encode("utf-8")
+        total += len(raw)
+        if (
+            total > MAX_AUDIT_ARCHIVE_BYTES
+            or utf8_sha256(raw) != expected_hash
+            or json.dumps(archive_json(original), sort_keys=True) != json.dumps(wire[field_name], sort_keys=True)
+        ):
+            raise audit_schema_error()
+
+
+def project_audit_documents(definition: AuditDefinition) -> list[dict[str, Any]]:
+    if definition.fixture == "portfolio_v1":
+        directory = "portfolio"
+        slots = {
+            "query": "synthetic_portfolio_replay", "roster1": "synthetic_full_roster",
+            "roster2": "synthetic_full_roster", "roster3": "synthetic_full_roster",
+            "scores": "synthetic_asof", "quotes": "synthetic_asof",
+        }
+    else:
+        directory = "pit-ic"
+        slots = {
+            "query": "synthetic_pit_ic", "roster": "synthetic_full_roster",
+            "scores": "synthetic_asof", "prices": "synthetic_asof",
+        }
+    documents = definition.inputs.get("documents")
+    if not isinstance(documents, list) or len(documents) != len(slots):
+        raise audit_schema_error()
+    output = []
+    for (slot, mode), item in zip(slots.items(), documents, strict=True):
+        document = AuditDocument.model_validate(item)
+        raw = document.content.encode("utf-8")
+        body = archive_json(document.content)
+        if (
+            document.slot != slot
+            or document.source != f"examples/research/{directory}/{slot}.synthetic.json"
+            or len(raw) != document.bytes
+            or utf8_sha256(raw) != document.sha256
+            or not isinstance(body, dict)
+            or type(body.get("schema_version")) is not int
+            or body["schema_version"] != 1
+            or body.get("mode") != mode
+            or ((definition.fixture != "pit_ic_late_v1" or slot not in {"query", "scores"})
+                and document.embedded_source_sha256 != document.sha256)
+        ):
+            raise audit_schema_error()
+        output.append(document.model_dump(exclude={"source"}))
+    if audit_metadata_sha256(documents) != definition.inputs.get("sha256"):
+        raise audit_schema_error()
+    return output
+
+
+def project_audit_receipt(
+    value: Any, review_id: str, verification: dict[str, str] | None,
+) -> dict[str, Any]:
+    try:
+        receipt = AuditReceipt.model_validate(value)
+        evidence = receipt.evidence
+        definition, manifest, approval = evidence.definition, evidence.manifest, evidence.approval
+        assignment = receipt.assignment
+        if (
+            receipt.review_id != review_id or receipt.author_principal == receipt.reviewer_principal
+            or not audit_wire_flags(value) or not audit_wire_flags(value["assignment"])
+            or audit_binding(assignment) != audit_binding(receipt)
+            or assignment.input_sha256 != evidence.input_sha256 or assignment.created_at != receipt.created_at
+            or audit_metadata_sha256(value["assignment"]) != receipt.assignment_sha256
+            or (verification is not None and (
+                receipt.status != "reviewed"
+                or receipt.definition_sha256 != verification["definition_sha256"]
+                or receipt.manifest_sha256 != verification["manifest_sha256"]
+            ))
+            or receipt.definition_sha256 != evidence.definition_sha256
+            or receipt.manifest_sha256 != evidence.manifest_sha256
+            or receipt.run_id != manifest.run_id or receipt.run_id != approval.run_id
+            or receipt.attempt != manifest.attempt or receipt.attempt != approval.attempt
+            or approval.owner != receipt.author_principal
+            or receipt.definition_sha256 != manifest.definition_sha256
+            or receipt.definition_sha256 != approval.definition_sha256
+            or evidence.approval_sha256 != manifest.approval_sha256
+            or evidence.result_sha256 != manifest.result_sha256
+            or not audit_wire_flags(value["evidence"]["definition"])
+            or not audit_wire_flags(value["evidence"]["manifest"])
+        ):
+            raise audit_schema_error()
+        verification_fields = (receipt.verification, receipt.verification_sha256, receipt.verified_at, receipt.verdict)
+        if (
+            receipt.status == "assigned" and any(item is not None for item in verification_fields)
+            or receipt.status == "reviewed" and (
+                any(item is None for item in verification_fields) or receipt.verified_at < receipt.created_at
+            )
+        ):
+            raise audit_schema_error()
+        check_audit_archives(evidence, value["evidence"])
+        documents = project_audit_documents(definition)
+        output = receipt.model_dump(exclude={"evidence", "verification"})
+        if receipt.verification is not None:
+            checked = receipt.verification
+            metrics = checked.metrics
+            if (
+                not audit_wire_flags(value["verification"]) or not audit_wire_flags(value["verification"]["metrics"])
+                or audit_binding(checked) != audit_binding(receipt)
+                or checked.assignment_sha256 != receipt.assignment_sha256
+                or checked.input_sha256 != evidence.input_sha256
+                or checked.approval_sha256 != evidence.approval_sha256
+                or checked.verified_at != receipt.verified_at
+                or metrics.verdict != receipt.verdict
+                or metrics.definition_sha256 != evidence.definition_sha256
+                or metrics.result_sha256 != (evidence.result_sha256 or utf8_sha256(b"null"))
+            ):
+                raise audit_schema_error()
+            checked_output = checked.model_dump(exclude={"metrics"})
+            checked_output["metrics"] = metrics.model_dump(exclude={"checks"})
+            # Full source documents are included separately. Summarize checks
+            # without duplicating potentially large expected/observed data.
+            checked_output["metrics"]["checks"] = [
+                check.model_dump(include={"id", "status", "message"}) for check in metrics.checks
+            ]
+            output["verification"] = checked_output
+        else:
+            output["verification"] = None
+        output["evidence"] = {
+            "fixture": definition.fixture,
+            "input_sha256": evidence.input_sha256,
+            "approval_sha256": evidence.approval_sha256,
+            "result_sha256": evidence.result_sha256,
+            "manifest": manifest.model_dump(),
+            "result": project_run_calculation(evidence.result, definition.fixture, manifest.status),
+            "documents": documents,
+        }
+        return output
+    except (ValidationError, UnicodeError, ValueError, RecursionError, KeyError, LoopbackError):
+        raise audit_schema_error() from None
+
+
 async def replay(
     binary: Path,
     name: str,
@@ -866,10 +1230,111 @@ async def replay(
         return tool_error("Could not read the bundled fixture, prepare scratch files, or start the configured Rust binary.")
 
 
+async def compare_upstream(binary: Path) -> CallToolResult:
+    adapter = ROOT / "integrations" / "rdagent_baseline" / "compare.py"
+    fixture = FIXTURES / "qlib" / "ic.synthetic.json"
+    message = "The pinned upstream fixture comparison could not produce a valid receipt."
+    try:
+        with TemporaryDirectory(prefix="alphalab-upstream-mcp-") as directory, fixture.open("rb") as source:
+            raw = source.read(MAX_QUERY_BYTES + 1)
+            if not raw or len(raw) > MAX_QUERY_BYTES:
+                raise ValueError("invalid bundled fixture size")
+            work = Path(directory)
+            query = work / "fixture.json"
+            write_document(query, raw)
+            with query.open("rb") as stdin:
+                code, stdout, _ = await run_process(
+                    [sys.executable, "-I", "-B", str(adapter), "--binary", str(binary)], work, stdin,
+                )
+        receipt = archive_json(stdout.decode("utf-8"))
+        projection = project_upstream_comparison(receipt, utf8_sha256(raw), code)
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+            structuredContent=projection,
+        )
+    except (ReplayError, OSError, UnicodeError, ValueError, RecursionError):
+        return tool_error(message)
+
+
+def project_upstream_comparison(receipt: Any, input_sha256: str, code: int) -> dict[str, Any]:
+    if (
+        not isinstance(receipt, dict) or not audit_wire_flags(receipt)
+        or receipt["schema_version"] != 1
+        or receipt.get("scope") != "synthetic_rdagent_pinned_qlib_ic_comparison"
+        or code not in (0, 1) or receipt.get("status") != ("matched" if code == 0 else "mismatched")
+        or receipt.get("input_sha256") != input_sha256
+        or receipt.get("full_rdagent_workflow_executed") is not False
+        or receipt.get("controlled_baseline_study") != "NOT_RUN"
+        or receipt.get("costs") != {"model_calls": 0, "paid_api_cost_usd": 0, "data_downloads": 0}
+    ):
+        raise ValueError("invalid comparison receipt")
+    source = receipt.get("source")
+    coverage = receipt.get("coverage")
+    periods = receipt.get("periods")
+    runtime = receipt.get("runtime")
+    tolerance = receipt.get("absolute_tolerance")
+    commits = ("rdagent_commit", "rdagent_qlib_pin", "current_qlib_commit")
+    hashes = ("extraction_sha256", "rdagent_coverage_extraction_sha256", "input_adapter_sha256", "current_worker_sha256")
+    coverage_counts = ("expected_rows", "candidate_rows", "expected_duplicate_rows", "candidate_duplicate_rows",
+                       "missing_keys", "extra_keys")
+    if (
+        not isinstance(source, dict) or source.get("shared_upstream_blob") is not True or source.get("license") != "MIT"
+        or not all(isinstance(source.get(name), str) and re.fullmatch(r"[0-9a-f]{40}", source[name]) for name in commits)
+        or not all(isinstance(source.get(name), str) and HEX_DIGEST.fullmatch(source[name]) for name in hashes)
+        or not isinstance(coverage, dict) or coverage.get("exact_unique_roster_match") is not True
+        or coverage.get("component") != "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator"
+        or type(coverage.get("rdagent_index_jaccard")) not in (int, float) or coverage["rdagent_index_jaccard"] != 1
+        or not all(type(coverage.get(name)) is int and coverage[name] >= 0 for name in coverage_counts)
+        or not 0 < coverage["expected_rows"] == coverage["candidate_rows"]
+        or any(coverage[name] for name in coverage_counts[2:])
+        or not isinstance(periods, list) or not 1 <= len(periods) <= 32
+        or not isinstance(runtime, dict) or set(runtime) != {"python", "numpy", "pandas", "scipy"}
+        or not all(isinstance(version, str) and re.fullmatch(r"[0-9A-Za-z.+_-]{1,40}", version) for version in runtime.values())
+        or type(tolerance) not in (int, float) or not 0 < tolerance < 1
+    ):
+        raise ValueError("invalid comparison lineage")
+    numeric_fields = ("decision_utc_s", "label_end_utc_s", "sample_size")
+    metrics = ("pearson_ic", "rank_ic")
+    detailed = []
+    for period in periods:
+        if not isinstance(period, dict) or not all(type(period.get(key)) is int and period[key] >= 0 for key in numeric_fields):
+            raise ValueError("invalid comparison period")
+        parsed = {key: period[key] for key in numeric_fields}
+        for key in metrics:
+            pair = period.get(key)
+            if not isinstance(pair, dict) or set(pair) != {"baseline", "current", "absolute_difference"} or not all(
+                type(number) in (int, float) and math.isfinite(number) for number in pair.values()
+            ):
+                raise ValueError("invalid comparison metric")
+            if pair["absolute_difference"] != abs(pair["baseline"] - pair["current"]):
+                raise ValueError("invalid comparison delta")
+            parsed[key] = pair
+        detailed.append(parsed)
+    matched = all(period[key]["absolute_difference"] <= tolerance for period in detailed for key in metrics)
+    if matched != (code == 0) or sum(period["sample_size"] for period in detailed) != coverage["candidate_rows"]:
+        raise ValueError("invalid comparison summary")
+    fields = (
+        "schema_version", "scope", "status", "input_sha256", "runtime", "absolute_tolerance",
+        "full_rdagent_workflow_executed", "controlled_baseline_study", "costs",
+        "synthetic_only", "research_validated", "deployment_permitted",
+    )
+    return {
+        **{name: receipt[name] for name in fields},
+        "source": {name: source[name] for name in (*commits, *hashes, "shared_upstream_blob", "license")},
+        "coverage": {name: coverage[name] for name in (*coverage_counts, "component",
+                     "exact_unique_roster_match", "rdagent_index_jaccard")},
+        "periods": detailed,
+    }
+
+
 def build_server(
     binary: Path, catalog: FactorCatalog | None = None, runs: SyntheticRuns | None = None,
+    audit: ResearchAudit | None = None, baseline_enabled: bool = False,
 ) -> ResearchServer:
-    server = ResearchServer(catalog_enabled=catalog is not None, runs_enabled=runs is not None)
+    server = ResearchServer(
+        catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
+        baseline_enabled=baseline_enabled,
+    )
 
     @server.tool(annotations=READ_ONLY)
     async def research_pit_ic(input: PitIcInput | None = None) -> CallToolResult:
@@ -947,6 +1412,27 @@ def build_server(
             """Read a synthetic research run and its available evidence."""
             return await runs.call(run_id=run_id)
 
+    if audit is not None:
+        @server.tool(annotations=READ_ONLY)
+        async def get_audit_evidence(review_id: RunId) -> CallToolResult:
+            """Read the assigned review's archived synthetic source and immutable evidence."""
+            return await audit.call(review_id)
+
+        @server.tool(annotations=SUBMIT_RUN)
+        async def verify_research_attempt(
+            review_id: RunId, definition_sha256: AuditDigest, manifest_sha256: AuditDigest,
+        ) -> CallToolResult:
+            """Request the immutable deterministic check for the assigned archived attempt."""
+            return await audit.call(review_id, {
+                "definition_sha256": definition_sha256, "manifest_sha256": manifest_sha256,
+            })
+
+    if baseline_enabled:
+        @server.tool(annotations=READ_ONLY)
+        async def compare_upstream_fixture() -> CallToolResult:
+            """Compare one bundled synthetic fixture with pinned RD-Agent/Qlib components."""
+            return await compare_upstream(binary)
+
     return server
 
 
@@ -974,7 +1460,18 @@ def main() -> None:
     except LoopbackError as exc:
         print(str(exc), file=sys.stderr)
         runs = None
-    build_server(binary, catalog, runs).run(transport="stdio")
+    try:
+        audit = ResearchAudit.configured(
+            "Research audit tools", "RESEARCH_AUDIT_URL", "RESEARCH_AUDITOR_TOKEN", HEX_DIGEST,
+        )
+    except LoopbackError as exc:
+        print(str(exc), file=sys.stderr)
+        audit = None
+    baseline_enabled = (
+        os.environ.get("ALPHALAB_BASELINE_TOOLS") == "1"
+        and (ROOT / "integrations" / "rdagent_baseline" / "compare.py").is_file()
+    )
+    build_server(binary, catalog, runs, audit, baseline_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

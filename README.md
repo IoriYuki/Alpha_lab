@@ -21,3 +21,5 @@ target/release/alpha-lab research-portfolio-replay --roster "$p/roster1.syntheti
 The research fixtures and receipts in this snapshot cover synthetic engineering checks. Store private runtime data and credentials separately.
 
 Use the [recoverable synthetic research run](docs/RESEARCH_RUNS.md) to submit a fixed Rust/Qlib calculation, approve its budget, and recover its stored evidence and attempt history by ID.
+
+The [independent review workflow](docs/RESEARCH_AUDIT.md) can run entirely from the Rust backend and a dedicated reviewer MCP session. The [pinned RD-Agent/Qlib adapter](docs/RDAGENT_BASELINE.md) runs a local component comparison with synthetic inputs.

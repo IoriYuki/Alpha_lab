@@ -1,0 +1,5 @@
+# Verbatim upstream bytes are part of the offline provenance check.
+third_party/rdagent/qlib.Dockerfile -text whitespace=-blank-at-eol
+third_party/rdagent/eva_utils.py -text
+third_party/qlib/LICENSE -text
+third_party/qlib/qlib/contrib/eva/alpha.py -text

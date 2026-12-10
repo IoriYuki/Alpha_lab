@@ -134,6 +134,15 @@ enum Action {
         /// Issue or reuse a submit/read-only research grant bound to this owner.
         #[arg(long, requires = "research_state")]
         research_agent_owner: Option<String>,
+        /// Separate archive for scope-limited independent reviews of synthetic attempts.
+        #[arg(long,requires_all=["research_state","audit_reviewer"])]
+        audit_state: Option<PathBuf>,
+        /// Principal named in the dedicated reviewer grant.
+        #[arg(long, requires = "audit_state")]
+        audit_reviewer: Option<String>,
+        /// Read existing review evidence without accepting assignments or verification writes.
+        #[arg(long, requires = "audit_state")]
+        audit_read_only: bool,
     },
     #[command(hide = true)]
     Worker,
@@ -220,14 +229,25 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             enable_execution,
             ref research_state,
             ref research_agent_owner,
+            ref audit_state,
+            ref audit_reviewer,
+            audit_read_only,
         } => {
-            alpha_lab::workspace::serve_with_research(
+            let audit = audit_state.as_deref().zip(audit_reviewer.as_deref()).map(
+                |(directory, reviewer)| alpha_lab::AuditOptions {
+                    directory,
+                    reviewer,
+                    read_only: audit_read_only,
+                },
+            );
+            alpha_lab::workspace::serve_with_audit(
                 directory,
                 cwd,
                 port,
                 enable_execution,
                 research_state.as_deref(),
                 research_agent_owner.as_deref(),
+                audit,
             )?;
             return Ok(None);
         }

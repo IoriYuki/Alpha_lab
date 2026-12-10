@@ -85,3 +85,31 @@ The Site workspace text runner continues to enforce its existing tool-use policy
 The receipt records the scope and versions actually tested. [Verification receipt](evidence/research-mcp.synthetic.json)
 
 An optional owner-scoped grant adds `submit_research` and `get_run_status` for persisted synthetic runs. The user reviews the definition and approves attempts in the research workspace. [Recoverable runs](RESEARCH_RUNS.md)
+
+## Inspect an assigned synthetic audit
+
+For a reviewer session, set `RESEARCH_AUDIT_URL` to the Rust service's bare numeric
+loopback origin and supply its dedicated `RESEARCH_AUDITOR_TOKEN`. The service binds
+the credential to the reviewer and checks assignment. Keep this credential in the
+reviewer's host configuration. If either setting is absent or invalid, the audit
+tools stay unavailable. The other MCP tools retain their own configuration.
+
+1. Call `get_audit_evidence` with the assigned `review_id` and examine the returned
+   archived synthetic documents and their digests.
+2. Call `verify_research_attempt` with the same `review_id`, `definition_sha256`
+   and `manifest_sha256`. The backend verifies the bound attempt and supplies the
+   immutable outcome. A completed check has `status: reviewed`. Its `verdict` can
+   be `matched`, `mismatch` or `blocked`. Repeat the same request to read the
+   recorded check.
+
+The tools accept no role, actor, local path, external URL, or free-text verdict.
+The outcome concerns the archived synthetic attempt and grants no research,
+adoption, Register or deployment permission.
+
+Set `ALPHALAB_BASELINE_TOOLS=1` to expose `compare_upstream_fixture` when the
+pinned comparison adapter is present. It runs the fixed bundled synthetic IC
+fixture and returns coefficient differences, source bindings and zero model and
+paid API costs. The call takes no inputs. Both calculation paths share the
+same pinned upstream Qlib implementation. The tool reports component agreement
+and an RD-Agent coverage check. A full RD-Agent workflow and a controlled
+baseline study remain unrun.

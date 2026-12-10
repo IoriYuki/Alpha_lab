@@ -6,6 +6,8 @@ This protocol defines a future study. It reports no results, chosen significance
 power calculation, investment suitability or deployment permission. Synthetic preflight
 tests in the current increment cannot satisfy this protocol.
 
+The [RD-Agent/Qlib component comparison](RDAGENT_BASELINE.md) checks an overlapping IC function and a pinned factor evaluator on the same synthetic inputs. A full, budget-matched discovery study remains open.
+
 ## Comparators and compatibility
 
 The primary baseline is **unmodified RD-Agent plus its compatible Qlib**, using RD-Agent

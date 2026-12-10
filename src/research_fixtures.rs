@@ -141,6 +141,33 @@ fn recipe(fixture: &str) -> Result<Recipe> {
     Ok(result)
 }
 
+/// Only the named, bundled synthetic documents may leave the run ledger as audit originals.
+/// Compare their complete byte-bearing descriptors, independently of any stored scope label.
+pub(crate) fn check_audit_inputs(definition: &Value) -> Result<()> {
+    let deny = "evidence_release_denied";
+    ensure!(
+        definition["schema_version"] == 1
+            && definition["scope"] == "synthetic_research_recipe"
+            && definition["provenance"] == PROVENANCE
+            && definition["synthetic_only"] == true
+            && definition["research_validated"] == false
+            && definition["deployment_permitted"] == false,
+        "{deny}"
+    );
+    let fixture = definition["fixture"].as_str().context(deny)?;
+    let permitted = recipe(fixture).map_err(|_| anyhow::anyhow!(deny))?;
+    let docs = json!(permitted
+        .documents
+        .iter()
+        .map(Document::manifest)
+        .collect::<Vec<_>>());
+    ensure!(
+        definition["inputs"] == json!({"sha256":policy::digest(&docs),"documents":docs}),
+        "{deny}"
+    );
+    Ok(())
+}
+
 fn executable_identity() -> Result<Value> {
     if let Some(value) = EXECUTABLE.get() {
         return Ok(value.clone());
@@ -367,6 +394,25 @@ pub fn execute(frozen: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_release_requires_identical_registered_originals() {
+        let mut def = definition("Synthetic input release", "pit_ic_v1", 1).unwrap();
+        check_audit_inputs(&def).unwrap();
+        let doc = &mut def["inputs"]["documents"][1];
+        let replacement = "unlicensed row with a new self-consistent digest";
+        doc["content"] = json!(replacement);
+        doc["sha256"] = json!(policy::hash(replacement.as_bytes()));
+        doc["bytes"] = json!(replacement.len());
+        def["inputs"]["sha256"] = json!(policy::digest(&def["inputs"]["documents"]));
+        assert_eq!(
+            check_audit_inputs(&def).unwrap_err().to_string(),
+            "evidence_release_denied"
+        );
+        let mut unknown = definition("Scope", "portfolio_v1", 1).unwrap();
+        unknown["fixture"] = json!("market_data");
+        assert!(check_audit_inputs(&unknown).is_err());
+    }
 
     #[test]
     fn frozen_manifest_round_trips_and_preserves_unknown_scientific_gates() {

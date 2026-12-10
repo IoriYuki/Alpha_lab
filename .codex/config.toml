@@ -13,8 +13,8 @@ hooks = true
 [mcp_servers.alphalab]
 command = "python3"
 args = ["-I", "-B", "integrations/research_mcp/server.py"]
-enabled_tools = ["research_pit_ic", "research_portfolio_replay", "search_factors", "get_factor", "get_replay_evidence", "submit_research", "get_run_status"]
-env_vars = ["CATALOG_URL", "CATALOG_READER_TOKEN", "SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN"]
+enabled_tools = ["research_pit_ic", "research_portfolio_replay", "search_factors", "get_factor", "get_replay_evidence", "submit_research", "get_run_status", "get_audit_evidence", "verify_research_attempt", "compare_upstream_fixture"]
+env_vars = ["CATALOG_URL", "CATALOG_READER_TOKEN", "SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN", "RESEARCH_AUDIT_URL", "RESEARCH_AUDITOR_TOKEN", "ALPHALAB_BASELINE_TOOLS"]
 startup_timeout_sec = 20
 tool_timeout_sec = 40
 

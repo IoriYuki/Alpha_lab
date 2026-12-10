@@ -1,6 +1,7 @@
 //! Opt-in host for a separate, local synthetic research-run ledger.
 use crate::{
     policy::{hash, id},
+    research_audit_host::{AuditHost, AuditOptions, REVIEWS},
     research_runs,
     store::{safe_absolute, secure_read},
     workspace::{owner_valid, valid_id, write_new},
@@ -35,6 +36,7 @@ struct AgentGrant {
 }
 
 pub(crate) struct ResearchService {
+    audit: Option<AuditHost>,
     db: Connection,
     grant: Option<AgentGrant>,
     wake: Option<SyncSender<()>>,
@@ -43,14 +45,8 @@ pub(crate) struct ResearchService {
     _directory_lock: File,
 }
 
-fn check_files(root: &Path) -> Result<()> {
-    for name in [
-        DATABASE,
-        "runs.sqlite3-journal",
-        "runs.sqlite3-wal",
-        "runs.sqlite3-shm",
-        GRANT,
-    ] {
+pub(crate) fn check_regular_files(root: &Path, names: &[&str]) -> Result<()> {
+    for name in names {
         let path = safe_absolute(&root.join(name))?;
         match fs::symlink_metadata(path) {
             Ok(metadata) => ensure!(
@@ -65,7 +61,16 @@ fn check_files(root: &Path) -> Result<()> {
 }
 
 fn connect(root: &Path) -> Result<Connection> {
-    check_files(root)?;
+    check_regular_files(
+        root,
+        &[
+            DATABASE,
+            "runs.sqlite3-journal",
+            "runs.sqlite3-wal",
+            "runs.sqlite3-shm",
+            GRANT,
+        ],
+    )?;
     let db = Connection::open_with_flags(
         root.join(DATABASE),
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -95,7 +100,10 @@ pub(crate) fn separate_path(directory: &Path, workspace: &Path) -> Result<PathBu
         if ["state-format.json", "workspace-format.json"]
             .iter()
             .any(|f| ancestor.join(f).exists())
-            || (ancestor != root && ancestor.join("research-run-format.json").exists())
+            || (ancestor != root
+                && ["research-run-format.json", "audit-format.json"]
+                    .iter()
+                    .any(|name| ancestor.join(name).exists()))
         {
             bail!("isolated research state required");
         }
@@ -103,7 +111,7 @@ pub(crate) fn separate_path(directory: &Path, workspace: &Path) -> Result<PathBu
     Ok(root)
 }
 
-fn request_object<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T> {
+pub(crate) fn request_object<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T> {
     ensure!(
         body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{'),
         "invalid_input"
@@ -134,29 +142,39 @@ fn explicit_attempt<'de, D: Deserializer<'de>>(
     u64::deserialize(value).map(Some)
 }
 
+pub(crate) fn lock_directory(root: &Path) -> Result<File> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)?;
+    let lock = File::open(root)?;
+    ensure!(
+        lock.metadata()?.is_dir(),
+        "research state directory required"
+    );
+    ensure!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
+        "research state already served"
+    );
+    Ok(lock)
+}
+
 impl ResearchService {
-    pub(crate) fn start(
+    #[cfg(test)]
+    fn start(root: &Path, workspace_token: &str, agent_owner: Option<&str>) -> Result<Self> {
+        Self::start_with_audit(root, workspace_token, agent_owner, None)
+    }
+    pub(crate) fn start_with_audit(
         root: &Path,
         workspace_token: &str,
         agent_owner: Option<&str>,
+        options: Option<AuditOptions<'_>>,
     ) -> Result<Self> {
         ensure!(
             agent_owner.is_none_or(owner_valid),
             "invalid research agent owner"
         );
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(root)?;
-        let lock = File::open(root)?;
-        ensure!(
-            lock.metadata()?.is_dir(),
-            "research state directory required"
-        );
-        ensure!(
-            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
-            "research state already served"
-        );
+        let lock = lock_directory(root)?;
         let marker_path = root.join("research-run-format.json");
         let fresh = !marker_path.exists();
         let gateway = hash(workspace_token.as_bytes());
@@ -225,6 +243,7 @@ impl ResearchService {
         } else {
             None
         };
+        let audit = options.map(|cfg| AuditHost::open(cfg, root)).transpose()?;
         research_runs::recover(&mut db)?;
         let mut worker_db = connect(root)?;
         let (wake, receiver) = mpsc::sync_channel(1);
@@ -238,6 +257,7 @@ impl ResearchService {
             }
         });
         Ok(Self {
+            audit,
             db,
             grant,
             wake: Some(wake),
@@ -257,6 +277,28 @@ impl ResearchService {
                 )
             })
             .map(|g| g.owner.as_str())
+    }
+
+    pub(crate) fn audit_principal(&self, candidate: &str) -> Option<&str> {
+        self.audit.as_ref()?.principal(candidate)
+    }
+
+    pub(crate) fn review(
+        &mut self,
+        owner: &str,
+        reviewer_grant: bool,
+        method: &str,
+        path: &str,
+        body: &[u8],
+    ) -> Result<Value> {
+        ensure!(path.starts_with(REVIEWS), "not_found");
+        self.audit.as_mut().context("audit_disabled")?.review(
+            owner,
+            reviewer_grant,
+            method,
+            path,
+            body,
+        )
     }
 
     pub(crate) fn request(
@@ -286,6 +328,13 @@ impl ResearchService {
                 ensure!(method == "GET", "method_not_allowed");
                 ensure!(body.is_empty(), "invalid_input");
                 research_runs::status(&self.db, owner, id)
+            }
+            (Some("reviews"), None) => {
+                ensure!(method == "POST", "method_not_allowed");
+                self.audit
+                    .as_mut()
+                    .context("audit_disabled")?
+                    .assign(owner, id, body)
             }
             (Some("approve"), None) => {
                 ensure!(!limited, "approval_not_granted");

@@ -1,0 +1,690 @@
+{
+  "milestone": "P0-D synthetic independent audit and executable GitHub component integration",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "synthetic_only": true,
+  "observed_at": "2026-12-10T12:55:07+08:00",
+  "starting_commit": "c9390489f4971653026ffca676a0b87f1b85f195",
+  "branch": "feature/research-mcp",
+  "guidance": {
+    "file": "AlphaLab_MCP_Agent_Architecture_Handoff_v0.1.md",
+    "sha256": "3c066abd77b0e8332671b81c0e93e13f4e368c741cebdd9296e88355c3217625"
+  },
+  "runtime": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "release_binary_sha256": "8c06752c7149200e193ce0293729a570d08156f426fa3e3ce7c245a2d1cda351",
+    "codex_cli": "codex-cli 0.172.0-alpha.2",
+    "mcp_python": "1.29.0",
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "pandas": "2.2.3",
+    "scipy": "1.17.0"
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 188,
+    "failed": 0,
+    "ignored": 0,
+    "log_sha256": "906cb33f2f5ed084c51b386eca106b611d6defc06fa757081b54f7f29b4bbe4c"
+  },
+  "python": {
+    "passed": 42,
+    "suites": [
+      {
+        "name": "p0d_http_and_deterministic_negative_evals",
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 12.07,
+        "log_sha256": "ac2ae451ef2fba5254ef2ea41a999a7d460f874b1cb327ac5fd76ab2151eafe6"
+      },
+      {
+        "name": "reviewer_mcp_sdk_and_pinned_component_tool",
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 9.439,
+        "log_sha256": "39907456c3c4ab3d70f3cc7f63bba7a6b775bc8c5bbad6977ed4882bc1f27d54"
+      },
+      {
+        "name": "upstream_provenance_coverage_compatibility",
+        "command": "python3 -I -B tests/test_rdagent_baseline.py",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 3.669,
+        "log_sha256": "da61015894f5a56f775c51834e5d6bb1b931571299737b361f107afd1159ce29"
+      },
+      {
+        "name": "existing_mcp_compute_tools",
+        "command": "python3 -I -B tests/test_research_mcp.py",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 18.202,
+        "log_sha256": "82f0c1d4622d11671c363e71cb00ec4dfe69510f7f3fd9c687aabfa9495fa3f5"
+      },
+      {
+        "name": "existing_run_http",
+        "command": "python3 -I -B tests/research_runs_http.py",
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 6.27,
+        "log_sha256": "023031abbfe03e1612f9502cd4d99842953d329a8b49122703dc549c58d56e18"
+      },
+      {
+        "name": "existing_loopback_transport",
+        "command": "python3 -I -B tests/test_catalog_transport.py",
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 5.519,
+        "log_sha256": "d3ecbc636d191613d3c9cda41288624229e4b99df4418b7c71ba3aaa06a06272"
+      },
+      {
+        "name": "existing_run_mcp_contracts",
+        "command": "python3 -I -B tests/test_research_run_tools.py",
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "seconds": 5.739,
+        "log_sha256": "7d761ebf51d160bad5c12d228733cf9f8fa076150534c4899090a2c999054d6e"
+      }
+    ]
+  },
+  "codex_app_server": {
+    "transport": "local stdio with a temporary profile, disposable Rust HTTP service and reviewer-only grant",
+    "command": "python3 -I -B tests/codex_mcp_smoke.py --baseline --audit-fixture <assigned-id> <definition-sha> <manifest-sha>",
+    "default_inventory": {
+      "tools": [
+        "research_pit_ic",
+        "research_portfolio_replay"
+      ],
+      "pearson_ic": 0.9607689228305228,
+      "ending_cash_minor": 2070,
+      "max_drawdown": 0.105
+    },
+    "reviewer_inventory_and_actual_calls": {
+      "tools": [
+        "compare_upstream_fixture",
+        "get_audit_evidence",
+        "research_pit_ic",
+        "research_portfolio_replay",
+        "verify_research_attempt"
+      ],
+      "audit_verdict": "matched",
+      "review_status": "reviewed",
+      "component_comparison": "matched",
+      "pearson_ic": 0.9607689228305228,
+      "ending_cash_minor": 2070,
+      "max_drawdown": 0.105
+    },
+    "model_turns": 0
+  },
+  "example_pit_review": {
+    "review_id": "76303422c2d14b55a9ad9945c5293283",
+    "attempt": 1,
+    "status": "reviewed",
+    "verdict": "matched",
+    "definition_sha256": "cefee5b02a89113a4c18d1830b313a8533d7fd70402fd8ddd965383fdcdef893",
+    "manifest_sha256": "66ff5122d0ec0db0e51a825a83cd4b9f07e188cb0f12210a7dc5f8bbe99325ee",
+    "verification_sha256": "fff5f624161b85c582f3527ed583d56fb5d0e6c5c7e5a1f4cf4227eeb288861e",
+    "verification": {
+      "approval_sha256": "e169db246fc329e5d05b0c903f58a70e384d90f21b523302033bc46d433661a7",
+      "assignment_sha256": "d23d4da7f7695cb945c94ccce64ce03fbd6d9faf9d55dff10f8a3d8109da24ac",
+      "attempt": 1,
+      "author_principal": "audit-http-author",
+      "definition_sha256": "cefee5b02a89113a4c18d1830b313a8533d7fd70402fd8ddd965383fdcdef893",
+      "deployment_permitted": false,
+      "input_sha256": "b13f5e18843083aacd41aa431331883cea8c1d2c11ca39f95cd3be7c8b5085ac",
+      "manifest_sha256": "66ff5122d0ec0db0e51a825a83cd4b9f07e188cb0f12210a7dc5f8bbe99325ee",
+      "metrics": {
+        "checks": [
+          {
+            "expected": true,
+            "id": "frozen_input_contract",
+            "message": "Exact recognized embedded sources and the archived manifest, question, budget and policy cross-bindings checked.",
+            "observed": true,
+            "status": "matched"
+          },
+          {
+            "expected": 1,
+            "id": "receipt_schema_version",
+            "message": "Only the version 1 calculator receipt contract is supported.",
+            "observed": 1,
+            "status": "matched"
+          },
+          {
+            "expected": true,
+            "id": "synthetic_only",
+            "message": "The calculator cannot promote synthetic results to research validation or deployment rights.",
+            "observed": true,
+            "status": "matched"
+          },
+          {
+            "expected": false,
+            "id": "research_validated",
+            "message": "The calculator cannot promote synthetic results to research validation or deployment rights.",
+            "observed": false,
+            "status": "matched"
+          },
+          {
+            "expected": false,
+            "id": "deployment_permitted",
+            "message": "The calculator cannot promote synthetic results to research validation or deployment rights.",
+            "observed": false,
+            "status": "matched"
+          },
+          {
+            "expected": true,
+            "id": "raw_input_bindings_and_roster",
+            "message": "Original raw digests, source namespaces, complete historical membership and two-clock roster availability checked.",
+            "observed": true,
+            "status": "matched"
+          },
+          {
+            "expected": "synthetic_pit_ic",
+            "id": "receipt_scope",
+            "message": "Receipt must retain the pinned calculator scope.",
+            "observed": "synthetic_pit_ic",
+            "status": "matched"
+          },
+          {
+            "expected": "pit-ic-total-return-index-v1",
+            "id": "calculator_policy",
+            "message": "Only the recognized v1 return policy is covered.",
+            "observed": "pit-ic-total-return-index-v1",
+            "status": "matched"
+          },
+          {
+            "expected": "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b",
+            "id": "query_sha256",
+            "message": "Query binding comes from original query bytes.",
+            "observed": "308c2a1f4658aa4fad6a2926617a73fb26e38a2a20bd9879094ce10db030ec9b",
+            "status": "matched"
+          },
+          {
+            "expected": {
+              "decision_utc_s": 300,
+              "evaluation_utc_s": 500,
+              "label_end_utc_s": 400,
+              "mode": "synthetic_pit_ic",
+              "price_snapshot_sha256": "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e",
+              "price_source_id": "SYNTHETIC_PIT_PRICE_SOURCE",
+              "roster_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+              "roster_source_id": "SYNTHETIC_PIT_ROSTER_SOURCE",
+              "schema_version": 1,
+              "score_field": "synthetic_score",
+              "score_period_end_utc_s": 100,
+              "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+              "score_source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+              "universe_id": "SYNTHETIC_PIT_IC_UNIVERSE"
+            },
+            "id": "query_bindings",
+            "message": "Reported bindings must equal the complete original query.",
+            "observed": {
+              "decision_utc_s": 300,
+              "evaluation_utc_s": 500,
+              "label_end_utc_s": 400,
+              "mode": "synthetic_pit_ic",
+              "price_snapshot_sha256": "b57df84927e72dc1a29ed3f958fd34b72b577e32012ac4af1b5fd98186ca2a6e",
+              "price_source_id": "SYNTHETIC_PIT_PRICE_SOURCE",
+              "roster_sha256": "647081e697bdc0ef072208a38feab83a9294dd4f96e27e8b237344474be4597b",
+              "roster_source_id": "SYNTHETIC_PIT_ROSTER_SOURCE",
+              "schema_version": 1,
+              "score_field": "synthetic_score",
+              "score_period_end_utc_s": 100,
+              "score_snapshot_sha256": "1afb3fdf292245198c883b8ec0a4be16b3567771d4eb83b0afff47cb194449b2",
+              "score_source_id": "SYNTHETIC_PIT_SCORE_SOURCE",
+              "universe_id": "SYNTHETIC_PIT_IC_UNIVERSE"
+            },
+            "status": "matched"
+          },
+          {
+            "expected": "computed",
+            "id": "calculation_status",
+            "message": "A complete recognized panel has a defined synthetic coefficient.",
+            "observed": "computed",
+            "status": "matched"
+          },
+          {
+            "expected": null,
+            "id": "no_block",
+            "message": "A computed receipt must not contain a block reason.",
+            "observed": null,
+            "status": "matched"
+          },
+          {
+            "expected": {
+              "mode": "synthetic_qlib_ic",
+              "observations": [
+                {
+                  "decision_utc_s": 300,
+                  "forward_return": 0.0,
+                  "instrument": "SYNTHETIC_A",
+                  "label_end_utc_s": 400,
+                  "score": 1.0,
+                  "score_available_utc_s": 210
+                },
+                {
+                  "decision_utc_s": 300,
+                  "forward_return": 0.01,
+                  "instrument": "SYNTHETIC_B",
+                  "label_end_utc_s": 400,
+                  "score": 2.0,
+                  "score_available_utc_s": 210
+                },
+                {
+                  "decision_utc_s": 300,
+                  "forward_return": 0.04,
+                  "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+                  "label_end_utc_s": 400,
+                  "score": 3.0,
+                  "score_available_utc_s": 210
+                }
+              ],
+              "schema_version": 1
+            },
+            "id": "independent_observation_panel",
+            "message": "Reconstructed independently from raw data, never taken from author output.",
+            "observed": {
+              "mode": "synthetic_qlib_ic",
+              "observations": [
+                {
+                  "decision_utc_s": 300,
+                  "forward_return": 0.0,
+                  "instrument": "SYNTHETIC_A",
+                  "label_end_utc_s": 400,
+                  "score": 1.0,
+                  "score_available_utc_s": 210
+                },
+                {
+                  "decision_utc_s": 300,
+                  "forward_return": 0.01,
+                  "instrument": "SYNTHETIC_B",
+                  "label_end_utc_s": 400,
+                  "score": 2.0,
+                  "score_available_utc_s": 210
+                },
+                {
+                  "decision_utc_s": 300,
+                  "forward_return": 0.04,
+                  "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+                  "label_end_utc_s": 400,
+                  "score": 3.0,
+                  "score_available_utc_s": 210
+                }
+              ],
+              "schema_version": 1
+            },
+            "status": "matched"
+          },
+          {
+            "expected": "ee7ab653f760f23b7d9a58bcdedd44a0bfc2f9f2574893ebbe07deb7c795d0da",
+            "id": "worker_input_sha256",
+            "message": "Worker input digest must match the independently reconstructed panel.",
+            "observed": "ee7ab653f760f23b7d9a58bcdedd44a0bfc2f9f2574893ebbe07deb7c795d0da",
+            "status": "matched"
+          },
+          {
+            "expected": 1,
+            "id": "calculation_schema_version",
+            "message": "The metric receipt must preserve its recognized source version and synthetic scope.",
+            "observed": 1,
+            "status": "matched"
+          },
+          {
+            "expected": "qlib.calc_ic",
+            "id": "calculation_engine",
+            "message": "The metric receipt must preserve its recognized source version and synthetic scope.",
+            "observed": "qlib.calc_ic",
+            "status": "matched"
+          },
+          {
+            "expected": "8a165037314818e6d6b93dc165841e5582063a74",
+            "id": "calculation_engine_commit",
+            "message": "The metric receipt must preserve its recognized source version and synthetic scope.",
+            "observed": "8a165037314818e6d6b93dc165841e5582063a74",
+            "status": "matched"
+          },
+          {
+            "expected": true,
+            "id": "calculation_synthetic_only",
+            "message": "The metric receipt must preserve its recognized source version and synthetic scope.",
+            "observed": true,
+            "status": "matched"
+          },
+          {
+            "expected": false,
+            "id": "calculation_research_validated",
+            "message": "The metric receipt must preserve its recognized source version and synthetic scope.",
+            "observed": false,
+            "status": "matched"
+          },
+          {
+            "expected": false,
+            "id": "calculation_deployment_permitted",
+            "message": "The metric receipt must preserve its recognized source version and synthetic scope.",
+            "observed": false,
+            "status": "matched"
+          },
+          {
+            "expected": 3,
+            "id": "member_count",
+            "message": "Complete historical roster size.",
+            "observed": 3,
+            "status": "matched"
+          },
+          {
+            "expected": 3,
+            "id": "observation_count",
+            "message": "No member may disappear from the IC sample.",
+            "observed": 3,
+            "status": "matched"
+          },
+          {
+            "expected": 1,
+            "id": "period_count",
+            "message": "Only one exact decision/label pair is supported.",
+            "observed": 1,
+            "status": "matched"
+          },
+          {
+            "expected": 300,
+            "id": "decision_utc_s",
+            "message": "Decision clock from original query.",
+            "observed": 300,
+            "status": "matched"
+          },
+          {
+            "expected": 400,
+            "id": "label_end_utc_s",
+            "message": "Return horizon from original query.",
+            "observed": 400,
+            "status": "matched"
+          },
+          {
+            "expected": 3,
+            "id": "sample_size",
+            "message": "Full cross-section count.",
+            "observed": 3,
+            "status": "matched"
+          },
+          {
+            "expected": 0.9607689228305226,
+            "id": "pearson_ic",
+            "message": "Centered covariance divided by the two centered Euclidean norms; independent Rust arithmetic.",
+            "observed": 0.9607689228305228,
+            "status": "matched"
+          },
+          {
+            "expected": 0.9999999999999999,
+            "id": "rank_ic",
+            "message": "Pearson correlation of independently calculated average ranks.",
+            "observed": 1.0,
+            "status": "matched"
+          },
+          {
+            "expected": null,
+            "id": "pearson_reason",
+            "message": "The recognized panel has no undefined-coefficient reason.",
+            "observed": null,
+            "status": "matched"
+          },
+          {
+            "expected": null,
+            "id": "rank_reason",
+            "message": "The recognized rank panel is nonconstant.",
+            "observed": null,
+            "status": "matched"
+          }
+        ],
+        "definition_sha256": "cefee5b02a89113a4c18d1830b313a8533d7fd70402fd8ddd965383fdcdef893",
+        "deployment_permitted": false,
+        "limitations": [
+          "Only the exact pinned synthetic recipes and listed checks are covered. A match is not scientific validation or adoption.",
+          "PIT coefficients are independently recomputed from original bytes using a separate bounded Rust oracle; author worker_input is only compared afterward.",
+          "Portfolio checks are controlled recomputation with the same Rust/Qlib engine, not an independent implementation; only the identical running executable is accepted.",
+          "PIT archived code identity is checked as a digest-bound declaration, not re-attested from an archived executable.",
+          "There is no independent out-of-sample, statistical significance, capacity, data-license, full trading-rule or real-market evaluation.",
+          "Drawdown is limited to the original recipe's recorded valuation times, not continuous or intraday maximum drawdown.",
+          "Declared dependency versions are not dependency-binary attestations; the existing portfolio worker reports no actual runtime versions."
+        ],
+        "method": "independent_pit_oracle",
+        "numeric_tolerance": {
+          "absolute": 1e-12,
+          "relative": 1e-12
+        },
+        "research_validated": false,
+        "result_sha256": "93322d7e20ef82b7bae3494c372a12e11e3ef552b022ec30242f8d11af784e47",
+        "schema_version": 1,
+        "scope": "synthetic_metric_audit",
+        "synthetic_only": true,
+        "verdict": "matched",
+        "verified_metrics": [
+          "member_count",
+          "observation_count",
+          "sample_size",
+          "pearson_ic",
+          "rank_ic"
+        ],
+        "verifier_version": "research-audit-metrics-v1"
+      },
+      "policy_version": "independent-audit-v1",
+      "research_validated": false,
+      "review_id": "76303422c2d14b55a9ad9945c5293283",
+      "reviewer_principal": "audit-http-independent-reviewer",
+      "run_id": "295081982c214c2ea56dbab545e40190",
+      "schema_version": 1,
+      "scope": "synthetic_independent_verification",
+      "synthetic_only": true,
+      "verified_at": 1796878408
+    }
+  },
+  "pinned_component_run": {
+    "schema_version": 1,
+    "scope": "synthetic_rdagent_pinned_qlib_ic_comparison",
+    "status": "matched",
+    "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+    "runtime": {
+      "python": "3.12.14",
+      "numpy": "2.3.5",
+      "pandas": "2.2.3",
+      "scipy": "1.17.0"
+    },
+    "absolute_tolerance": 1e-12,
+    "periods": [
+      {
+        "decision_utc_s": 1704153600,
+        "label_end_utc_s": 1704157200,
+        "sample_size": 3,
+        "pearson_ic": {
+          "baseline": 0.9607689228305228,
+          "current": 0.9607689228305228,
+          "absolute_difference": 0.0
+        },
+        "rank_ic": {
+          "baseline": 1.0,
+          "current": 1.0,
+          "absolute_difference": 0.0
+        }
+      },
+      {
+        "decision_utc_s": 1704240000,
+        "label_end_utc_s": 1704243600,
+        "sample_size": 3,
+        "pearson_ic": {
+          "baseline": -1.0,
+          "current": -1.0,
+          "absolute_difference": 0.0
+        },
+        "rank_ic": {
+          "baseline": -1.0,
+          "current": -1.0,
+          "absolute_difference": 0.0
+        }
+      }
+    ],
+    "coverage": {
+      "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+      "rdagent_index_jaccard": 1.0,
+      "expected_rows": 6,
+      "candidate_rows": 6,
+      "expected_duplicate_rows": 0,
+      "candidate_duplicate_rows": 0,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "exact_unique_roster_match": true
+    },
+    "source": {
+      "rdagent_commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+      "rdagent_qlib_pin": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+      "current_qlib_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+      "upstream_files": [
+        {
+          "repository": "microsoft/RD-Agent",
+          "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+          "upstream_url": "https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/rdagent/scenarios/qlib/docker/Dockerfile",
+          "retained_path": "third_party/rdagent/qlib.Dockerfile",
+          "git_blob_sha1": "3b5b206b24fea09a2d64359db0a1de868f4848ad",
+          "sha256": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f"
+        },
+        {
+          "repository": "microsoft/RD-Agent",
+          "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+          "upstream_url": "https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/LICENSE",
+          "retained_path": "third_party/qlib/LICENSE",
+          "git_blob_sha1": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        },
+        {
+          "repository": "microsoft/RD-Agent",
+          "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+          "upstream_url": "https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/rdagent/components/coder/factor_coder/eva_utils.py",
+          "retained_path": "third_party/rdagent/eva_utils.py",
+          "git_blob_sha1": "c204f48e581c2bde1a9a054203ba45b93ca4c0e0",
+          "sha256": "8a8eaa7329c54e1dd89784bca3f94b8d34a96870b54241ab82377791246b5982"
+        },
+        {
+          "repository": "microsoft/qlib",
+          "commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+          "upstream_url": "https://github.com/microsoft/qlib/blob/2fb9380b342556ddb50a4b24e4fe8655d548b2b8/qlib/contrib/eva/alpha.py",
+          "retained_path": "third_party/qlib/qlib/contrib/eva/alpha.py",
+          "git_blob_sha1": "2c2f9ea7e182dcd89ecd3c99a3b9635131397a59",
+          "sha256": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229"
+        },
+        {
+          "repository": "microsoft/qlib",
+          "commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+          "upstream_url": "https://github.com/microsoft/qlib/blob/2fb9380b342556ddb50a4b24e4fe8655d548b2b8/LICENSE",
+          "retained_path": "third_party/qlib/LICENSE",
+          "git_blob_sha1": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        },
+        {
+          "repository": "microsoft/qlib",
+          "commit": "8a165037314818e6d6b93dc165841e5582063a74",
+          "upstream_url": "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/eva/alpha.py",
+          "retained_path": "third_party/qlib/qlib/contrib/eva/alpha.py",
+          "git_blob_sha1": "2c2f9ea7e182dcd89ecd3c99a3b9635131397a59",
+          "sha256": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229"
+        },
+        {
+          "repository": "microsoft/qlib",
+          "commit": "8a165037314818e6d6b93dc165841e5582063a74",
+          "upstream_url": "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/LICENSE",
+          "retained_path": "third_party/qlib/LICENSE",
+          "git_blob_sha1": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "extraction_sha256": "dca21c4396c2053beeb8c4a3d2d95c9980bac12dd815f87b238a611b93a2a908",
+      "rdagent_coverage_extraction_sha256": "b2aeb61cd14edee5996c62808d874d7b3910890362ddef4d2bf79b6af2add00d",
+      "input_adapter_sha256": "05d6dbaf3c6cf984b3c098c347c6ebd7dbac01388bad8532431d4bfaca53f177",
+      "current_worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77",
+      "shared_upstream_blob": true,
+      "license": "MIT"
+    },
+    "executed": {
+      "baseline": "direct extracted upstream qlib.contrib.eva.alpha.calc_ic",
+      "coverage": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+      "current": "AlphaLab Rust research-ic fixed Qlib worker"
+    },
+    "full_rdagent_workflow_executed": false,
+    "controlled_baseline_study": "NOT_RUN",
+    "costs": {
+      "model_calls": 0,
+      "paid_api_cost_usd": 0,
+      "data_downloads": 0
+    },
+    "provenance": "RECONSTRUCTED_FROM_CHAT",
+    "synthetic_only": true,
+    "research_validated": false,
+    "deployment_permitted": false
+  },
+  "checks_and_limits": [
+    {
+      "area": "identity and persistence",
+      "observed": "Separate reviewer required. Same principal with different grants, wrong digest, forged fields and wrong owner refused. Reading verifies approved originals. Repeated and concurrent requests produced one immutable record; failed attempts survived explicit retries. A reopened read-only ledger served archived evidence and rejected writes."
+    },
+    {
+      "area": "PIT and portfolio methods",
+      "observed": "Independent Rust cross-section and average-tie rank oracle checked frozen raw evidence. Post-decision scores blocked. Portfolio replay used the same pinned executable and Qlib component; incompatible author builds blocked."
+    },
+    {
+      "area": "freeze and numerical precision regression",
+      "observed": "A normal PIT review initially returned HTTP 503 when 0.9999999999999999 was parsed back as 1.0. Fixed local audit JSON decoding and checked the SHA of the preserved result after reopening. The research data and metric tolerances were untouched.",
+      "pre_fix_http_log_sha256": "6017b259fdca1fb6985db43cdd57f0cd3a6e42197f0362cab643395f96a4a45b"
+    },
+    {
+      "area": "admission negatives",
+      "observed": "Missing scores for a historically delisted member blocked the calculation. Unknown or rejected data rights left metrics null. Minimum fees changed positive gross P&L to negative net P&L without upgrading research status. Release of rehashed unapproved synthetic originals was denied."
+    },
+    {
+      "area": "candidate effects",
+      "observed": "Audit completion is separate from its matched, mismatch or blocked verdict. No research validation, deployment permission, formal Register write, model turn or production operation."
+    },
+    {
+      "area": "open work",
+      "remaining": [
+        "Semantic near-duplicate and prior failed research search; refusal to rank research across incompatible scopes.",
+        "A controlled whole-workflow RD-Agent/Qlib benchmark on authorized, version-bound data with frozen budget and study size.",
+        "Model behavior evaluation, human signoff, independent market evidence and financial adoption remain untested."
+      ]
+    }
+  ],
+  "source_sha256": {
+    ".agents/skills/researcher/SKILL.md": "acf76f38c5e39b17eeddaff59a740effaca3f1953ccd24d1e4b5552d0d6f38f7",
+    ".agents/skills/reviewer/SKILL.md": "07bd481210f5735fe8fe904747478af32b6f683e8f9c7a2e28d1ed1d2b0a0e1e",
+    ".codex/config.toml": "35252c48b49ef10d4c0b791b21ded15f0d0405f24f0fbacacfe7a51f43989eb0",
+    ".gitattributes": "f6cea13207543130ecaf4d7c2521f4b8878f0417309c776bd8e818a4e9b99c23",
+    "AGENTS.md": "b559feda0868e5b3cc40f4a2e723413be03646c030ce78d1f6a2d733642e9e69",
+    "README.md": "9bc65448f1d440f938e3281c621c70ff4bac4705b413b7ef39f627449b5a4ba9",
+    "docs/ARCHITECTURE_INCREMENT.md": "858b40844c3f27a8bab76a8e0224051fd284239474eb90a3300347c84b41df91",
+    "docs/BASELINE_PROTOCOL.md": "1b354c50bd3272563f188942dcbbbc2968dc65f26c845c0d19645ed603f5a3de",
+    "docs/RDAGENT_BASELINE.md": "2f4aeb3f620db7bf98ec934ae6f3951c932efe2c6ee3b8ba6989c3b2b42ebeb0",
+    "docs/RESEARCH_AUDIT.md": "298579245660cb9a1591f2311d6a5bb8bf9272c9cf408439363026c6f7362ec1",
+    "docs/RESEARCH_TOOLS.md": "2c92e2d831ab5f31117d080f97598f6805bbfc3e7faccae710d0231875e191cc",
+    "docs/ROADMAP.md": "f22ae2261f6bac1948ce99c1e88bfd7878c4f3932b631a3d21a63b20eab978bc",
+    "docs/audit/p0-a/plan.md": "ab175fa5a61155f94b0ae987c1f1c8c4af2262cc3b0eccfc54ea27bd17597073",
+    "integrations/rdagent_baseline/compare.py": "9d32b55c15528bcaf4baa69738206b7171f3ecfcaca8a51ad039393a510f8d75",
+    "integrations/research_mcp/server.py": "0278e8038b3deb4c5bf8acffcee1bed589678dd55f20f7a77019bba1db741a16",
+    "src/lib.rs": "65bc718105aaf63607731a9b9de71ac6e5b7c253be71d902eeb6ac4957b81bd1",
+    "src/main.rs": "0cd7ef8aa3e6ba7f49e60c900fb7ae962d10d88cfedd9390e8cb51df8304bf88",
+    "src/research_audit.rs": "f2299a0c3c93ec021ef20cf18af6f1588dac970d5ea3f0f79995f8da3d2554db",
+    "src/research_audit_host.rs": "7c715ea6b869b7ac664ccfb5d859b3e6b587570bf3876943a4e7f1a661b8de6a",
+    "src/research_audit_metrics.rs": "9d28b48b9e9be31919e5af0435044da8547d26b1054381d4ea9d1fee4b793ee6",
+    "src/research_fixtures.rs": "443c1071107fbf9ef6f058dc1e526bd18587947c0205f405c07552e3a7224e21",
+    "src/research_service.rs": "bb65b0a284a333ea91f0ba9ca0eb01b0031c0674a30eddb83668b0559c9c381d",
+    "src/workspace.rs": "c2d317d879ae2607a1936342d2aa5ee04652a787f164729d15e49b0c0a78ca67",
+    "tests/codex_mcp_smoke.py": "84cfe6e882ac7e94faeed0a072e4a38be6c1d52139e8016bcf1305006e439d59",
+    "tests/research_audit_http.py": "0d33b2ee19e09c86bd61496705f3c6fc13626d9f810ba134e7fd28df6757fb55",
+    "tests/test_rdagent_baseline.py": "737531199f1989347084a31cf195e5e48d53810b75a2ce7e8f16c885a32dbcb8",
+    "tests/test_research_audit_mcp.py": "a0257058cdbbb7117627d9fa9901b3e655c90291529dfb8efcc3d311adf75333",
+    "third_party/rdagent/eva_utils.py": "8a8eaa7329c54e1dd89784bca3f94b8d34a96870b54241ab82377791246b5982",
+    "third_party/rdagent/qlib.Dockerfile": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f"
+  }
+}
