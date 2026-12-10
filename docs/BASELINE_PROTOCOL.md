@@ -119,6 +119,16 @@ analyses, with their search history. Do not infer capacity from daily turnover a
 executable fills from end-of-day bars. Recheck final optimizer weights after any fallback,
 rounding or normalization; relaxing a hard constraint does not count as success.
 
+The fixed three-setting factor grid provides a synthetic denominator check.
+The (1,1) and (2,2) settings share a predeclared relative-weight class,
+while (1,2) supplies a second class. The owner report reconciles registered
+runs, execution charges and separately archived independent metric reviews.
+This permits a count of reproduced formula classes and their measured
+execution cost. Estimating discovery efficiency, false discoveries or
+cost per valid market finding requires a prespecified truth or holdout
+criterion and the same accounting in both discovery arms.
+[Scope and calculation](RESEARCH_RUNS.md#count-independently-checked-grid-candidates)
+
 ## Check the proposed arms before execution
 
 `research-baseline-plan` reads one bounded JSON plan from stdin. It checks the

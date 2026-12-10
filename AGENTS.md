@@ -127,3 +127,8 @@ For enrolled IC component campaigns, keep the owner, campaign, arm, round
 and prior evidence with the frozen grant. Count measured worker use after
 failure and keep unknown usage explicit. Use the remaining grant recorded
 on that round when verifying a stop.
+
+For fixed grid outcomes, preserve the predeclared positive-scale weight
+classes and each original attempt. Only count a class after all its members
+have matching independent review receipts. Keep request traffic, execution
+cost and market validation separate. [Counting rules](docs/RESEARCH_RUNS.md#count-independently-checked-grid-candidates)

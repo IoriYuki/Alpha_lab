@@ -80,6 +80,42 @@ member for this owner returns HTTP 404. The standalone
 [sensitivity script](RESEARCH_EXPERIMENTS.md) checks the same plan on the
 same executable. The grid read uses archived evidence and issues no review signature.
 
+### Count independently checked grid candidates
+
+With the same owner grant, call `get_factor_grid_outcomes({"study_key":"spread-demo"})`.
+The HTTP equivalent is `POST /v1/workspace/research/runs/factor-grid-outcomes`
+with the same JSON body. At least one registered member must belong to the caller.
+The read uses the existing run archive and, when configured, a separate read-only
+handle to the audit archive bound to that run store and reviewer.
+
+The frozen formula is a weighted difference on the same inputs and cutoff.
+Multiplying both weights by the same positive number preserves the relative
+weights. The planned (1,1) and (2,2) runs therefore belong to one class and
+(1,2) to a second. All three original run and factor identities remain
+visible. This rule is fixed before scores are observed. It has no provision
+for inferring equivalence from a sample correlation or across formulas.
+
+A charged invocation contributes its work unit and any measured execution CPU
+even when the worker fails or when another slot represents the same class.
+The archive counts registrations and claimed attempts. HTTP request counts
+require a separate client or server request log. A slot earns a match only
+from the bound independent reviewer’s completed formula and PIT metric
+verification. A class earns one match after every planned member succeeds
+and matches. Missing or pending members can therefore leave a class with
+one observed match and zero confirmed classes. An execution failure already
+rules out its class. Any archived review of the failure remains visible.
+The report labels an unconfigured audit store and identifies successes
+awaiting a review. A current match count of zero may therefore reflect
+unavailable evidence. Final ratios wait for terminal slots and a final
+verdict on every success. A zero denominator or missing measurement has a
+reason and a null value.
+
+Execution CPU covers the measured execution thread and its numerical workers.
+The work unit, execution CPU and recorded paid API spend each have their own
+unit. Total financial cost including data, review and infrastructure is
+unknown. This grid measures reproduction on one synthetic cross-section.
+[Evaluation scope](BASELINE_PROTOCOL.md#metrics-and-complete-outcome-accounting)
+
 ### Compare two approved portfolio arms
 
 Call `submit_research` twice with the same owner grant and question. Choose a
@@ -217,6 +253,7 @@ Standalone v1/v2 studies retain their original comparison contracts.
 | --- | --- |
 | `POST /v1/workspace/research/runs` | Submit `{idempotency_key,question,fixture,budget_units}`. An identical owner/key/request retrieves the stored run. A changed request under that key conflicts. |
 | `POST /v1/workspace/research/runs/factor-grid` | Read one owner’s registered study with `{study_key}` on the read-only research connection. |
+| `POST /v1/workspace/research/runs/factor-grid-outcomes` | Reconcile the owner’s three grid slots with independent audit receipts using `{study_key}`. |
 | `GET /v1/workspace/research/runs/{id}` | Retrieve that owner's definition, status, attempts, measured use and stored outcome. |
 | `POST /v1/workspace/research/runs/{id}/approve` | Submit `{definition_sha256}` to approve the initial attempt. Explicitly retry a failed or interrupted attempt by also supplying its `expected_attempt` number. |
 

@@ -147,6 +147,12 @@ baseline study remain unrun.
 
 A trusted host can expose `get_factor_grid` with `ALPHALAB_RESEARCH_GRID_TOOLS=1` and the existing owner-bound `SYNTHETIC_RUN_URL` / `SYNTHETIC_RUN_TOKEN` grant. The tool reads one study key from the local backend. It returns all three settings, including missing rows, and reports which metrics can be calculated from archived attempts. [Study and approvals](RESEARCH_RUNS.md)
 
+The grid switch and owner grant also expose `get_factor_grid_outcomes`. Supply the
+same `study_key` to see how many runs were registered, how many attempts were
+charged, which slots received a matching independent review, and how many
+distinct weight classes those reviews cover. Each cost ratio identifies its
+numerator and denominator. [Outcome contract](RESEARCH_RUNS.md#count-independently-checked-grid-candidates)
+
 For approved IC component arms, enable `ALPHALAB_COMPONENT_STUDY_TOOLS=1` with
 the owner run grant. `get_component_comparison` reads the archived reference
 and current arms by `study_key`. Their run IDs also work with `get_run_status`.

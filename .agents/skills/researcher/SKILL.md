@@ -80,6 +80,11 @@ the two manifests. A missing or failed arm leaves the net contribution unknown.
 
 For a registered three-setting factor study, use the same owner, study key and question for the three approved definitions. Retrieve the complete grid with `get_factor_grid`. Cite missing points and unavailable ranges as recorded. Report the single synthetic cross-section and retain all weights. [Grid contract](../../../docs/RESEARCH_RUNS.md)
 
+When asked how many grid candidates reproduced, use `get_factor_grid_outcomes`.
+Report registered runs, charged attempts, and independently matched weight
+classes separately. Keep the reason for each unavailable ratio with its
+denominator. [Counting rules](../../../docs/RESEARCH_RUNS.md#count-independently-checked-grid-candidates)
+
 For the six-row IC component study, submit `<key>.ic_baseline` and
 `<key>.ic_current` under one question and cite the two approved attempts from
 `get_component_comparison`. Report the matching periods, discrepancies or
