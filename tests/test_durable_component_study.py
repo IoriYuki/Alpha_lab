@@ -27,6 +27,7 @@ QUESTION = "SYNTHETIC ONLY: compare the two pinned IC component routes on the id
 ARMS = {"baseline": ("component_baseline_v1", "ic_baseline"),
         "current": ("component_current_v1", "ic_current")}
 PANEL = ROOT / "examples/research/qlib/ic.synthetic.json"
+WORKER_LIMITS = {"scope": "per_arm_numeric_worker", "cpu_seconds": 5, "wall_seconds": 15, "max_workers": 1}
 
 
 def load(name, relative):
@@ -136,7 +137,11 @@ class DurableComponentStudyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200, direct)
         self.assertEqual(actual, direct)
         self.assertEqual(actual["scope"], "synthetic_ic_component_comparison")
-        self.assertEqual(actual["policy_version"], "fixed-ic-component-comparison-v1")
+        self.assertIn(actual["policy_version"], ("fixed-ic-component-comparison-v1", "fixed-ic-component-comparison-v2"))
+        if actual["policy_version"] == "fixed-ic-component-comparison-v2":
+            self.assertEqual(actual["worker_limits"], WORKER_LIMITS)
+        else:
+            self.assertNotIn("worker_limits", actual)
         self.assertEqual(actual["study_key"], key)
         self.assertIs(actual["read_only"], True)
         self.assertIs(actual["synthetic_only"], True)
@@ -203,6 +208,11 @@ class DurableComponentStudyTests(unittest.IsolatedAsyncioTestCase):
             admission = run["definition"]["execution_admission"]
             self.assertEqual(report["study_instance_sha256"], admission["study_instance_sha256"])
             plan = admission["component_plan"]
+            if report["policy_version"] == "fixed-ic-component-comparison-v2":
+                self.assertEqual(plan["policy_version"], "fixed-ic-component-v2")
+                self.assertEqual(plan["worker_limits"], WORKER_LIMITS)
+            else:
+                self.assertNotIn("worker_limits", plan)
             self.assertEqual(report["plan_sha256"], admission["component_plan_sha256"])
             self.assertEqual(report["plan_sha256"], sha(json.dumps(plan, ensure_ascii=False, sort_keys=True,
                                                                   separators=(",", ":"), allow_nan=False).encode()))

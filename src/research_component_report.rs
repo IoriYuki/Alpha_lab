@@ -5,13 +5,35 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const VERSION: &str = "fixed-ic-component-comparison-v1";
 // This byte identity belongs to the archived v1 input, independently of future wrappers.
 const PANEL_SHA: &str = "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7";
 const V1_CURRENT_WORKER: &str = "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77";
 const V1_SOURCE_PINS: &str = "949754b9212d5edf85cc8d15037522520c9d92eca7eb34939d82bef3f35cf32e";
 const RESOURCE_METHOD: &str = "linux_rusage_thread_wait4";
 const VERSIONED_SOURCE_COUNT: usize = 6;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    V1,
+    V2,
+}
+
+impl Protocol {
+    fn archived(plan: &Value) -> Result<Self> {
+        match plan["policy_version"].as_str() {
+            Some("fixed-ic-component-v1") => Ok(Self::V1),
+            Some("fixed-ic-component-v2") => Ok(Self::V2),
+            _ => anyhow::bail!("integrity_failed"),
+        }
+    }
+
+    fn report_version(self) -> &'static str {
+        match self {
+            Self::V1 => "fixed-ic-component-comparison-v1",
+            Self::V2 => "fixed-ic-component-comparison-v2",
+        }
+    }
+}
 
 struct Arm {
     role: &'static str,
@@ -71,10 +93,11 @@ fn hash(value: &Value) -> Option<&str> {
     })
 }
 
-fn checked_plan<'a>(run: &'a Value, arm: &Arm, instance: &str) -> Result<&'a Value> {
+fn checked_plan<'a>(run: &'a Value, arm: &Arm, instance: &str) -> Result<(&'a Value, Protocol)> {
     let definition = &run["definition"];
     let admission = &definition["execution_admission"];
     let plan = &admission["component_plan"];
+    let protocol = Protocol::archived(plan)?;
     let code = &definition["code"];
     let executor = &code["manifest"]["executable"];
     let binary_sha = hash(&executor["sha256"]).context("integrity_failed")?;
@@ -93,10 +116,18 @@ fn checked_plan<'a>(run: &'a Value, arm: &Arm, instance: &str) -> Result<&'a Val
             && admission["component_plan_sha256"] == policy::digest(plan),
         "integrity_failed"
     );
-    // Reuse the v1 protocol with the archived executable identity. The local
-    // wrapper bytes and the embedded baseline worker may vary between builds.
+    // Keep the original v1 wire shape even when the running binary writes v2.
+    // Local wrapper bytes may vary between builds with the same protocol.
     let mut expected =
         component::plan(binary_sha).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+    if protocol == Protocol::V1 {
+        expected["policy_version"] = json!("fixed-ic-component-v1");
+        expected["executor"]["method"] = json!("fixed_python.run");
+        expected
+            .as_object_mut()
+            .context("integrity_failed")?
+            .remove("worker_limits");
+    }
     let baseline_worker =
         hash(&plan["arms"]["baseline"]["worker_sha256"]).context("integrity_failed")?;
     expected["arms"]["baseline"]["worker_sha256"] = json!(baseline_worker);
@@ -138,6 +169,7 @@ fn checked_plan<'a>(run: &'a Value, arm: &Arm, instance: &str) -> Result<&'a Val
     checked_panel(definition, plan)?;
     let mut transformation =
         component::transformation(arm.role).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+    transformation["component_plan_version"] = plan["policy_version"].clone();
     transformation["worker_sha256"] = plan["arms"][arm.role]["worker_sha256"].clone();
     let recipe = json!({"id":arm.fixture,"version":1,"calculator":"research_component::evaluate",
         "inputs_sha256":definition["inputs"]["sha256"],"transformation":transformation});
@@ -145,7 +177,7 @@ fn checked_plan<'a>(run: &'a Value, arm: &Arm, instance: &str) -> Result<&'a Val
         definition["recipe"] == json!({"manifest":recipe,"sha256":policy::digest(&recipe)}),
         "integrity_failed"
     );
-    Ok(plan)
+    Ok((plan, protocol))
 }
 
 fn checked_panel(definition: &Value, plan: &Value) -> Result<()> {
@@ -301,8 +333,63 @@ fn resource_usage(run: &Value) -> Option<Value> {
     Some(json!({"method":RESOURCE_METHOD,"wall_ns":wall,"total_cpu_us":cpu}))
 }
 
-fn reason<'a>(status: &'a str, run: &Value) -> &'a str {
-    match run["error"].as_str() {
+fn reaped_worker<'a>(run: &'a Value, arm: &Arm, plan: &Value) -> Option<&'a Value> {
+    let [worker] = run["manifest"]["resource_usage"]["subprocesses"]
+        .as_array()?
+        .as_slice()
+    else {
+        return None;
+    };
+    (worker["worker_sha256"] == plan["arms"][arm.role]["worker_sha256"]
+        && worker["state"] == "exited")
+        .then_some(worker)
+}
+
+fn worker_cpu_us(worker: &Value) -> Option<u64> {
+    worker["user_cpu_us"]
+        .as_u64()?
+        .checked_add(worker["system_cpu_us"].as_u64()?)
+}
+
+fn reached_limit(worker: &Value, plan: &Value, code: &str) -> Option<bool> {
+    let limits = &plan["worker_limits"];
+    match code {
+        "component_cpu_limit" => {
+            Some(worker_cpu_us(worker)? >= limits["cpu_seconds"].as_u64()?.checked_mul(1_000_000)?)
+        }
+        "component_wall_limit" => Some(
+            worker["wall_ns"].as_u64()?
+                >= limits["wall_seconds"]
+                    .as_u64()?
+                    .checked_mul(1_000_000_000)?,
+        ),
+        _ => None,
+    }
+}
+
+fn reason<'a>(
+    status: &'a str,
+    run: &'a Value,
+    arm: &Arm,
+    plan: &Value,
+    protocol: Protocol,
+) -> Result<&'a str> {
+    Ok(match run["error"].as_str() {
+        Some(code @ ("component_cpu_limit" | "component_wall_limit")) => {
+            ensure!(
+                protocol == Protocol::V2
+                    && status == "failed"
+                    && run["manifest"]["error"] == code
+                    && resource_usage(run).is_some()
+                    && reaped_worker(run, arm, plan).is_some_and(|worker| {
+                        worker["sequence"] == 1
+                            && worker["exit_code"].as_i64().is_some()
+                            && reached_limit(worker, plan, code) == Some(true)
+                    }),
+                "integrity_failed"
+            );
+            code
+        }
         Some("approval_expired") => "approval_expired",
         Some("worker_build_mismatch") => "worker_build_mismatch",
         Some("lease_expired") => "lease_expired",
@@ -310,7 +397,7 @@ fn reason<'a>(status: &'a str, run: &Value) -> &'a str {
         Some("service_restarted") => "service_restarted",
         Some("owner_cancelled") => "owner_cancelled",
         _ => status,
-    }
+    })
 }
 
 fn checked_result(run: &Value, arm: &Arm, plan: &Value) -> Option<Vec<Period>> {
@@ -342,20 +429,32 @@ fn checked_result(run: &Value, arm: &Arm, plan: &Value) -> Option<Vec<Period>> {
     if result["coverage"] != expected_coverage {
         return None;
     }
-    if let Some(usage) = run["manifest"].get("resource_usage") {
-        let workers = usage["subprocesses"].as_array()?;
-        if workers.len() != 1
-            || workers[0]["worker_sha256"] != pin["worker_sha256"]
-            || workers[0]["state"] != "exited"
-            || workers[0]["exit_code"] != 0
-        {
+    let bounded = Protocol::archived(plan).ok()? == Protocol::V2;
+    if bounded || run["manifest"].get("resource_usage").is_some() {
+        let worker = reaped_worker(run, arm, plan)?;
+        if worker["exit_code"] != 0 {
             return None;
+        }
+        if bounded {
+            resource_usage(run)?;
+            if worker["sequence"] != 1
+                || worker["reason"] != Value::Null
+                || reached_limit(worker, plan, "component_cpu_limit") != Some(false)
+                || reached_limit(worker, plan, "component_wall_limit") != Some(false)
+            {
+                return None;
+            }
         }
     }
     periods(result)
 }
 
-fn row(slot: &Slot, arm: &Arm, plan: &Value) -> Result<(Value, Option<Vec<Period>>)> {
+fn row(
+    slot: &Slot,
+    arm: &Arm,
+    plan: &Value,
+    protocol: Protocol,
+) -> Result<(Value, Option<Vec<Period>>)> {
     let mut row = json!({"fixture":arm.fixture,"status":"not_submitted","reason":"not_submitted",
         "run_id":null,"attempt":null,"definition_sha256":null,"manifest_sha256":null,"result_sha256":null,
         "engine_commit":null,"worker_sha256":null,"budget":null,"resource_usage":null,"periods":null});
@@ -382,7 +481,7 @@ fn row(slot: &Slot, arm: &Arm, plan: &Value) -> Result<(Value, Option<Vec<Period
     row["result_sha256"] = run["manifest"]["result_sha256"].clone();
     row["resource_usage"] = json!(resource_usage(run));
     if status != "succeeded" {
-        row["reason"] = json!(reason(status, run));
+        row["reason"] = json!(reason(status, run, arm, plan, protocol)?);
         return Ok((row, None));
     }
     let Some(periods) = checked_result(run, arm, plan) else {
@@ -409,20 +508,20 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     let mut shared = None;
     for (arm, slot) in ARMS.iter().zip([&baseline, &current]) {
         if let Slot::Registered(run) = slot {
-            let plan = checked_plan(run, arm, &instance)?;
+            let (plan, protocol) = checked_plan(run, arm, &instance)?;
             let question = run["definition"]["question"]
                 .as_str()
                 .context("integrity_failed")?;
             if let Some(prior) = shared {
-                ensure!(prior == (plan, question), "integrity_failed");
+                ensure!(prior == (plan, protocol, question), "integrity_failed");
             } else {
-                shared = Some((plan, question));
+                shared = Some((plan, protocol, question));
             }
         }
     }
-    let (plan, _) = shared.context("not_found")?;
-    let (baseline_row, baseline_metrics) = row(&baseline, &ARMS[0], plan)?;
-    let (current_row, current_metrics) = row(&current, &ARMS[1], plan)?;
+    let (plan, protocol, _) = shared.context("not_found")?;
+    let (baseline_row, baseline_metrics) = row(&baseline, &ARMS[0], plan, protocol)?;
+    let (current_row, current_metrics) = row(&current, &ARMS[1], plan, protocol)?;
     let (status, reason, periods) = match (baseline_metrics, current_metrics) {
         (Some(baseline), Some(current)) => {
             let (diff, matches) = difference(&baseline, &current);
@@ -440,8 +539,8 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
             .filter_map(|row| row["budget"][field].as_u64())
             .sum::<u64>()
     };
-    let response = json!({
-        "schema_version":1,"scope":"synthetic_ic_component_comparison","policy_version":VERSION,
+    let mut response = json!({
+        "schema_version":1,"scope":"synthetic_ic_component_comparison","policy_version":protocol.report_version(),
         "status":status,"reason":reason,"study_key":request.study_key,"study_instance_sha256":instance,
         "plan_sha256":policy::digest(plan),"input_sha256":PANEL_SHA,"absolute_tolerance":component::TOLERANCE,
         "budget":{"limit_units":2,"reserved_units":used("reserved_units"),"spent_units":used("spent_units"),"retries":0},
@@ -450,6 +549,9 @@ pub(crate) fn read(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
         "read_only":true,"full_rdagent_workflow_executed":false,"synthetic_only":true,
         "research_validated":false,"deployment_permitted":false
     });
+    if protocol == Protocol::V2 {
+        response["worker_limits"] = plan["worker_limits"].clone();
+    }
     tx.commit()?;
     Ok(response)
 }
@@ -554,6 +656,15 @@ mod tests {
         }
         let document = report(&db, "owner", "fixed").unwrap();
         assert_eq!(document["status"], "matched", "{document:#}");
+        assert_eq!(
+            document["policy_version"],
+            "fixed-ic-component-comparison-v2"
+        );
+        assert_eq!(
+            document["worker_limits"],
+            json!({"scope":"per_arm_numeric_worker",
+            "cpu_seconds":5,"wall_seconds":15,"max_workers":1})
+        );
         assert_eq!(document["input_sha256"], PANEL_SHA);
         assert_eq!(document["budget"]["spent_units"], 2);
         assert_eq!(document["periods"].as_array().unwrap().len(), 2);
@@ -578,6 +689,21 @@ mod tests {
             let mut damaged = run.clone();
             damaged["result"]["periods"][1]["sample_size"] = json!(2);
             assert!(checked_result(&damaged, arm, &admission["component_plan"]).is_none());
+            let mut damaged = run.clone();
+            let plan = &admission["component_plan"];
+            let worker = &mut damaged["manifest"]["resource_usage"]["subprocesses"][0];
+            worker["user_cpu_us"] = json!(5_000_000);
+            assert!(checked_result(&damaged, arm, plan).is_none());
+            let mut damaged = run.clone();
+            damaged["manifest"]["resource_usage"]["subprocesses"][0]["wall_ns"] =
+                json!(15_000_000_000_u64);
+            assert!(checked_result(&damaged, arm, plan).is_none());
+            let mut damaged = run.clone();
+            damaged["manifest"]
+                .as_object_mut()
+                .unwrap()
+                .remove("resource_usage");
+            assert!(checked_result(&damaged, arm, plan).is_none());
             damaged["definition"]["inputs"]["documents"][0]["content"] = json!("{}");
             assert!(checked_plan(
                 &damaged,
@@ -632,6 +758,13 @@ mod tests {
         code["sha256"] = json!(policy::digest(&code["manifest"]));
         let admission = &mut definition["execution_admission"];
         let plan = &mut admission["component_plan"];
+        let caps = plan
+            .as_object_mut()
+            .unwrap()
+            .remove("worker_limits")
+            .unwrap();
+        plan["policy_version"] = json!("fixed-ic-component-v1");
+        plan["executor"]["method"] = json!("fixed_python.run");
         plan["executor"]["binary_sha256"] = json!(original_binary);
         plan["arms"]["baseline"]["worker_sha256"] = json!("2".repeat(64));
         for source in plan["sources"].as_array_mut().unwrap() {
@@ -641,6 +774,66 @@ mod tests {
             }
         }
         admission["component_plan_sha256"] = json!(policy::digest(plan));
-        assert!(checked_plan(&run, &ARMS[1], &instance).is_ok());
+        let recipe = &mut definition["recipe"];
+        recipe["manifest"]["transformation"]["component_plan_version"] =
+            json!("fixed-ic-component-v1");
+        recipe["sha256"] = json!(policy::digest(&recipe["manifest"]));
+        assert!(matches!(
+            checked_plan(&run, &ARMS[1], &instance),
+            Ok((_, Protocol::V1))
+        ));
+
+        let admission = &mut run["definition"]["execution_admission"];
+        admission["component_plan"]["worker_limits"] = caps;
+        admission["component_plan_sha256"] = json!(policy::digest(&admission["component_plan"]));
+        assert!(checked_plan(&run, &ARMS[1], &instance).is_err());
+    }
+
+    #[test]
+    fn rehashed_worker_limits_do_not_override_the_fixed_v2_plan() {
+        let mut db = database();
+        let run = submit(&mut db, "owner", "caps.ic_current", "component_current_v1");
+        let instance = research_runs::component_instance_digest("owner", "caps").unwrap();
+        assert!(matches!(
+            checked_plan(&run, &ARMS[1], &instance),
+            Ok((_, Protocol::V2))
+        ));
+        for (field, value) in [
+            ("cpu_seconds", json!(6)),
+            ("wall_seconds", json!(14)),
+            ("max_workers", json!(2)),
+            ("scope", json!("attempt")),
+        ] {
+            let mut changed = run.clone();
+            let admission = &mut changed["definition"]["execution_admission"];
+            admission["component_plan"]["worker_limits"][field] = value;
+            admission["component_plan_sha256"] =
+                json!(policy::digest(&admission["component_plan"]));
+            assert!(checked_plan(&changed, &ARMS[1], &instance).is_err());
+        }
+    }
+
+    #[test]
+    fn limit_cause_binds_the_sealed_error_to_its_worker_observation() {
+        let plan = component::plan(&"a".repeat(64)).unwrap();
+        for (cause, cpu_us, wall_ns) in [
+            ("component_cpu_limit", 5_000_000, 6_000_000_000_u64),
+            ("component_wall_limit", 1, 15_000_000_000),
+        ] {
+            let mut run = json!({"error":cause,"manifest":{"status":"failed","error":cause,
+                "work_units":1,"started_at":1,"resource_usage":{"schema_version":1,
+                "method":RESOURCE_METHOD,"wall_ns":wall_ns,"total_cpu_us":cpu_us,
+                "subprocesses":[{"sequence":1,"worker_sha256":plan["arms"]["current"]["worker_sha256"],
+                    "state":"exited","exit_code":0,"user_cpu_us":cpu_us,"system_cpu_us":0,"wall_ns":wall_ns}]}}});
+            assert_eq!(
+                reason("failed", &run, &ARMS[1], &plan, Protocol::V2).unwrap(),
+                cause
+            );
+            assert!(reason("failed", &run, &ARMS[1], &plan, Protocol::V1).is_err());
+            let worker = &mut run["manifest"]["resource_usage"]["subprocesses"][0];
+            worker["user_cpu_us"] = json!(1);
+            worker["wall_ns"] = json!(1);
+            assert!(reason("failed", &run, &ARMS[1], &plan, Protocol::V2).is_err());
+        }
     }
 }

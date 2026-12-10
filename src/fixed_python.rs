@@ -7,11 +7,349 @@ use std::{
     io::{Read, Write},
     process::{Child, Command, ExitStatus, Stdio},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const OUTPUT_LIMIT: u64 = 256 * 1024;
 pub(crate) const MAX_INPUT_BYTES: usize = 65_536;
+pub(crate) const COMPONENT_CPU_SECONDS: u64 = 5;
+pub(crate) const COMPONENT_WALL_SECONDS: u64 = 15;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ComponentLimit {
+    Cpu,
+    Wall,
+}
+impl ComponentLimit {
+    pub(crate) fn error_code(self) -> &'static str {
+        match self {
+            Self::Cpu => "component_cpu_limit",
+            Self::Wall => "component_wall_limit",
+        }
+    }
+}
+impl std::fmt::Display for ComponentLimit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.error_code())
+    }
+}
+impl std::error::Error for ComponentLimit {}
+
+#[derive(Clone, Copy)]
+struct ComponentBudgets {
+    cpu: Duration,
+    wall: Duration,
+    poll: Duration,
+}
+
+/// A direct, Linux-supervised path only for the two fixed numeric components.
+/// The trusted programs do not spawn descendants or change their signal/limit
+/// settings. This is not an arbitrary-code sandbox or a process-tree CPU quota.
+pub(crate) fn run_component(worker: &str, input: &[u8]) -> Result<Value> {
+    run_component_with_budgets(
+        worker,
+        input,
+        ComponentBudgets {
+            cpu: Duration::from_secs(COMPONENT_CPU_SECONDS),
+            wall: Duration::from_secs(COMPONENT_WALL_SECONDS),
+            poll: Duration::from_millis(2),
+        },
+    )
+}
+
+fn run_component_with_budgets(
+    worker: &str,
+    input: &[u8],
+    budgets: ComponentBudgets,
+) -> Result<Value> {
+    use std::os::unix::process::CommandExt;
+    if input.len() > MAX_INPUT_BYTES {
+        attempt_usage::not_started(worker, "input_too_large");
+        bail!("input too large");
+    }
+    let Some(path) = env::var_os("PATH") else {
+        attempt_usage::not_started(worker, "host_path_unavailable");
+        bail!("host Python PATH unavailable");
+    };
+    // Production limits are integral seconds. Short tests retain a rounded-up
+    // kernel guard while exercising the finer-grained process-clock monitor.
+    let cpu_seconds = budgets.cpu.as_secs() + u64::from(budgets.cpu.subsec_nanos() != 0);
+    let wall_seconds = budgets.wall.as_secs() + u64::from(budgets.wall.subsec_nanos() != 0);
+    ensure!(cpu_seconds > 0 && wall_seconds > 0 && wall_seconds <= u32::MAX as u64);
+    let parent = unsafe { libc::getpid() };
+    let mut command = Command::new("python3");
+    command
+        .args(["-I", "-B", "-c", worker])
+        .current_dir("/")
+        .env_clear()
+        .env("PATH", path)
+        .env("OPENBLAS_NUM_THREADS", "1")
+        .env("OMP_NUM_THREADS", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Only async-signal-safe Linux operations run between fork and exec.
+    // alarm survives exec; setting SIG_DFL also handles an inherited ignored
+    // SIGALRM. The parent-death check closes the set-PDEATHSIG race.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setpgid(0, 0) != 0 || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(std::io::Error::from_raw_os_error(libc::ECHILD));
+            }
+            let limit = libc::rlimit {
+                rlim_cur: cpu_seconds,
+                rlim_max: cpu_seconds,
+            };
+            if libc::setrlimit(libc::RLIMIT_CPU, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = libc::SIG_DFL;
+            if libc::sigemptyset(&mut action.sa_mask) != 0
+                || libc::sigaction(libc::SIGALRM, &action, std::ptr::null_mut()) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            let mut unblocked: libc::sigset_t = std::mem::zeroed();
+            if libc::sigemptyset(&mut unblocked) != 0
+                || libc::sigaddset(&mut unblocked, libc::SIGALRM) != 0
+                || libc::sigprocmask(libc::SIG_UNBLOCK, &unblocked, std::ptr::null_mut()) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            libc::alarm(wall_seconds as u32);
+            Ok(())
+        });
+    }
+    let started = Instant::now();
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            attempt_usage::launch_failed(worker);
+            return Err(error).context("could not start the supervised component worker");
+        }
+    };
+    let mut stdin = child.stdin.take().expect("configured worker stdin");
+    let stdout = child.stdout.take().expect("configured worker stdout");
+    let stderr = child.stderr.take().expect("configured worker stderr");
+    let (exit, sent, output, errors) = thread::scope(|scope| {
+        let output = scope.spawn(|| read_pipe(stdout, OUTPUT_LIMIT));
+        let errors = scope.spawn(|| read_pipe(stderr, 4096));
+        // Input cannot block the supervising thread when the worker stops reading.
+        let sent = scope.spawn(move || stdin.write_all(input));
+        let exit = match wait_component(&mut child, started, budgets) {
+            Ok(exit) => {
+                attempt_usage::reaped_after(worker, exit.elapsed, exit.status, &exit.usage);
+                Ok(exit)
+            }
+            Err(error) => {
+                // No successful wait occurred on this error path. Kill the whole
+                // private group and reap our exact PID before joining pipe readers.
+                // ECHILD means ownership was lost; signaling that numerical PID
+                // could then target a reused process/group. Do not invent usage.
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|error| error.raw_os_error() == Some(libc::ECHILD))
+                {
+                    attempt_usage::wait_failed(worker);
+                } else {
+                    let _ = kill_component(&child);
+                    match wait_measured(&mut child) {
+                        Ok((status, usage)) => {
+                            attempt_usage::reaped(worker, started, status, &usage)
+                        }
+                        Err(_) => attempt_usage::wait_failed(worker),
+                    }
+                }
+                Err(error).context("component supervision failed")
+            }
+        };
+        (
+            exit,
+            sent.join().expect("stdin writer"),
+            output.join().expect("stdout reader"),
+            errors.join().expect("stderr reader"),
+        )
+    });
+    let exit = exit?;
+    check_component_limits(&exit, budgets)?;
+    ensure!(exit.status.success(), "fixed component worker failed");
+    sent.context("could not send the synthetic component input")?;
+    errors?;
+    serde_json::from_slice(&output?).context("invalid fixed component receipt")
+}
+
+fn check_component_limits(exit: &ComponentExit, budgets: ComponentBudgets) -> Result<()> {
+    // Fail closed even if a successful exit was only collected after a limit.
+    // A SIGKILL with sub-threshold CPU is not itself CPU-limit evidence: the
+    // kernel's coarse RLIMIT accounting (or an external signal) is not inferred.
+    let cpu = Duration::from_micros(
+        attempt_usage::process_cpu_us(&exit.usage).context("invalid component CPU measurement")?,
+    );
+    if cpu >= budgets.cpu {
+        return Err(ComponentLimit::Cpu.into());
+    }
+    // The archive stores wait4, not the live process-clock sample. Do not issue
+    // a CPU-limit cause that its immutable resource_usage cannot substantiate.
+    ensure!(
+        exit.observed_limit != Some(ComponentLimit::Cpu),
+        "component CPU observations disagree"
+    );
+    if exit.elapsed >= budgets.wall {
+        return Err(ComponentLimit::Wall.into());
+    }
+    ensure!(
+        exit.observed_limit.is_none(),
+        "component wall observations disagree"
+    );
+    Ok(())
+}
+
+struct ComponentExit {
+    status: ExitStatus,
+    usage: libc::rusage,
+    elapsed: Duration,
+    observed_limit: Option<ComponentLimit>,
+}
+
+fn process_clock(clock: libc::clockid_t) -> std::io::Result<Duration> {
+    let mut value = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    if unsafe { libc::clock_gettime(clock, value.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let value = unsafe { value.assume_init() };
+    let invalid = || std::io::Error::from_raw_os_error(libc::EINVAL);
+    let seconds = u64::try_from(value.tv_sec).map_err(|_| invalid())?;
+    let nanos = u32::try_from(value.tv_nsec)
+        .ok()
+        .filter(|nanos| *nanos < 1_000_000_000)
+        .ok_or_else(invalid)?;
+    Ok(Duration::new(seconds, nanos))
+}
+
+fn kill_component(child: &Child) -> std::io::Result<()> {
+    // setpgid ran before spawn returned. Never signal an unrelated global PID.
+    if unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) } == 0 {
+        return Ok(());
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ESRCH) {
+        Ok(())
+    } else {
+        Err(error)
+    }
+}
+
+fn wait_component(
+    child: &mut Child,
+    started: Instant,
+    budgets: ComponentBudgets,
+) -> Result<ComponentExit> {
+    let mut clock = 0;
+    // Unlike clock_gettime, clock_getcpuclockid returns the error number itself.
+    let code = unsafe { libc::clock_getcpuclockid(child.id() as libc::pid_t, &mut clock) };
+    let initial = if code == 0 {
+        process_clock(clock)
+    } else {
+        Err(std::io::Error::from_raw_os_error(code))
+    };
+    if let Err(error) = initial {
+        // The first lookup/sample has the same legitimate fast-exit race as
+        // subsequent samples. Resolve it only through our exact child's wait4.
+        if let Some((status, usage)) = poll_measured(child)? {
+            return Ok(ComponentExit {
+                status,
+                usage,
+                elapsed: started.elapsed(),
+                observed_limit: None,
+            });
+        }
+        return Err(error).context("component CPU clock unavailable");
+    }
+    loop {
+        if let Some((status, usage)) = poll_measured(child)? {
+            return Ok(ComponentExit {
+                status,
+                usage,
+                elapsed: started.elapsed(),
+                observed_limit: None,
+            });
+        }
+        let cpu = match process_clock(clock) {
+            Ok(cpu) => cpu,
+            Err(error) => {
+                // Exit can race the clock read. Only a successful wait4 resolves
+                // that race; a still-live worker without a CPU clock is rejected.
+                if let Some((status, usage)) = poll_measured(child)? {
+                    return Ok(ComponentExit {
+                        status,
+                        usage,
+                        elapsed: started.elapsed(),
+                        observed_limit: None,
+                    });
+                }
+                return Err(error).context("component CPU clock lost");
+            }
+        };
+        let elapsed = started.elapsed();
+        let limit = if cpu >= budgets.cpu {
+            Some(ComponentLimit::Cpu)
+        } else if elapsed >= budgets.wall {
+            Some(ComponentLimit::Wall)
+        } else {
+            None
+        };
+        if let Some(limit) = limit {
+            kill_component(child)?;
+            let (status, usage) = wait_measured(child)?;
+            return Ok(ComponentExit {
+                status,
+                usage,
+                elapsed: started.elapsed(),
+                observed_limit: Some(limit),
+            });
+        }
+        thread::sleep(budgets.poll);
+    }
+}
+
+fn poll_measured(child: &Child) -> std::io::Result<Option<(ExitStatus, libc::rusage)>> {
+    wait_measured_options(child, libc::WNOHANG)
+}
+
+fn wait_measured_options(
+    child: &Child,
+    options: libc::c_int,
+) -> std::io::Result<Option<(ExitStatus, libc::rusage)>> {
+    use std::os::unix::process::ExitStatusExt;
+    loop {
+        let mut status = 0;
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        let reaped = unsafe {
+            libc::wait4(
+                child.id() as libc::pid_t,
+                &mut status,
+                options,
+                usage.as_mut_ptr(),
+            )
+        };
+        if reaped > 0 {
+            return Ok(Some((ExitStatus::from_raw(status), unsafe {
+                usage.assume_init()
+            })));
+        }
+        if reaped == 0 {
+            return Ok(None);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::EINTR) {
+            return Err(error);
+        }
+    }
+}
 
 fn read_pipe(pipe: impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -111,33 +449,230 @@ fn run_with_timeout(worker: &'static str, input: &[u8], timeout: &str) -> Result
 }
 
 fn wait_measured(child: &mut Child) -> std::io::Result<(ExitStatus, libc::rusage)> {
-    use std::os::unix::process::ExitStatusExt;
-    loop {
-        let mut status = 0;
-        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
-        // A positive PID never consumes an unrelated concurrent child's status.
-        let reaped = unsafe {
-            libc::wait4(
-                child.id() as libc::pid_t,
-                &mut status,
-                0,
-                usage.as_mut_ptr(),
-            )
-        };
-        if reaped > 0 {
-            return Ok((ExitStatus::from_raw(status), unsafe { usage.assume_init() }));
-        }
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::EINTR) {
-            return Err(error);
-        }
-    }
+    wait_measured_options(child, 0)?
+        .ok_or_else(|| std::io::Error::other("blocking wait4 returned no status"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::policy;
+
+    fn component_budgets(cpu: Duration, wall: Duration) -> ComponentBudgets {
+        ComponentBudgets {
+            cpu,
+            wall,
+            poll: Duration::from_millis(2),
+        }
+    }
+
+    fn observed_child(measured: &Value) -> &Value {
+        let children = measured["subprocesses"].as_array().unwrap();
+        assert_eq!(children.len(), 1);
+        let child = &children[0];
+        assert_eq!(child["state"], "exited");
+        assert!(child["reason"].is_null());
+        assert!(child["wall_ns"].is_u64());
+        assert!(child["user_cpu_us"].is_u64());
+        assert!(child["system_cpu_us"].is_u64());
+        assert!(measured["total_cpu_us"].is_u64());
+        child
+    }
+
+    #[test]
+    fn component_success_uses_exact_kernel_limits_and_retains_json() {
+        const WORKER: &str = r#"
+import ctypes, json, os, resource, sys
+death_signal = ctypes.c_int()
+assert ctypes.CDLL(None).prctl(2, ctypes.byref(death_signal), 0, 0, 0) == 0
+print(json.dumps({
+    'input': json.load(sys.stdin),
+    'limits': resource.getrlimit(resource.RLIMIT_CPU),
+    'death_signal': death_signal.value,
+    'private_group': os.getpgrp() == os.getpid(),
+}))
+"#;
+        let (result, measured) =
+            attempt_usage::measure(|| run_component(WORKER, b"{\"fixed\":true}"));
+        assert_eq!(
+            result.unwrap(),
+            serde_json::json!({"input":{"fixed":true},"limits":[5,5],
+                "death_signal":libc::SIGKILL,"private_group":true})
+        );
+        assert_eq!(observed_child(&measured)["exit_code"], 0);
+    }
+
+    #[test]
+    fn component_cpu_stop_is_observed_measured_and_does_not_reap_other_children() {
+        let mut unrelated = Command::new("/bin/sh")
+            .args(["-c", "exit 17"])
+            .spawn()
+            .unwrap();
+        let budgets = component_budgets(Duration::from_millis(80), Duration::from_secs(3));
+        let (result, measured) =
+            attempt_usage::measure(|| run_component_with_budgets("while True: pass", b"", budgets));
+        assert_eq!(
+            result.unwrap_err().downcast_ref::<ComponentLimit>(),
+            Some(&ComponentLimit::Cpu)
+        );
+        let child = observed_child(&measured);
+        assert_eq!(child["exit_code"], -libc::SIGKILL);
+        let cpu = child["user_cpu_us"].as_u64().unwrap() + child["system_cpu_us"].as_u64().unwrap();
+        assert!(cpu >= 80_000, "{measured}");
+        assert!(
+            child["wall_ns"].as_u64().unwrap() < 3_000_000_000,
+            "{measured}"
+        );
+        assert_eq!(unrelated.wait().unwrap().code(), Some(17));
+        eprintln!("component active CPU guard: {measured}");
+    }
+
+    #[test]
+    fn component_wall_guard_interrupts_a_worker_that_does_not_read_stdin() {
+        let budgets = component_budgets(Duration::from_secs(2), Duration::from_millis(80));
+        let (result, measured) = attempt_usage::measure(|| {
+            run_component_with_budgets(
+                "import time; time.sleep(10)",
+                &vec![b'x'; MAX_INPUT_BYTES],
+                budgets,
+            )
+        });
+        assert_eq!(
+            result.unwrap_err().downcast_ref::<ComponentLimit>(),
+            Some(&ComponentLimit::Wall)
+        );
+        let child = observed_child(&measured);
+        assert_eq!(child["exit_code"], -libc::SIGKILL);
+        let elapsed = child["wall_ns"].as_u64().unwrap();
+        assert!((80_000_000..2_000_000_000).contains(&elapsed), "{measured}");
+        eprintln!("component active wall guard: {measured}");
+    }
+
+    #[test]
+    fn component_exit_codes_and_unconfirmed_signals_are_not_limit_evidence() {
+        for worker in [
+            "raise SystemExit(3)",
+            "raise SystemExit(124)",
+            "raise SystemExit(137)",
+            "import os,signal; os.kill(os.getpid(), signal.SIGKILL)",
+            "print('not JSON')",
+        ] {
+            let (result, measured) = attempt_usage::measure(|| run_component(worker, b""));
+            assert!(result
+                .unwrap_err()
+                .downcast_ref::<ComponentLimit>()
+                .is_none());
+            observed_child(&measured);
+        }
+    }
+
+    #[test]
+    fn component_collection_requires_archivable_limit_evidence() {
+        use std::os::unix::process::ExitStatusExt;
+        let budgets = component_budgets(Duration::from_secs(5), Duration::from_secs(15));
+        let mut exit = ComponentExit {
+            status: ExitStatus::from_raw(0),
+            usage: unsafe { std::mem::zeroed() },
+            elapsed: Duration::from_secs(6),
+            observed_limit: Some(ComponentLimit::Cpu),
+        };
+        exit.usage.ru_utime.tv_sec = 4;
+        exit.usage.ru_utime.tv_usec = 999_999;
+        let error = check_component_limits(&exit, budgets).unwrap_err();
+        assert!(error.downcast_ref::<ComponentLimit>().is_none());
+        // An exact wait4 threshold is independently verifiable from the archive.
+        exit.usage.ru_stime.tv_usec = 1;
+        assert_eq!(
+            check_component_limits(&exit, budgets)
+                .unwrap_err()
+                .downcast_ref::<ComponentLimit>(),
+            Some(&ComponentLimit::Cpu)
+        );
+        exit.usage.ru_utime.tv_sec = 0;
+        exit.usage.ru_utime.tv_usec = 0;
+        exit.observed_limit = None;
+        exit.elapsed = Duration::from_secs(15);
+        assert_eq!(
+            check_component_limits(&exit, budgets)
+                .unwrap_err()
+                .downcast_ref::<ComponentLimit>(),
+            Some(&ComponentLimit::Wall)
+        );
+        exit.elapsed = Duration::from_secs(1);
+        assert!(check_component_limits(&exit, budgets).is_ok());
+    }
+
+    #[test]
+    fn component_initial_clock_lookup_accepts_an_already_exited_child() {
+        let budgets = component_budgets(Duration::from_secs(5), Duration::from_secs(15));
+        for code in [0, 3, 124] {
+            let started = Instant::now();
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", &format!("exit {code}")])
+                .spawn()
+                .unwrap();
+            let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+            // WNOWAIT establishes the race deterministically without consuming
+            // the child's status/rusage that the production wait4 must collect.
+            assert_eq!(
+                unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        child.id(),
+                        info.as_mut_ptr(),
+                        libc::WEXITED | libc::WNOWAIT,
+                    )
+                },
+                0
+            );
+            let exit = wait_component(&mut child, started, budgets).unwrap();
+            assert_eq!(exit.status.code(), Some(code));
+            assert!(check_component_limits(&exit, budgets).is_ok());
+        }
+        for _ in 0..5 {
+            assert_eq!(
+                run_component("print('{}')", b"").unwrap(),
+                serde_json::json!({})
+            );
+        }
+    }
+
+    #[test]
+    fn component_kernel_guards_survive_delayed_supervisor_polling() {
+        for (worker, cpu, wall, signal) in [
+            ("while True: pass", 1, 4, libc::SIGKILL),
+            ("import time; time.sleep(10)", 3, 1, libc::SIGALRM),
+        ] {
+            let budgets = ComponentBudgets {
+                cpu: Duration::from_secs(cpu),
+                wall: Duration::from_secs(wall),
+                poll: Duration::from_secs(2),
+            };
+            let (result, measured) =
+                attempt_usage::measure(|| run_component_with_budgets(worker, b"", budgets));
+            let error = result.unwrap_err();
+            let child = observed_child(&measured);
+            assert_eq!(child["exit_code"], -signal, "{measured}");
+            let measured_cpu =
+                child["user_cpu_us"].as_u64().unwrap() + child["system_cpu_us"].as_u64().unwrap();
+            if signal == libc::SIGALRM {
+                assert_eq!(
+                    error.downcast_ref::<ComponentLimit>(),
+                    Some(&ComponentLimit::Wall)
+                );
+            } else if measured_cpu >= 1_000_000 {
+                assert_eq!(
+                    error.downcast_ref::<ComponentLimit>(),
+                    Some(&ComponentLimit::Cpu)
+                );
+            } else {
+                // Some kernels account a hard-limit kill just below the nominal
+                // threshold. Preserve failure without inventing its cause.
+                assert!(error.downcast_ref::<ComponentLimit>().is_none());
+            }
+            eprintln!("component kernel guard {signal}: {measured}");
+        }
+    }
 
     const DESCENDANT: &str = r#"
 import json, os, time

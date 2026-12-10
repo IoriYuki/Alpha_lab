@@ -5,7 +5,11 @@
 use crate::policy;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::{cell::RefCell, process::ExitStatus, time::Instant};
+use std::{
+    cell::RefCell,
+    process::ExitStatus,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy)]
 struct Cpu {
@@ -25,6 +29,10 @@ fn cpu(usage: &libc::rusage) -> Option<Cpu> {
         user: timeval(usage.ru_utime)?,
         system: timeval(usage.ru_stime)?,
     })
+}
+pub(crate) fn process_cpu_us(usage: &libc::rusage) -> Option<u64> {
+    let cpu = cpu(usage)?;
+    cpu.user.checked_add(cpu.system)
 }
 fn thread_cpu() -> Option<Cpu> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
@@ -121,6 +129,17 @@ pub(crate) fn wait_failed(worker: &str) {
 }
 
 pub(crate) fn reaped(worker: &str, start: Instant, status: ExitStatus, usage: &libc::rusage) {
+    reaped_after(worker, start.elapsed(), status, usage);
+}
+
+// The supervised component records the same collection instant used to decide
+// its wall limit. Later receipt serialization cannot change that observation.
+pub(crate) fn reaped_after(
+    worker: &str,
+    elapsed: Duration,
+    status: ExitStatus,
+    usage: &libc::rusage,
+) {
     if !active() {
         return;
     }
@@ -133,7 +152,9 @@ pub(crate) fn reaped(worker: &str, start: Instant, status: ExitStatus, usage: &l
         exit_code: status
             .code()
             .or_else(|| status.signal().map(|signal| -signal)),
-        wall_ns: Some(elapsed(start)),
+        wall_ns: Some(
+            u64::try_from(elapsed.as_nanos()).expect("worker duration exceeds 584 years"),
+        ),
         user_cpu_us: measured.map(|cpu| cpu.user),
         system_cpu_us: measured.map(|cpu| cpu.system),
         reason: measured.is_none().then_some("process_cpu_clock_invalid"),

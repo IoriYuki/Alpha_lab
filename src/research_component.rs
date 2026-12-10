@@ -10,7 +10,7 @@ pub(crate) const BASELINE_COMMIT: &str = "2fb9380b342556ddb50a4b24e4fe8655d548b2
 pub(crate) const CURRENT_COMMIT: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 pub(crate) const RDAGENT_COMMIT: &str = "484776c211e4fbbeef03e0ec00d6bbee7362a4f4";
 const COVERAGE: &str = "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator";
-pub(crate) const PLAN_VERSION: &str = "fixed-ic-component-v1";
+pub(crate) const PLAN_VERSION: &str = "fixed-ic-component-v2";
 pub(crate) const SCOPE: &str = "synthetic_ic_component_arm";
 pub(crate) const PLAN_SCOPE: &str = "synthetic_ic_component_plan";
 pub(crate) const ENGINE: &str = "qlib.calc_ic";
@@ -116,7 +116,9 @@ pub(crate) fn plan(binary_sha256: &str) -> Result<Value> {
         "comparison_fields":["pearson_ic","rank_ic"],"periods":periods(),
         "arms":{"baseline":{"fixture":"component_baseline_v1","engine_commit":baseline_commit,"worker_sha256":baseline_worker,"coverage_component":COVERAGE},
             "current":{"fixture":"component_current_v1","engine_commit":current_commit,"worker_sha256":current_worker,"coverage_component":null}},
-        "rdagent_commit":RDAGENT_COMMIT,"executor":{"binary_sha256":binary_sha256,"method":"fixed_python.run"},
+        "rdagent_commit":RDAGENT_COMMIT,"executor":{"binary_sha256":binary_sha256,"method":"fixed_python.run_component"},
+        "worker_limits":{"scope":"per_arm_numeric_worker","cpu_seconds":fixed_python::COMPONENT_CPU_SECONDS,
+            "wall_seconds":fixed_python::COMPONENT_WALL_SECONDS,"max_workers":1},
         "sources":source_pins(),"max_recipe_attempts":2,"max_retries":0,
         "synthetic_only":true,"research_validated":false,"deployment_permitted":false,"full_rdagent_workflow_executed":false}),
     )
@@ -133,9 +135,9 @@ pub(crate) fn transformation(which: &str) -> Result<Value> {
 pub(crate) fn evaluate(which: &str) -> Result<Value> {
     let (commit, worker) = identity(which)?;
     let raw = if which == "baseline" {
-        fixed_python::run(baseline_worker(), PANEL.as_bytes())?
+        fixed_python::run_component(baseline_worker(), PANEL.as_bytes())?
     } else {
-        qlib_ic::evaluate(PANEL.as_bytes())?
+        qlib_ic::evaluate_component(PANEL.as_bytes())?
     };
     ensure!(
         raw["input_sha256"] == policy::hash(PANEL.as_bytes())
@@ -250,6 +252,12 @@ mod tests {
                     .unwrap();
                 crate::research_fixtures::check_audit_inputs(&definition).unwrap();
                 plans.push(definition["execution_admission"]["component_plan"].clone());
+                let mut raised_limit = definition.clone();
+                let admission = &mut raised_limit["execution_admission"];
+                admission["component_plan"]["worker_limits"]["cpu_seconds"] = json!(6);
+                admission["component_plan_sha256"] =
+                    json!(policy::digest(&admission["component_plan"]));
+                assert!(crate::research_fixtures::execute(&raised_limit).is_err());
                 definition["execution_admission"]["component_plan"]["absolute_tolerance"] =
                     json!(0.1);
                 assert!(crate::research_fixtures::execute(&definition).is_err());

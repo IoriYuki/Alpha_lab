@@ -890,6 +890,11 @@ fn finish(
     read_receipt(&tx, &run.owner, &run.id)?;
     ensure!(run.digest == claimed.run.digest, "integrity_failed");
     let approval = approvals(&tx, &run)?;
+    let worker_stop = outcome
+        .as_ref()
+        .err()
+        .and_then(|error| error.downcast_ref::<crate::fixed_python::ComponentLimit>())
+        .map(|limit| limit.error_code());
     let error = if run.deadline.unwrap_or(0) <= at {
         Some("lease_expired")
     } else if number(
@@ -902,6 +907,17 @@ fn finish(
         None
     };
     if let Some(error) = error {
+        if let Some(observed_stop) = worker_stop {
+            // Keep the observed cause even when the authorization deadline
+            // takes precedence in the public attempt manifest.
+            event(
+                &tx,
+                &run,
+                observed_stop,
+                run.active.context("integrity_failed")?,
+                at,
+            )?;
+        }
         seal(&tx, &run, "failed", None, Some(error), resource_usage, at)?;
     } else {
         match outcome {
@@ -924,7 +940,7 @@ fn finish(
                 &run,
                 "failed",
                 None,
-                Some("worker_failed"),
+                Some(worker_stop.unwrap_or("worker_failed")),
                 resource_usage,
                 at,
             )?,
@@ -1639,6 +1655,30 @@ mod tests {
         assert_eq!(run["manifest"]["resource_usage"], usage);
         assert_eq!(run["manifest_sha256"], policy::digest(&run["manifest"]));
         assert_eq!(run["budget"]["spent_units"], 1);
+    }
+
+    #[test]
+    fn expired_component_attempt_preserves_observed_stop_in_the_event_chain() {
+        let mut db = database();
+        let request = json!({"question":"Check the elapsed budget.",
+            "fixture":"component_current_v1","budget_units":1,
+            "idempotency_key":"expired.ic_current"});
+        let draft = submit(&mut db, "owner", &request).unwrap();
+        let id = draft["run_id"].as_str().unwrap();
+        let sha = draft["definition_sha256"].as_str().unwrap();
+        approve_at(&mut db, "owner", id, sha, None, 100).unwrap();
+        let work = claim(&mut db, 399).unwrap().unwrap();
+        let stopped = Err(crate::fixed_python::ComponentLimit::Wall.into());
+        finish(&mut db, &work, stopped, None, 401).unwrap();
+        let run = status(&db, "owner", id).unwrap();
+        assert_eq!(run["error"], "approval_expired");
+        assert_eq!(run["budget"]["spent_units"], 1);
+        assert!(run["result"].is_null());
+        let actions: Vec<String> = db.prepare(
+            "SELECT json_extract(document,'$.action') FROM events WHERE run_id=? ORDER BY seq DESC LIMIT 2",
+        ).unwrap().query_map([id], |row| row.get(0)).unwrap()
+            .collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(actions, ["failed", "component_wall_limit"]);
     }
 
     #[test]

@@ -407,6 +407,11 @@ fn environment(fixture: &str) -> Value {
             include_bytes!("../third_party/qlib/LICENSE"),
         ),
     ];
+    let worker_scope = if research_component::arm(fixture).is_some() {
+        "The trusted numerical worker uses host PATH, isolated Python and the CPU and wall limits frozen in the component plan. Host and orchestration resources are outside those limits."
+    } else {
+        "The fixed Python runner uses host PATH, isolated Python and a 20-second GNU timeout; it is not hostile-code isolation."
+    };
     let mut manifest = json!({"os":std::env::consts::OS, "arch":std::env::consts::ARCH,
         "qlib_commit":if fixture=="component_baseline_v1" {research_component::BASELINE_COMMIT}else{QLIB_COMMIT}, "requirements_sha256":policy::hash(REQUIREMENTS.as_bytes()),
         "requirements_text":REQUIREMENTS, "declared_versions":runtime_versions(),
@@ -415,7 +420,7 @@ fn environment(fixture: &str) -> Value {
         "worker_sources":files.into_iter().map(|(path, bytes)| json!({"path":path,"sha256":policy::hash(bytes)})).collect::<Vec<_>>(),
         "limitations":["Dependency source/binary content and host image are not attested.",
             "The existing portfolio ledger worker reports no runtime versions; its dependencies remain declared only.",
-            "The fixed Python runner uses host PATH, isolated Python and a 20-second GNU timeout; it is not hostile-code isolation."]});
+            worker_scope]});
     manifest["sha256"] = json!(policy::digest(&manifest));
     manifest
 }

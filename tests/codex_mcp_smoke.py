@@ -209,6 +209,13 @@ async def verify(profile, project, options):
             assert comparison["study_key"] == options.component_study and comparison["read_only"] is True
             assert comparison["synthetic_only"] is True and comparison["full_rdagent_workflow_executed"] is False
             assert comparison["research_validated"] is False and comparison["deployment_permitted"] is False
+            assert comparison["policy_version"] in {"fixed-ic-component-comparison-v1", "fixed-ic-component-comparison-v2"}
+            if comparison["policy_version"] == "fixed-ic-component-comparison-v2":
+                assert comparison["worker_limits"] == {
+                    "scope": "per_arm_numeric_worker", "cpu_seconds": 5, "wall_seconds": 15, "max_workers": 1,
+                }
+            else:
+                assert "worker_limits" not in comparison
             assert comparison["budget"] == {"limit_units": 2, "spent_units": 2, "reserved_units": 0, "retries": 0}
             assert comparison["costs"] == {"model_calls": 0, "paid_api_cost_usd": 0, "data_downloads": 0}
             arms = {}
@@ -232,10 +239,12 @@ async def verify(profile, project, options):
                 for metric in ("pearson_ic", "rank_ic"):
                     assert period[metric]["absolute_difference"] <= 1e-12 and period[metric]["direction_match"] is True
             summary = {field: comparison[field] for field in (
-                "scope", "status", "study_key", "study_instance_sha256", "plan_sha256", "input_sha256",
+                "scope", "policy_version", "status", "study_key", "study_instance_sha256", "plan_sha256", "input_sha256",
                 "budget", "costs", "read_only", "full_rdagent_workflow_executed", "synthetic_only",
                 "research_validated", "deployment_permitted",
             )}
+            if "worker_limits" in comparison:
+                summary["worker_limits"] = comparison["worker_limits"]
             summary["arms"] = arms
             encoded = json.dumps({"tools": sorted(expected), "component_study": summary, "model_turns": 0})
             assert env["SYNTHETIC_RUN_TOKEN"] not in encoded

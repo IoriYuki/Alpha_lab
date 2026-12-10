@@ -15,7 +15,14 @@ pub(crate) const WORKER: &str = concat!(
 pub(crate) const MAX_OBSERVATIONS: usize = 512;
 
 pub fn evaluate(input: &[u8]) -> Result<Value> {
-    let mut result = crate::fixed_python::run(WORKER, input)?;
+    finish(crate::fixed_python::run(WORKER, input)?, input)
+}
+
+pub(crate) fn evaluate_component(input: &[u8]) -> Result<Value> {
+    finish(crate::fixed_python::run_component(WORKER, input)?, input)
+}
+
+fn finish(mut result: Value, input: &[u8]) -> Result<Value> {
     ensure!(
         result["engine"] == "qlib.calc_ic"
             && result["synthetic_only"] == true

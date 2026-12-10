@@ -2301,6 +2301,13 @@ def project_run_receipt(
             or canonical_metadata_sha256(manifest) != attempt.manifest_sha256
         ):
             raise run_schema_error()
+        if definition.fixture in COMPONENT_SUFFIX:
+            try:
+                load_local_adapter("component_study").check_attempt_evidence(definition, manifest)
+            except (TypeError, ValueError, KeyError):
+                raise run_schema_error() from None
+        elif attempt.manifest.error in ("component_cpu_limit", "component_wall_limit"):
+            raise run_schema_error()
         rendered["manifest"] = manifest
         rendered["result"] = project_run_calculation(attempt.result, definition.fixture, attempt.status, definition)
         projected["attempts"].append(rendered)

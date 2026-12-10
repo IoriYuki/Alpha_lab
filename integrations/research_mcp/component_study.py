@@ -22,6 +22,11 @@ Two = Annotated[int, Field(ge=2, le=2)]
 Zero = Annotated[int, Field(ge=0, le=0)]
 Metric = Annotated[float, Field(ge=-1, le=1, allow_inf_nan=False)]
 TOLERANCE = 1e-12
+PLAN_V1 = "fixed-ic-component-v1"
+PLAN_V2 = "fixed-ic-component-v2"
+REPORT_V2 = "fixed-ic-component-comparison-v2"
+WORKER_LIMITS = {"scope": "per_arm_numeric_worker", "cpu_seconds": 5, "wall_seconds": 15, "max_workers": 1}
+LIMIT_ERRORS = ("component_cpu_limit", "component_wall_limit")
 PERIOD_KEYS = ((1704153600, 1704157200, 3), (1704240000, 1704243600, 3))
 PANEL_SOURCE = "examples/research/qlib/ic.synthetic.json"
 PANEL_SHA = "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7"
@@ -93,6 +98,9 @@ def project_definition(definition: Any) -> dict[str, Any]:
     arm = "baseline" if definition.fixture == "component_baseline_v1" else "current"
     admission = definition.execution_admission
     plan = admission["component_plan"]
+    version = plan["policy_version"]
+    if version not in (PLAN_V1, PLAN_V2):
+        raise ValueError("unknown component plan version")
     plan_hash = checked_digest(admission["component_plan_sha256"])
     instance = checked_digest(admission["study_instance_sha256"])
     documents = definition.inputs["documents"]
@@ -127,21 +135,24 @@ def project_definition(definition: Any) -> dict[str, Any]:
         for name, commit in ENGINE_COMMITS.items()
     }
     expected_plan = {
-        "schema_version": 1, "scope": "synthetic_ic_component_plan", "policy_version": "fixed-ic-component-v1",
+        "schema_version": 1, "scope": "synthetic_ic_component_plan", "policy_version": version,
         "engine": "qlib.calc_ic", "runtime": Runtime.model_validate(plan["runtime"]).model_dump(),
         "absolute_tolerance": TOLERANCE, "comparison_fields": ["pearson_ic", "rank_ic"],
         "periods": [{"decision_utc_s": decision, "label_end_utc_s": label, "sample_size": size}
                     for decision, label, size in PERIOD_KEYS],
         "rdagent_commit": RDAGENT_COMMIT,
-        "executor": {"binary_sha256": checked_digest(executor["sha256"]), "method": "fixed_python.run"},
+        "executor": {"binary_sha256": checked_digest(executor["sha256"]),
+                     "method": "fixed_python.run_component" if version == PLAN_V2 else "fixed_python.run"},
         "input": source, "arms": arms, "sources": sources, "max_recipe_attempts": 2, "max_retries": 0,
         "synthetic_only": True, "research_validated": False, "deployment_permitted": False,
         "full_rdagent_workflow_executed": False,
     }
+    if version == PLAN_V2:
+        expected_plan["worker_limits"] = WORKER_LIMITS.copy()
     manifest = definition.recipe["manifest"]
     transformation = {
         "version": 1, "kind": "pinned_ic_component", "arm": arm, "input_slot": "panel",
-        "component_plan_version": "fixed-ic-component-v1", "engine": "qlib.calc_ic",
+        "component_plan_version": version, "engine": "qlib.calc_ic",
         "engine_commit": arms[arm]["engine_commit"], "worker_sha256": arms[arm]["worker_sha256"],
         "absolute_tolerance": TOLERANCE, "full_rdagent_workflow_executed": False,
     }
@@ -204,6 +215,44 @@ def project_result(value: Any, transformation: dict[str, Any]) -> dict[str, Any]
     return result.model_dump()
 
 
+def check_attempt_evidence(definition: Any, manifest: dict[str, Any]) -> None:
+    plan = definition.execution_admission["component_plan"]
+    error = manifest["error"]
+    limited = error in LIMIT_ERRORS
+    succeeded = manifest["status"] == "succeeded"
+    if plan["policy_version"] != PLAN_V2:
+        if limited:
+            raise ValueError("component limit requires a v2 plan")
+        return
+    if not succeeded and not limited:
+        return
+    if (manifest["work_units"] != 1 or manifest["started_at"] is None
+            or limited and (manifest["status"] != "failed" or manifest["result_sha256"] is not None)):
+        raise ValueError("component resource evidence must bind a completed charged invocation")
+    usage = manifest.get("resource_usage")
+    workers = usage.get("subprocesses") if isinstance(usage, dict) else None
+    if (not isinstance(workers, list) or len(workers) != 1
+            or usage["method"] != "linux_rusage_thread_wait4"):
+        raise ValueError("component resource evidence lacks a sole reaped worker")
+    worker = workers[0]
+    role = "baseline" if definition.fixture == "component_baseline_v1" else "current"
+    if (worker["worker_sha256"] != plan["arms"][role]["worker_sha256"] or worker["sequence"] != 1
+            or worker["state"] != "exited" or type(worker["exit_code"]) is not int):
+        raise ValueError("component resource evidence does not bind the approved worker")
+    user, system = worker["user_cpu_us"], worker["system_cpu_us"]
+    cpu_us = user + system if user is not None and system is not None else None
+    wall_ns = worker["wall_ns"]
+    limits = plan["worker_limits"]
+    cpu_limit = limits["cpu_seconds"] * 1_000_000
+    wall_limit = limits["wall_seconds"] * 1_000_000_000
+    if succeeded and (worker["exit_code"] != 0 or cpu_us is None or cpu_us >= cpu_limit
+                      or wall_ns is None or wall_ns >= wall_limit):
+        raise ValueError("component success lacks worker measurements under the approved limits")
+    if ((error == "component_cpu_limit" and (cpu_us is None or cpu_us < cpu_limit))
+            or (error == "component_wall_limit" and (wall_ns is None or wall_ns < wall_limit))):
+        raise ValueError("component limit cause lacks matching worker measurements")
+
+
 class MetricDifference(Closed):
     baseline: Metric
     current: Metric
@@ -235,7 +284,8 @@ class Arm(Closed):
     reason: Literal["not_submitted", "key_occupied", "awaiting_approval", "queued", "running",
                     "blocked", "failed", "interrupted", "cancelled", "approval_expired",
                     "worker_build_mismatch", "lease_expired", "worker_failed", "service_restarted",
-                    "owner_cancelled", "result_contract_mismatch"] | None
+                    "owner_cancelled", "result_contract_mismatch", "component_cpu_limit",
+                    "component_wall_limit"] | None
     run_id: RunId | None
     attempt: One | None
     definition_sha256: Digest | None
@@ -266,10 +316,17 @@ class Costs(Closed):
     data_downloads: Zero
 
 
+class WorkerLimits(Closed):
+    scope: Literal["per_arm_numeric_worker"]
+    cpu_seconds: Annotated[int, Field(ge=5, le=5)]
+    wall_seconds: Annotated[int, Field(ge=15, le=15)]
+    max_workers: One
+
+
 class ComponentStudy(Closed):
     schema_version: One
     scope: Literal["synthetic_ic_component_comparison"]
-    policy_version: Literal["fixed-ic-component-comparison-v1"]
+    policy_version: Literal["fixed-ic-component-comparison-v1", "fixed-ic-component-comparison-v2"]
     status: Literal["matched", "mismatched", "incomplete"]
     reason: Literal["metrics_differ", "arms_incomplete"] | None
     study_key: StudyKey
@@ -277,6 +334,7 @@ class ComponentStudy(Closed):
     plan_sha256: Digest
     input_sha256: Digest
     absolute_tolerance: Literal[1e-12]
+    worker_limits: WorkerLimits | None = None
     arms: Arms
     periods: Annotated[list[PeriodDifference], Field(min_length=2, max_length=2)] | None
     budget: StudyBudget
@@ -288,7 +346,7 @@ class ComponentStudy(Closed):
     deployment_permitted: Literal[False]
 
 
-def check_arm(arm: Arm) -> None:
+def check_arm(arm: Arm, bounded: bool) -> None:
     references = (arm.attempt, arm.manifest_sha256, arm.result_sha256)
     measurements = (arm.engine_commit, arm.worker_sha256, arm.periods)
     if arm.status in ("not_submitted", "unavailable"):
@@ -300,6 +358,10 @@ def check_arm(arm: Arm) -> None:
     if arm.run_id is None or arm.definition_sha256 is None or arm.budget is None:
         raise ValueError("component arm lacks a run binding")
     reserved, spent = arm.budget.reserved_units, arm.budget.spent_units
+    if arm.reason in LIMIT_ERRORS and (
+        not bounded or arm.status != "failed" or spent != 1 or arm.resource_usage is None
+    ):
+        raise ValueError("component limit requires a measured failed attempt under v2")
     fixed_budget = {
         "awaiting_approval": (0, 0), "queued": (1, 0), "running": (0, 1),
         "succeeded": (0, 1), "blocked": (0, 1), "cancelled": (0, 0),
@@ -320,6 +382,7 @@ def check_arm(arm: Arm) -> None:
         role = "baseline" if arm.fixture == "component_baseline_v1" else "current"
         if (any(item is None for item in measurements)
                 or arm.engine_commit != ENGINE_COMMITS[role]
+                or bounded and arm.resource_usage is None
                 or tuple(period.key() for period in arm.periods) != PERIOD_KEYS):
             raise ValueError("component arm lacks measured periods")
     elif any(item is not None for item in measurements) or (
@@ -330,6 +393,9 @@ def check_arm(arm: Arm) -> None:
 
 def project_report(study_key: str, value: Any) -> dict[str, Any]:
     report = ComponentStudy.model_validate(value)
+    bounded = report.policy_version == REPORT_V2
+    if (bounded and report.worker_limits is None) or (not bounded and "worker_limits" in report.model_fields_set):
+        raise ValueError("component report has limits for the wrong version")
     baseline, current = report.arms.baseline, report.arms.current
     flags = {
         "read_only": True, "full_rdagent_workflow_executed": False,
@@ -342,7 +408,7 @@ def project_report(study_key: str, value: Any) -> dict[str, Any]:
         raise ValueError("component comparison binding mismatch")
     arms = (baseline, current)
     for arm in arms:
-        check_arm(arm)
+        check_arm(arm, bounded)
     if all(arm.status in ("not_submitted", "unavailable") for arm in arms):
         raise ValueError("component comparison lacks registered arms")
     for field in ("reserved_units", "spent_units"):
@@ -368,7 +434,7 @@ def project_report(study_key: str, value: Any) -> dict[str, Any]:
                 matched &= difference <= TOLERANCE
         if (report.status, report.reason) != (("matched", None) if matched else ("mismatched", "metrics_differ")):
             raise ValueError("component comparison outcome mismatch")
-    return report.model_dump()
+    return report.model_dump(exclude={"worker_limits"} if not bounded else None)
 
 
 def register_tool(server: Any, transport: Any, *, loopback_error: type[Exception], tool_error: Any) -> None:
