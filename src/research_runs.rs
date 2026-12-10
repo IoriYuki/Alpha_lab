@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 
-const OWNER_LIMIT: u64 = 10;
+pub(crate) const OWNER_LIMIT: u64 = 10;
 const APPROVAL_TTL: u64 = 300;
 const LEASE_TTL: u64 = 60;
 const MAX_DOCUMENT: usize = 1_048_576;
@@ -42,6 +42,33 @@ CREATE TRIGGER attempts_no_delete BEFORE DELETE ON run_attempts BEGIN SELECT RAI
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'immutable_event'); END;
 CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT,'immutable_event'); END;
 "#;
+
+/// Only used when creating a new cancellation-enabled v2 ledger. Never migrate v1.
+pub(crate) fn cancellation_schema() -> String {
+    let mut schema = SCHEMA.replace(
+        "'blocked','failed','interrupted'))",
+        "'blocked','failed','interrupted','cancelled'))",
+    );
+    schema.push_str(
+        r#"
+CREATE TABLE run_cancellations(
+ run_id TEXT PRIMARY KEY REFERENCES runs(id),document TEXT NOT NULL,sha256 TEXT NOT NULL);
+CREATE TRIGGER cancellations_no_update BEFORE UPDATE ON run_cancellations
+ BEGIN SELECT RAISE(ABORT,'immutable_cancellation'); END;
+CREATE TRIGGER cancellations_no_delete BEFORE DELETE ON run_cancellations
+ BEGIN SELECT RAISE(ABORT,'immutable_cancellation'); END;
+"#,
+    );
+    schema
+}
+
+fn cancellation_enabled(db: &Connection) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='run_cancellations')",
+        [],
+        |r| r.get(0),
+    )?)
+}
 
 #[derive(Clone)]
 struct Run {
@@ -187,7 +214,7 @@ fn check_events(db: &Connection, run: &Run) -> Result<()> {
     ensure!(count > 0, "integrity_failed");
     Ok(())
 }
-fn usage(db: &Connection, owner: &str, id: Option<&str>) -> Result<(u64, u64)> {
+pub(crate) fn usage(db: &Connection, owner: &str, id: Option<&str>) -> Result<(u64, u64)> {
     let (reserved,running):(u64,u64)=db.query_row(
         "SELECT COALESCE(SUM(status='queued'),0),COALESCE(SUM(status='running'),0) FROM runs WHERE owner=? AND (? IS NULL OR id=?)",
         params![owner,id,id], |r|Ok((r.get(0)?,r.get(1)?)))?;
@@ -195,6 +222,60 @@ fn usage(db: &Connection, owner: &str, id: Option<&str>) -> Result<(u64, u64)> {
         "SELECT COALESCE(SUM(a.spent_units),0) FROM run_attempts a JOIN runs r ON r.id=a.run_id WHERE r.owner=? AND (? IS NULL OR r.id=?)",
         params![owner,id,id],|r|r.get(0))?;
     Ok((reserved, finished + running))
+}
+
+fn cancellation_receipt(db: &Connection, run: &Run, attempts: &[Value]) -> Result<Value> {
+    let row: Option<(String, String)> = if cancellation_enabled(db)? {
+        db.query_row(
+            "SELECT document,sha256 FROM run_cancellations WHERE run_id=?",
+            [&run.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+    } else {
+        None
+    };
+    let Some((raw, sha)) = row else {
+        ensure!(run.status != "cancelled", "integrity_failed");
+        return Ok(Value::Null);
+    };
+    let receipt = document(&raw, &sha)?;
+    let previous = receipt["previous_status"]
+        .as_str()
+        .context("integrity_failed")?;
+    let expected = number(&receipt, "expected_attempt")?;
+    let attempt = if previous == "awaiting_approval" {
+        ensure!(expected == 0 && attempts.is_empty(), "integrity_failed");
+        None
+    } else {
+        ensure!(previous == "queued" && expected > 0, "integrity_failed");
+        let last = attempts.last().context("integrity_failed")?;
+        ensure!(
+            last["attempt"] == expected
+                && last["status"] == "cancelled"
+                && last["spent_units"] == 0
+                && last["started_at"].is_null()
+                && last["finished_at"] == run.updated
+                && last["result"].is_null()
+                && last["manifest"]["error"] == "owner_cancelled",
+            "integrity_failed"
+        );
+        Some(expected)
+    };
+    ensure!(
+        run.status == "cancelled"
+            && receipt
+                == json!({
+                            "schema_version":1,"scope":"synthetic_research_cancellation","run_id":run.id,
+                            "owner":run.owner,"definition_sha256":run.digest,"status":"cancelled",
+                            "previous_status":previous,"expected_attempt":expected,"attempt":attempt,
+                "cancelled_at":run.updated,"request_accepted":true,"run_terminal":true,"execution_terminated":false,
+                            "execution_state":"never_started","work_units":0,
+                            "synthetic_only":true,"research_validated":false,"deployment_permitted":false
+                        }),
+        "integrity_failed"
+    );
+    Ok(json!({"receipt":receipt,"sha256":sha}))
 }
 pub(crate) fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Value> {
     let run = load(db, owner, id)?;
@@ -243,6 +324,7 @@ pub(crate) fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Val
             "started_at":manifest["started_at"],"finished_at":manifest["finished_at"],"spent_units":spent,
             "result":result,"manifest":manifest,"manifest_sha256":sha}));
     }
+    let cancellation = cancellation_receipt(db, &run, &attempts)?;
     let active = if let Some(attempt) = run.active {
         ensure!(
             attempt == approvals.len() as u64 && attempt == attempts.len() as u64 + 1,
@@ -273,7 +355,11 @@ pub(crate) fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Val
         if let Some(last) = attempts.last() {
             ensure!(last["status"] == run.status, "integrity_failed");
         } else {
-            ensure!(run.status == "awaiting_approval", "integrity_failed");
+            ensure!(
+                run.status == "awaiting_approval"
+                    || (run.status == "cancelled" && !cancellation.is_null()),
+                "integrity_failed"
+            );
         }
         Value::Null
     };
@@ -285,16 +371,18 @@ pub(crate) fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Val
         "integrity_failed"
     );
     let latest = attempts.last().cloned().unwrap_or(Value::Null);
-    Ok(
-        json!({"schema_version":1,"scope":"synthetic_research_run","run_id":id,"definition_sha256":run.digest,
+    let mut receipt = json!({"schema_version":1,"scope":"synthetic_research_run","run_id":id,"definition_sha256":run.digest,
         "status":run.status,"definition":run.definition,"budget":{"limit_units":run.limit,"reserved_units":reserved,"spent_units":spent},
         "owner_budget":{"limit_units":OWNER_LIMIT,"reserved_units":owner_reserved,"spent_units":owner_spent},
         "attempt_number":approvals.len(),"active_attempt":active,"attempts":attempts,
         "result":latest["result"],"manifest":latest["manifest"],"manifest_sha256":latest["manifest_sha256"],
         "error":latest["manifest"]["error"],"created_at":run.created,"updated_at":run.updated,
         "costs":{"currency":"USD","paid_api_cost":0,"work_unit":"fixed_synthetic_invocation"},
-        "research_validated":false,"deployment_permitted":false}),
-    )
+        "research_validated":false,"deployment_permitted":false});
+    if !cancellation.is_null() {
+        receipt["cancellation"] = cancellation;
+    }
+    Ok(receipt)
 }
 
 pub fn status(db: &Connection, owner: &str, id: &str) -> Result<Value> {
@@ -375,6 +463,7 @@ fn approve_at(
     let before = read_receipt(&tx, owner, id)?;
     let run = load(&tx, owner, id)?;
     ensure!(run.digest == sha, "definition_conflict");
+    ensure!(run.status != "cancelled", "state_conflict");
     let count = number(&before, "attempt_number")?;
     let create = if let Some(expected) = expected {
         ensure!(expected > 0, "invalid_input");
@@ -446,6 +535,70 @@ pub fn retry(
     expected_attempt: u64,
 ) -> Result<Value> {
     approve_at(db, owner, id, sha, Some(expected_attempt), now())
+}
+
+/// The host must authenticate a dedicated cancellation grant before calling.
+/// Only unstarted work is cancelled; no running-process termination is attempted.
+pub(crate) fn cancel(
+    db: &mut Connection,
+    owner: &str,
+    id: &str,
+    sha: &str,
+    expected_attempt: u64,
+) -> Result<Value> {
+    ensure!(expected_attempt <= MAX_ATTEMPTS, "invalid_input");
+    ensure!(cancellation_enabled(db)?, "cancellation_disabled");
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let before = read_receipt(&tx, owner, id)?;
+    let run = load(&tx, owner, id)?;
+    ensure!(run.digest == sha, "definition_conflict");
+    let receipt = if run.status == "cancelled" {
+        let saved = before["cancellation"]["receipt"].clone();
+        ensure!(
+            saved["expected_attempt"] == expected_attempt,
+            "state_conflict"
+        );
+        saved
+    } else {
+        ensure!(
+            (run.status == "awaiting_approval" && expected_attempt == 0)
+                || (run.status == "queued" && run.active == Some(expected_attempt)),
+            "state_conflict"
+        );
+        ensure!(
+            run.started.is_none() && run.lease.is_none(),
+            "integrity_failed"
+        );
+        let at = now();
+        let receipt = json!({
+            "schema_version":1,"scope":"synthetic_research_cancellation","run_id":id,
+            "owner":owner,"definition_sha256":sha,"status":"cancelled",
+            "previous_status":run.status,"expected_attempt":expected_attempt,"attempt":run.active,
+            "cancelled_at":at,"request_accepted":true,"run_terminal":true,"execution_terminated":false,
+            "execution_state":"never_started","work_units":0,
+            "synthetic_only":true,"research_validated":false,"deployment_permitted":false
+        });
+        if run.status == "queued" {
+            seal(&tx, &run, "cancelled", None, Some("owner_cancelled"), at)?;
+        } else {
+            tx.execute(
+                "UPDATE runs SET status='cancelled',updated=? WHERE id=? AND owner=?",
+                params![at, id, owner],
+            )?;
+            event(&tx, &run, "cancelled", 0, at)?;
+        }
+        tx.execute(
+            "INSERT INTO run_cancellations(run_id,document,sha256) VALUES (?,?,?)",
+            params![id, policy::canonical(&receipt), policy::digest(&receipt)],
+        )?;
+        // Verify all linked original records before publishing the transaction.
+        read_receipt(&tx, owner, id)?;
+        receipt
+    };
+    let mut response = receipt.clone();
+    response["cancellation_sha256"] = json!(policy::digest(&receipt));
+    tx.commit()?;
+    Ok(response)
 }
 
 fn seal(
@@ -644,6 +797,262 @@ pub fn recover(db: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn cancellable_database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&cancellation_schema()).unwrap();
+        db
+    }
+
+    #[test]
+    fn draft_cancellation_is_atomic_idempotent_and_never_creates_an_approval() {
+        let mut db = cancellable_database();
+        let (id, sha) = create(&mut db, "draft-cancel", 2);
+        let receipt = cancel(&mut db, "owner", &id, &sha, 0).unwrap();
+        assert_eq!(receipt["execution_state"], "never_started");
+        assert_eq!(receipt["run_terminal"], true);
+        assert_eq!(receipt["execution_terminated"], false);
+        assert!(receipt["attempt"].is_null());
+        let changes = db.total_changes();
+        assert_eq!(receipt, cancel(&mut db, "owner", &id, &sha, 0).unwrap());
+        assert_eq!(
+            cancel(&mut db, "owner", &id, &sha, 1)
+                .unwrap_err()
+                .to_string(),
+            "state_conflict"
+        );
+        assert_eq!(db.total_changes(), changes);
+        recover(&mut db).unwrap();
+        assert!(claim(&mut db, now()).unwrap().is_none());
+        let run = status(&db, "owner", &id).unwrap();
+        assert_eq!(run["status"], "cancelled");
+        assert_eq!(run["attempt_number"], 0);
+        assert_eq!(run["attempts"], json!([]));
+        assert_eq!(
+            run["budget"],
+            json!({"limit_units":2,"reserved_units":0,"spent_units":0})
+        );
+        assert_eq!(
+            run["cancellation"]["sha256"],
+            receipt["cancellation_sha256"]
+        );
+        assert_eq!(
+            submit(&mut db, "owner", &body("draft-cancel", 2)).unwrap(),
+            run
+        );
+        assert!(approve(&mut db, "owner", &id, &sha).is_err());
+        assert!(retry(&mut db, "owner", &id, &sha, 1).is_err());
+        let history =
+            crate::research_history::search(&db, "owner", br#"{"status":"cancelled"}"#).unwrap();
+        assert_eq!(history["matches"], json!([]));
+    }
+
+    #[test]
+    fn queued_retry_cancellation_preserves_spent_history_and_is_queryable() {
+        let mut db = cancellable_database();
+        let (id, sha) = create(&mut db, "queue-cancel", 3);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        let work = claim(&mut db, 101).unwrap().unwrap();
+        finish(&mut db, &work, Err(anyhow::anyhow!("fixture failure")), 102).unwrap();
+        let old = status(&db, "owner", &id).unwrap()["attempts"][0].clone();
+        approve_at(&mut db, "owner", &id, &sha, Some(1), 103).unwrap();
+        assert_eq!(
+            status(&db, "owner", &id).unwrap()["budget"]["reserved_units"],
+            1
+        );
+        let receipt = cancel(&mut db, "owner", &id, &sha, 2).unwrap();
+        assert_eq!(receipt["attempt"], 2);
+        let run = status(&db, "owner", &id).unwrap();
+        assert_eq!(run["attempts"][0], old);
+        assert_eq!(run["attempts"][1]["spent_units"], 0);
+        assert_eq!(run["attempts"][1]["status"], "cancelled");
+        assert_eq!(
+            run["budget"],
+            json!({"limit_units":3,"reserved_units":0,"spent_units":1})
+        );
+        assert!(retry(&mut db, "owner", &id, &sha, 1).is_err());
+        assert!(retry(&mut db, "owner", &id, &sha, 2).is_err());
+        recover(&mut db).unwrap();
+        assert!(claim(&mut db, now()).unwrap().is_none());
+        let history =
+            crate::research_history::search(&db, "owner", br#"{"status":"cancelled"}"#).unwrap();
+        assert_eq!(history["matches"][0]["attempt"], 2);
+        assert_eq!(
+            history["matches"][0]["outcome_hint"]["error_code"],
+            "owner_cancelled"
+        );
+        let lineage = crate::research_lineage::search(
+            &db,
+            "owner",
+            br#"{"anchor":{"fixture":"pit_ic_v1"},"status":"cancelled"}"#,
+        )
+        .unwrap();
+        assert_eq!(lineage["matches"][0]["attempt"], 2);
+        let comparison = crate::research_compare::compare(
+            &db,
+            "owner",
+            policy::canonical(
+                &json!({"left":{"run_id":id,"attempt":1},"right":{"run_id":id,"attempt":2}}),
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(comparison["status"], "not_comparable");
+        assert_eq!(comparison["right"]["attempt_status"], "cancelled");
+    }
+
+    #[test]
+    fn cancellation_releases_reserved_owner_budget_without_erasing_consumption() {
+        let mut db = cancellable_database();
+        let mut first = None;
+        for index in 0..10 {
+            let pair = create(&mut db, &format!("reserve-{index}"), 1);
+            approve_at(&mut db, "owner", &pair.0, &pair.1, None, 100).unwrap();
+            if first.is_none() {
+                first = Some(pair);
+            }
+        }
+        let (extra, extra_sha) = create(&mut db, "extra", 1);
+        assert!(approve_at(&mut db, "owner", &extra, &extra_sha, None, 100).is_err());
+        let (id, sha) = first.unwrap();
+        cancel(&mut db, "owner", &id, &sha, 1).unwrap();
+        let approved = approve_at(&mut db, "owner", &extra, &extra_sha, None, 100).unwrap();
+        assert_eq!(
+            approved["owner_budget"],
+            json!({"limit_units":10,"reserved_units":10,"spent_units":0})
+        );
+    }
+
+    #[test]
+    fn cancellation_rejects_running_terminal_wrong_owner_and_stale_revision() {
+        let mut db = cancellable_database();
+        let (id, sha) = create(&mut db, "bound", 1);
+        let changes = db.total_changes();
+        for (owner, digest, attempt, error) in [
+            ("other", sha.as_str(), 0, "not_found"),
+            ("owner", "bad", 0, "definition_conflict"),
+            ("owner", sha.as_str(), 1, "state_conflict"),
+        ] {
+            assert_eq!(
+                cancel(&mut db, owner, &id, digest, attempt)
+                    .unwrap_err()
+                    .to_string(),
+                error
+            );
+        }
+        assert_eq!(db.total_changes(), changes);
+        approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+        let work = claim(&mut db, 101).unwrap().unwrap();
+        let running = status(&db, "owner", &id).unwrap();
+        assert_eq!(
+            cancel(&mut db, "owner", &id, &sha, 1)
+                .unwrap_err()
+                .to_string(),
+            "state_conflict"
+        );
+        assert_eq!(status(&db, "owner", &id).unwrap(), running);
+        finish(&mut db, &work, Ok(computed()), 102).unwrap();
+        let finished = status(&db, "owner", &id).unwrap();
+        assert_eq!(
+            cancel(&mut db, "owner", &id, &sha, 1)
+                .unwrap_err()
+                .to_string(),
+            "state_conflict"
+        );
+        assert_eq!(status(&db, "owner", &id).unwrap(), finished);
+        for state in ["failed", "blocked", "interrupted"] {
+            let (id, sha) = create(&mut db, state, 1);
+            approve_at(&mut db, "owner", &id, &sha, None, 100).unwrap();
+            let work = claim(&mut db, 101).unwrap().unwrap();
+            match state {
+                "failed" => {
+                    finish(&mut db, &work, Err(anyhow::anyhow!("fixture failure")), 102).unwrap();
+                }
+                "blocked" => {
+                    finish(&mut db,&work,Ok(json!({"status":"blocked","research_validated":false,"deployment_permitted":false})),102).unwrap();
+                }
+                _ => recover_at(&mut db, 102).unwrap(),
+            }
+            let before = status(&db, "owner", &id).unwrap();
+            assert_eq!(before["status"], state);
+            let changes = db.total_changes();
+            assert_eq!(
+                cancel(&mut db, "owner", &id, &sha, 1)
+                    .unwrap_err()
+                    .to_string(),
+                "state_conflict"
+            );
+            assert_eq!(db.total_changes(), changes);
+            assert_eq!(status(&db, "owner", &id).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn cancellation_originals_are_immutable_checked_and_not_added_to_v1() {
+        let mut old = database();
+        let (id, sha) = create(&mut old, "old-v1", 1);
+        let changes = old.total_changes();
+        assert_eq!(
+            cancel(&mut old, "owner", &id, &sha, 0)
+                .unwrap_err()
+                .to_string(),
+            "cancellation_disabled"
+        );
+        assert_eq!(old.total_changes(), changes);
+        assert!(!cancellation_enabled(&old).unwrap());
+        let mut db = cancellable_database();
+        let (id, sha) = create(&mut db, "immutable", 1);
+        cancel(&mut db, "owner", &id, &sha, 0).unwrap();
+        assert!(db
+            .execute("UPDATE run_cancellations SET document='{}'", [])
+            .is_err());
+        assert!(db.execute("DELETE FROM run_cancellations", []).is_err());
+        db.execute_batch(
+            "DROP TRIGGER cancellations_no_update; UPDATE run_cancellations SET document='{}'",
+        )
+        .unwrap();
+        assert_eq!(
+            status(&db, "owner", &id).unwrap_err().to_string(),
+            "integrity_failed"
+        );
+    }
+
+    #[test]
+    fn cancellation_and_worker_claim_have_one_atomic_winner() {
+        use std::{
+            sync::{Arc, Barrier},
+            thread,
+            time::Duration,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("race.sqlite3");
+        let mut db = Connection::open(&path).unwrap();
+        db.execute_batch(&cancellation_schema()).unwrap();
+        let (id, sha) = create(&mut db, "claim-race", 1);
+        approve(&mut db, "owner", &id, &sha).unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let worker_barrier = barrier.clone();
+        let worker_path = path.clone();
+        let worker = thread::spawn(move || {
+            let mut db = Connection::open(worker_path).unwrap();
+            db.busy_timeout(Duration::from_secs(3)).unwrap();
+            worker_barrier.wait();
+            claim(&mut db, now()).unwrap().is_some()
+        });
+        db.busy_timeout(Duration::from_secs(3)).unwrap();
+        barrier.wait();
+        let cancellation = cancel(&mut db, "owner", &id, &sha, 1);
+        let claimed = worker.join().unwrap();
+        let run = status(&db, "owner", &id).unwrap();
+        if claimed {
+            assert_eq!(cancellation.unwrap_err().to_string(), "state_conflict");
+            assert_eq!(run["status"], "running");
+            assert_eq!(run["budget"]["spent_units"], 1);
+        } else {
+            assert_eq!(cancellation.unwrap()["execution_state"], "never_started");
+            assert_eq!(run["status"], "cancelled");
+            assert_eq!(run["budget"]["spent_units"], 0);
+        }
+    }
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(SCHEMA).unwrap();

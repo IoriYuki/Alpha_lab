@@ -131,7 +131,7 @@ fn source(runs: &Connection, author: &str, id: &str, attempt: u64) -> Result<Val
     ensure!(
         matches!(
             selected["status"].as_str(),
-            Some("succeeded" | "blocked" | "failed" | "interrupted")
+            Some("succeeded" | "blocked" | "failed" | "interrupted" | "cancelled")
         ),
         "state_conflict"
     );

@@ -12,6 +12,10 @@ Use `search_factor_history` to look up the same score input across different exp
 `compare_factors` compares two specific attempts and explains incompatible
 measurement conditions. [Research history and comparison](docs/RESEARCH_HISTORY.md)
 
+Generate a new synthetic factor from two dated fields and independently recheck it,
+or measure the contribution of a fixed portfolio overlay after trading costs.
+[Runnable experiments and measured examples](docs/RESEARCH_EXPERIMENTS.md)
+
 ## Run the synthetic portfolio example
 
 Use Linux with GNU timeout, Rust 1.85 or later and the Python dependencies in workers/qlib_ic/requirements.txt.

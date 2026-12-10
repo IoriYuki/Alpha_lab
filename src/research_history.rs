@@ -152,7 +152,10 @@ pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value
         question == candidate.question
             && text(question, 500)
             && matches!(fixture, "pit_ic_v1" | "pit_ic_late_v1" | "portfolio_v1")
-            && matches!(state, "succeeded" | "blocked" | "failed" | "interrupted")
+            && matches!(
+                state,
+                "succeeded" | "blocked" | "failed" | "interrupted" | "cancelled"
+            )
             && definition["synthetic_only"] == true
             && definition["research_validated"] == false
             && definition["deployment_permitted"] == false,
@@ -175,6 +178,7 @@ pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value
         "succeeded"=>"The fixed synthetic calculation completed; this does not establish scientific validation.",
         "blocked"=>"The synthetic calculation lacked admissible input or evidence; inspect the pinned attempt for the blocking condition.",
         "interrupted"=>"The claimed invocation was interrupted; its consumed work unit and failure remain recorded.",
+        "cancelled"=>"The owner cancelled this queued attempt before execution; no invocation unit was spent.",
         _=>match error {
             Some("approval_expired")=>"Approval expired before successful publication; consult work_units for whether execution had started.",
             Some("lease_expired")=>"The execution lease expired; no successful result was published.",
@@ -224,7 +228,7 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
         ensure!(
             matches!(
                 status.as_str(),
-                "succeeded" | "blocked" | "failed" | "interrupted"
+                "succeeded" | "blocked" | "failed" | "interrupted" | "cancelled"
             ),
             "invalid_input"
         );

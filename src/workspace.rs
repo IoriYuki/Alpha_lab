@@ -422,22 +422,35 @@ fn dispatch_scoped(
         research.as_ref().and_then(|service| {
             service
                 .agent_owner(candidate)
-                .map(|id| (id.to_owned(), false))
+                .map(|id| (id.to_owned(), "agent"))
                 .or_else(|| {
                     service
                         .audit_principal(candidate)
-                        .map(|id| (id.to_owned(), true))
+                        .map(|id| (id.to_owned(), "reviewer"))
+                })
+                .or_else(|| {
+                    service
+                        .cancellation_owner(candidate)
+                        .map(|id| (id.to_owned(), "canceller"))
                 })
         })
     };
-    let reviewer_grant = agent.as_ref().is_some_and(|(_, auditor)| *auditor);
+    let reviewer_grant = agent.as_ref().is_some_and(|(_, role)| *role == "reviewer");
+    let cancellation_grant = agent.as_ref().is_some_and(|(_, role)| *role == "canceller");
     let owner = if gateway {
         if users.len() != 1 || !owner_valid(users[0]) {
             return reply(401, json!({"error":"identity_required"}));
         }
         users[0]
     } else if let Some((owner, _)) = agent.as_ref() {
-        let in_scope = review_path || (run_path && !reviewer_grant);
+        let in_scope = if cancellation_grant {
+            path.strip_prefix(research_service::ENDPOINT)
+                .and_then(|s| s.strip_prefix('/'))
+                .and_then(|s| s.strip_suffix("/cancel"))
+                .is_some_and(valid_id)
+        } else {
+            review_path || (run_path && !reviewer_grant)
+        };
         if !in_scope || !users.is_empty() {
             return reply(403, json!({"error":"scope_not_granted"}));
         }
@@ -476,10 +489,14 @@ fn dispatch_scoped(
             );
         }
         if run_path {
-            return research
-                .as_mut()
-                .context("research_disabled")?
-                .request(owner, !gateway, method, path, body);
+            return research.as_mut().context("research_disabled")?.request(
+                owner,
+                !gateway,
+                cancellation_grant,
+                method,
+                path,
+                body,
+            );
         }
         // A pure preflight: authenticate at the same boundary, but do not even open SQLite.
         if path == "/v1/workspace/research/universe-asof" {
@@ -582,6 +599,7 @@ fn dispatch_scoped(
                 | "owner_record_limit"
                 | "attempt_history_limit" => 429,
                 "approval_not_granted"
+                | "cancellation_not_granted"
                 | "reviewer_forbidden"
                 | "self_review_forbidden"
                 | "audit_read_only"
@@ -621,11 +639,34 @@ pub fn serve_with_audit(
     agent_owner: Option<&str>,
     audit: Option<AuditOptions<'_>>,
 ) -> Result<()> {
+    serve_with_research_controls(
+        root,
+        cwd,
+        port,
+        enabled,
+        research_path,
+        agent_owner,
+        None,
+        audit,
+    )
+}
+
+/// A dedicated cancellation grant is opt-in and requires a new v2 research ledger.
+pub fn serve_with_research_controls(
+    root: &Path,
+    cwd: &Path,
+    port: u16,
+    enabled: bool,
+    research_path: Option<&Path>,
+    agent_owner: Option<&str>,
+    cancel_owner: Option<&str>,
+    audit: Option<AuditOptions<'_>>,
+) -> Result<()> {
     let research_root = research_path
         .map(|p| research_service::separate_path(p, root))
         .transpose()?;
     ensure!(
-        agent_owner.is_none() || research_root.is_some(),
+        (agent_owner.is_none() && cancel_owner.is_none()) || research_root.is_some(),
         "research directory required"
     );
     let audit_root = audit
@@ -650,7 +691,7 @@ pub fn serve_with_audit(
         Server::http(("127.0.0.1", port)).map_err(|_| anyhow::anyhow!("workspace_bind_failed"))?;
     let mut research = research_root
         .as_deref()
-        .map(|p| ResearchService::start_with_audit(p, &token, agent_owner, audit))
+        .map(|p| ResearchService::start_with_controls(p, &token, agent_owner, cancel_owner, audit))
         .transpose()?;
     state.recover_after_exclusive_lock()?;
     let root = state.root.clone();
@@ -722,6 +763,202 @@ pub fn serve_with_audit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn research_cancellation_requires_its_own_narrow_owner_grant() {
+        fn call(
+            service: &mut ResearchService,
+            root: &Path,
+            gateway: &str,
+            token: &str,
+            user: Option<&str>,
+            method: &str,
+            path: &str,
+            body: &[u8],
+        ) -> Reply {
+            let mut headers = vec![
+                ("Authorization".to_owned(), format!("Bearer {token}")),
+                ("Content-Type".to_owned(), "application/json".to_owned()),
+            ];
+            if let Some(user) = user {
+                headers.push(("X-Alpha-User-Id".to_owned(), user.to_owned()));
+            }
+            dispatch_scoped(
+                root,
+                gateway,
+                false,
+                method,
+                path,
+                &headers,
+                body,
+                Some(service),
+            )
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path().join("research");
+        let gateway = "a".repeat(64);
+        let mut service = ResearchService::start_with_controls(
+            &root,
+            &gateway,
+            Some("owner"),
+            Some("owner"),
+            None,
+        )
+        .unwrap();
+        let agent: Value =
+            serde_json::from_slice(&fs::read(root.join("research-agent-grant.json")).unwrap())
+                .unwrap();
+        let cancel: Value =
+            serde_json::from_slice(&fs::read(root.join("research-cancel-grant.json")).unwrap())
+                .unwrap();
+        let token = cancel["token"].as_str().unwrap();
+        let submission = json!({"idempotency_key":"cancel-http","question":"Synthetic cancellation permission","fixture":"pit_ic_v1","budget_units":1});
+        let created = call(
+            &mut service,
+            &root,
+            &gateway,
+            agent["token"].as_str().unwrap(),
+            None,
+            "POST",
+            research_service::ENDPOINT,
+            &serde_json::to_vec(&submission).unwrap(),
+        );
+        assert_eq!(created.status, 201);
+        let run_path = format!(
+            "{}/{}",
+            research_service::ENDPOINT,
+            created.body["run_id"].as_str().unwrap()
+        );
+        let path = format!("{run_path}/cancel");
+        let body = serde_json::to_vec(
+            &json!({"definition_sha256":created.body["definition_sha256"],"expected_attempt":0}),
+        )
+        .unwrap();
+        for (auth, user) in [
+            (agent["token"].as_str().unwrap(), None),
+            (gateway.as_str(), Some("owner")),
+        ] {
+            let denied = call(
+                &mut service,
+                &root,
+                &gateway,
+                auth,
+                user,
+                "POST",
+                &path,
+                &body,
+            );
+            assert_eq!(denied.status, 403);
+            assert_eq!(denied.body["error"], "cancellation_not_granted");
+        }
+        assert_eq!(
+            call(
+                &mut service,
+                &root,
+                &gateway,
+                token,
+                Some("owner"),
+                "POST",
+                &path,
+                &body
+            )
+            .status,
+            403
+        );
+        for (method, endpoint) in [
+            ("GET", run_path.clone()),
+            ("POST", research_service::ENDPOINT.to_owned()),
+            ("POST", format!("{run_path}/approve")),
+            ("POST", format!("{run_path}/reviews")),
+        ] {
+            assert_eq!(
+                call(
+                    &mut service,
+                    &root,
+                    &gateway,
+                    token,
+                    None,
+                    method,
+                    &endpoint,
+                    b"{}"
+                )
+                .status,
+                403
+            );
+        }
+        assert_eq!(
+            call(
+                &mut service,
+                &root,
+                &gateway,
+                token,
+                None,
+                "GET",
+                &path,
+                b""
+            )
+            .status,
+            405
+        );
+        let done = call(
+            &mut service,
+            &root,
+            &gateway,
+            token,
+            None,
+            "POST",
+            &path,
+            &body,
+        );
+        assert_eq!(done.status, 200);
+        assert_eq!(done.body["execution_state"], "never_started");
+        assert_eq!(
+            call(
+                &mut service,
+                &root,
+                &gateway,
+                token,
+                None,
+                "POST",
+                &path,
+                &body
+            )
+            .body,
+            done.body
+        );
+        let other = service
+            .request(
+                "other",
+                true,
+                false,
+                "POST",
+                research_service::ENDPOINT,
+                &serde_json::to_vec(&submission).unwrap(),
+            )
+            .unwrap();
+        let other_path = format!(
+            "{}/{}/cancel",
+            research_service::ENDPOINT,
+            other["run_id"].as_str().unwrap()
+        );
+        let other_body = serde_json::to_vec(
+            &json!({"definition_sha256":other["definition_sha256"],"expected_attempt":0}),
+        )
+        .unwrap();
+        assert_eq!(
+            call(
+                &mut service,
+                &root,
+                &gateway,
+                token,
+                None,
+                "POST",
+                &other_path,
+                &other_body
+            )
+            .status,
+            404
+        );
+    }
     fn body(key: &str) -> Value {
         json!({"role":"reviewer","title":"Test","instructions":"Review this","context":"source text","idempotency_key":key})
     }

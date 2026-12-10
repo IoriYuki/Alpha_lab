@@ -2,6 +2,11 @@
 
 The multi-period synthetic replay was added on 2026-12-10 (Asia/Shanghai).
 
+The latest backend increment covers execution-before-claim cancellation, owner-scoped
+research planning, dataset and attempt reads, formula provenance, three fixed parameter
+settings and a paired portfolio cost comparison. Each check and its original measurement
+scope is listed in the [verification receipt](evidence/research-workflow.synthetic.json).
+
 Revision: 2026-12-09. This is a scoped engineering roadmap, not authorization to run research,
 spend on APIs, acquire data, deploy, trade or alter the formal Register. The original Cloud,
 Site project identity, databases, archives and historical receipts remain protected.
@@ -25,9 +30,9 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 | P0-D audit and negative cases | Implemented for fixed synthetic attempts under a separate reviewer principal | [Audit methods and scope](RESEARCH_AUDIT.md). Broader factor similarity, economic judgment and independent out-of-sample research require additional evidence. |
 | Backtest accounting | Implemented single-round-trip and multi-period fixed-lot synthetic replay using Qlib Position | [Portfolio replay](PORTFOLIO_REPLAY.md) reconciles every fill, carries holdings across dated rosters and values the account at each rebalance. Next verify dated settlement and availability rules against a synthetic trading calendar. Portfolio optimization and market-data acceptance remain open. |
 | Retail tradability | Reuse + adapt + custom; defer | Recheck long-only/unlevered portfolios, cash/sellable holdings, lots, fees, liquidity, limits, suspensions and delistings against adopted dated rules |
-| Evidence governance and marginal alpha | Custom + reuse; defer beyond preflight | Reproducible artifacts, independent replication, fixed baseline portfolio, search-count ledger and failure preservation |
-| Autonomous proposal and scheduling | Custom + optional RD-Agent adaptation; defer | Begin with reasoned proposals and cost/uncertainty; execute only after enforced budgets, admitted data and explicit authority |
-| Knowledge and lifecycle | Research questions and previous terminal attempts are searchable by owner. The comparison tool checks whether their measured outputs share the same scope. | [Search and comparison](RESEARCH_HISTORY.md). A source-qualified score field and its archived data vintage now resolve to historical successes and failures, including pre-upgrade attempts. Upstream generating expressions are still unknown for these fixtures. Exposure correlation, marginal contribution, revalidation and retirement need new evidence. |
+| Evidence governance and marginal alpha | Implemented for a fixed synthetic overlay | [Paired portfolio experiment](RESEARCH_EXPERIMENTS.md) binds both arms to common observations, budget and costs. Attributed net P&L and observed drawdown are available. A sealed market holdout, uncertainty estimates and discovery-rate comparison remain open. |
+| Research proposals and scheduling | Implemented read-only next-action advice over three fixed recipes | A candidate supplies its mechanism and falsifier. The planner checks owner history, active attempts, input/code versions, known late data and budget. Execution requires the existing approval. Economic assessment, autonomous hypothesis generation and live scheduling are deferred. [Planning and runs](RESEARCH_RUNS.md) |
+| Knowledge and lifecycle | Owner-scoped attempt history, archived input lineage and a reproducible formula for a new synthetic score | [Search and comparison](RESEARCH_HISTORY.md). Existing archived scores retain their original scope. [New experiments](RESEARCH_EXPERIMENTS.md) carry their own expression or fixed portfolio overlay. Lifecycle triggers need adopted monitoring rules and an authorized observation history. |
 | AlphaAgent new-main / QuantaAlpha direct code reuse | Blocked + defer | Missing license text/permission evidence and dependency/runtime verification |
 | Public HTTPS service, deployment, live trading | Defer | Separate operational review and authority; preflight cannot grant either |
 
@@ -70,9 +75,9 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 - Compare protected artifacts and prior receipts before/after using the integration owner's
   recorded manifest. Never run mutating demos or migrations against preserved state.
 
-No current test count is asserted here. The integration owner supplies
-[RESEARCH_VALIDATION.md](../RESEARCH_VALIDATION.md) with exact commands, outcome, scope and
-evidence paths. Usage is in [RESEARCH_PREFLIGHT.md](RESEARCH_PREFLIGHT.md). Earlier `VALIDATION*`,
+The [workflow receipt](evidence/research-workflow.synthetic.json) records the current
+backend commands and outcomes. The original preflight checks are documented in the
+separately retained `RESEARCH_VALIDATION.md`. Usage is in [RESEARCH_PREFLIGHT.md](RESEARCH_PREFLIGHT.md). Earlier `VALIDATION*`,
 `ROLE_VALIDATION*`, `WORKSPACE_VALIDATION*` and their evidence remain historical records.
 
 See [architecture](ARCHITECTURE_INCREMENT.md), [reuse assessment](REUSE_ASSESSMENT.md) and

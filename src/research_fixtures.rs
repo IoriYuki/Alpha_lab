@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, sync::OnceLock};
 
 const POLICY_VERSION: &str = "synthetic-research-recipes-v1";
+pub(crate) const FIXTURES: [&str; 3] = ["pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"];
 const QLIB_COMMIT: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 const REQUIREMENTS: &str = include_str!("../workers/qlib_ic/requirements.txt");
 const PIT_QUERY: &str = include_str!("../examples/research/pit-ic/query.synthetic.json");
@@ -151,6 +152,48 @@ impl Recipe {
 /// Bundled descriptors without measuring the executable or executing the recipe.
 pub(crate) fn fixture_inputs(fixture: &str) -> Result<Value> {
     Ok(recipe(fixture)?.inputs())
+}
+
+/// Describe only the fixed inputs compiled into this executable. Keep source rows private.
+pub fn dataset_catalog() -> Result<Value> {
+    let mut datasets = Vec::new();
+    for fixture in FIXTURES {
+        let recipe = recipe(fixture)?;
+        let documents: Vec<_> = recipe
+            .documents
+            .iter()
+            .map(|document| {
+                let materialization = if document.original == document.content {
+                    "embedded_original"
+                } else {
+                    "derived_in_memory"
+                };
+                json!({
+                    "slot": document.slot, "source": document.source,
+                    "source_bytes": document.original.len(),
+                    "source_sha256": policy::hash(document.original.as_bytes()),
+                    "fixture_document_bytes": document.content.len(),
+                    "fixture_document_sha256": policy::hash(document.content.as_bytes()),
+                    "materialization": materialization,
+                })
+            })
+            .collect();
+        datasets.push(json!({
+            "fixture": fixture, "kind": "registered_synthetic_fixture",
+            "documents": documents, "derivation": recipe.transformation,
+            "coverage": "Fixed bundled synthetic observations.",
+            "real_data_rights": "not_assessed", "real_data_coverage": null,
+        }));
+    }
+    Ok(json!({
+        "schema_version": 1, "scope": "registered_synthetic_dataset_metadata",
+        "datasets": datasets, "real_data_catalog": false, "synthetic_only": true,
+        "research_validated": false, "deployment_permitted": false,
+        "limitations": [
+            "Digests describe this executable's embedded inputs and their fixed in-memory transformations.",
+            "Real-market coverage, historical availability and data license grants require separate evidence."
+        ]
+    }))
 }
 
 /// Only the named, bundled synthetic documents may leave the run ledger as audit originals.
@@ -393,6 +436,47 @@ pub fn execute(frozen: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dataset_catalog_agrees_with_each_compiled_recipe_without_returning_rows() {
+        let catalog = dataset_catalog().unwrap();
+        let mut derived = Vec::new();
+        let entries = catalog["datasets"].as_array().unwrap();
+        assert_eq!(entries.len(), FIXTURES.len());
+        for (entry, fixture) in entries.iter().zip(FIXTURES) {
+            assert_eq!(entry["fixture"], fixture);
+            let inputs = fixture_inputs(fixture).unwrap();
+            let documents = entry["documents"].as_array().unwrap();
+            assert_eq!(
+                documents.len(),
+                inputs["documents"].as_array().unwrap().len()
+            );
+            for (metadata, original) in documents
+                .iter()
+                .zip(inputs["documents"].as_array().unwrap())
+            {
+                assert!(metadata.get("content").is_none());
+                assert_eq!(metadata["slot"], original["slot"]);
+                assert_eq!(
+                    metadata["source_sha256"],
+                    original["embedded_source_sha256"]
+                );
+                assert_eq!(metadata["fixture_document_sha256"], original["sha256"]);
+                assert_eq!(metadata["fixture_document_bytes"], original["bytes"]);
+                if metadata["materialization"] == "derived_in_memory" {
+                    assert_ne!(
+                        metadata["source_sha256"],
+                        metadata["fixture_document_sha256"]
+                    );
+                    derived.push((fixture, metadata["slot"].as_str().unwrap()));
+                }
+            }
+        }
+        assert_eq!(
+            derived,
+            [("pit_ic_late_v1", "query"), ("pit_ic_late_v1", "scores")]
+        );
+    }
 
     #[test]
     fn archive_release_requires_identical_registered_originals() {

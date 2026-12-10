@@ -86,6 +86,12 @@ The receipt records the scope and versions actually tested. [Verification receip
 
 An optional owner-scoped grant adds `submit_research` and `get_run_status` for persisted synthetic runs. The user reviews the definition and approves attempts in the research workspace. [Recoverable runs](RESEARCH_RUNS.md)
 
+## Inspect datasets and archived results
+
+Set `ALPHALAB_RESEARCH_READ_TOOLS=1` on a trusted local MCP host to inspect the release's embedded dataset metadata with `list_datasets` or evaluate a draft with `check_data_admission`. With an owner run grant, `get_backtest_results` also reads one explicitly named stored attempt (`run_id`, `attempt`). It returns the archived manifest and result digests. An earlier failure remains readable after a later success.
+
+`alpha-lab research-datasets` lists exactly the same registry used by the Rust worker, including the distinct derived score and query digests for the late fixture. The catalog supplies metadata only. A preflight receipt reports the status of its declarations; real data rights and research adoption require separate evidence.
+
 ## Search prior runs
 
 For an owner with an existing run grant, setting `ALPHALAB_RESEARCH_HISTORY_TOOLS=1`

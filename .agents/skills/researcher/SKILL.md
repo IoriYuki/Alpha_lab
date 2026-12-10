@@ -58,3 +58,10 @@ Use `compare_factors` on two named attempts before reporting differences in
 their numbers. Report any blockers it returns and retain the scope of each
 metric. Matching synthetic outputs do not establish incremental alpha.
 [History and comparison](../../../docs/RESEARCH_HISTORY.md)
+
+When research read tools are enabled, inspect the embedded fixture metadata and
+the admission receipt. Use `get_backtest_results` with the original run ID and
+attempt to cite an archived calculation. Keep declarations, actual measurements
+and missing metrics distinct. When `plan_research` is enabled, supply a mechanism and a
+falsifying observation, inspect the returned budget and references, then use the
+existing submission and approval process only if further work is warranted.

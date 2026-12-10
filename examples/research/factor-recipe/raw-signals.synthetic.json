@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_asof",
+  "source_id": "SYNTHETIC_FACTOR_RECIPE_RAW_SOURCE",
+  "records": [
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "raw_a",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 4
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_A",
+        "field": "raw_b",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 205,
+      "received_at_utc_s": 220,
+      "state": "value",
+      "value": 3
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "raw_a",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 7
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_B",
+        "field": "raw_b",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 205,
+      "received_at_utc_s": 220,
+      "state": "value",
+      "value": 5
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "raw_a",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 200,
+      "received_at_utc_s": 210,
+      "state": "value",
+      "value": 10
+    },
+    {
+      "key": {
+        "instrument": "SYNTHETIC_C_DELISTED_AFTER_300",
+        "field": "raw_b",
+        "period_end_utc_s": 100
+      },
+      "revision": 1,
+      "published_at_utc_s": 205,
+      "received_at_utc_s": 220,
+      "state": "value",
+      "value": 6
+    }
+  ]
+}

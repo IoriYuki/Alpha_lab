@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import importlib.util
 import ipaddress
 import json
 import math
 import os
 import re
 import signal
+import stat
 import sys
 import unicodedata
 from contextlib import suppress
@@ -58,6 +60,13 @@ RUN_FIELDS = {
     "submit_research": {"idempotency_key", "question", "fixture", "budget_units"},
     "get_run_status": {"run_id"},
 }
+RESEARCH_READ_FIELDS = {
+    "check_data_admission": {"input"},
+    "list_datasets": set(),
+    "get_backtest_results": {"run_id", "attempt"},
+}
+CANCEL_FIELDS = {"run_id", "definition_sha256", "expected_attempt"}
+PLANNING_FIELDS = {"budget_units", "candidates"}
 HISTORY_FIELDS = {
     "search_research": {"query", "fixture", "status", "limit", "cursor", "match_mode"},
     "compare_factors": {"left", "right"},
@@ -129,10 +138,11 @@ RunId = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{32}$")]
 AuditDigest = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{64}$")]
 RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1"]
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
+ReadAttempt = Annotated[int, Strict(), Field(ge=1, le=30)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
 RunQuestion = Annotated[str, Strict(), Field(min_length=1, max_length=500)]
-RunStatus = Literal["awaiting_approval", "queued", "running", "succeeded", "blocked", "failed", "interrupted"]
-AttemptStatus = Literal["succeeded", "blocked", "failed", "interrupted"]
+RunStatus = Literal["awaiting_approval", "queued", "running", "succeeded", "blocked", "failed", "interrupted", "cancelled"]
+AttemptStatus = Literal["succeeded", "blocked", "failed", "interrupted", "cancelled"]
 HistoryQuery = Annotated[str, Strict(), Field(min_length=1, max_length=200)]
 HistoryLimit = Annotated[int, Strict(), Field(ge=1, le=20)]
 HistoryCursor = Annotated[str, Strict(), Field(
@@ -171,6 +181,92 @@ class PortfolioInput(BaseModel):
 
 class CatalogProjection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class AdmissionGate(CatalogProjection):
+    id: Annotated[str, Field(pattern=r"^[a-z0-9_]{1,80}$")]
+    status: Literal["pass", "fail", "blocked"]
+    message: Annotated[str, Field(min_length=1, max_length=1024)]
+
+
+class AdmissionMetrics(CatalogProjection):
+    net_return: None
+    out_of_sample_return: None
+    max_drawdown: None
+    capacity: None
+    factor_redundancy: None
+    marginal_contribution: None
+
+
+class AdmissionCompleteness(CatalogProjection):
+    passed: Annotated[int, Field(ge=0, le=15)]
+    total: Literal[15]
+    ratio: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+    scope: Literal["synthetic_assertions"]
+
+
+class AdmissionF1(CatalogProjection):
+    status: Literal["not_supplied", "blocked", "pass"]
+    mean: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+
+
+class AdmissionReceipt(CatalogProjection):
+    schema_version: Literal[1]
+    provenance: Literal["RECONSTRUCTED_FROM_CHAT"]
+    scope: Literal["synthetic_contract_check"]
+    policy_version: Literal["research-preflight-v1"]
+    request_sha256: CatalogHash
+    candidate_id: Annotated[str, Field(min_length=1, max_length=80)]
+    contract_status: Literal["pass", "fail", "blocked"]
+    status: Literal["research_candidate", "validation_failed", "data_blocked"]
+    validated: Literal[False]
+    deployment_permitted: Literal[False]
+    gates: Annotated[list[AdmissionGate], Field(min_length=22, max_length=23)]
+    metrics: AdmissionMetrics
+    evidence_completeness: AdmissionCompleteness
+    f1_adv60: AdmissionF1
+    limitations: Annotated[list[Annotated[str, Field(max_length=2048)]], Field(min_length=1, max_length=20)]
+
+
+class DatasetDocument(CatalogProjection):
+    slot: Literal["query", "roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes"]
+    source: Annotated[str, Field(pattern=r"^examples/research/(pit-ic|portfolio)/(query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic\.json$")]
+    source_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
+    source_sha256: CatalogHash
+    fixture_document_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
+    fixture_document_sha256: CatalogHash
+    materialization: Literal["embedded_original", "derived_in_memory"]
+
+
+class DatasetDerivation(CatalogProjection):
+    version: Literal[1]
+    kind: Literal["first_score_received_after_decision"]
+    base_fixture: Literal["pit_ic_v1"]
+    record_index: Literal[0]
+    received_at_utc_s: Annotated[int, Field(ge=0, le=253402300799)]
+    serialization: Literal["single_literal_replacement_preserving_other_source_bytes"]
+    query_digest_rebound: Literal[True]
+
+
+class DatasetMetadata(CatalogProjection):
+    fixture: RunFixture
+    kind: Literal["registered_synthetic_fixture"]
+    documents: Annotated[list[DatasetDocument], Field(min_length=4, max_length=6)]
+    derivation: DatasetDerivation | None
+    coverage: Annotated[str, Field(min_length=1, max_length=1024)]
+    real_data_rights: Literal["not_assessed"]
+    real_data_coverage: None
+
+
+class DatasetCatalog(CatalogProjection):
+    schema_version: Literal[1]
+    scope: Literal["registered_synthetic_dataset_metadata"]
+    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=3)]
+    real_data_catalog: Literal[False]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+    limitations: Annotated[list[Annotated[str, Field(max_length=2048)]], Field(min_length=1, max_length=20)]
 
 
 class HistoryAttempt(CatalogProjection):
@@ -548,6 +644,11 @@ class ResearchDefinition(CatalogProjection):
     deployment_permitted: Literal[False]
 
 
+class ResearchCancellation(CatalogProjection):
+    receipt: dict[str, Any]
+    sha256: CatalogHash
+
+
 class ResearchRunReceipt(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["synthetic_research_run"]
@@ -569,6 +670,7 @@ class ResearchRunReceipt(CatalogProjection):
     costs: ResearchCosts
     research_validated: Literal[False]
     deployment_permitted: Literal[False]
+    cancellation: ResearchCancellation | None = None
 
 
 AuditPrincipal = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,200}$")]
@@ -712,7 +814,8 @@ def tool_error(message: str) -> CallToolResult:
 class ResearchServer(FastMCP):
     def __init__(
         self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
-        baseline_enabled: bool = False, history_enabled: bool = False,
+        baseline_enabled: bool = False, history_enabled: bool = False, read_tools_enabled: bool = False,
+        cancel_enabled: bool = False, planning_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
@@ -727,6 +830,12 @@ class ResearchServer(FastMCP):
             instructions += " Inspect assigned synthetic source documents before requesting a fixed independent verification."
         if baseline_enabled:
             instructions += " Compare the fixed synthetic fixture against a pinned upstream component."
+        if read_tools_enabled:
+            instructions += " Inspect registered synthetic dataset metadata and contract admission; read only an explicitly selected stored attempt."
+        if cancel_enabled:
+            instructions += " Cancel a digest-bound run only through the separate cancellation grant."
+        if planning_enabled:
+            instructions += " Propose bounded synthetic work from existing evidence without submitting or approving a run."
         super().__init__(
             "alphalab-research",
             instructions=instructions,
@@ -738,6 +847,9 @@ class ResearchServer(FastMCP):
         self.audit_enabled = audit_enabled
         self.baseline_enabled = baseline_enabled
         self.history_enabled = history_enabled
+        self.read_tools_enabled = read_tools_enabled
+        self.cancel_enabled = cancel_enabled
+        self.planning_enabled = planning_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -750,7 +862,25 @@ class ResearchServer(FastMCP):
         run_fields = RUN_FIELDS.get(name) if self.runs_enabled else None
         audit_fields = AUDIT_FIELDS.get(name) if self.audit_enabled else None
         history_fields = HISTORY_FIELDS.get(name) if self.history_enabled else None
-        if audit_fields is not None:
+        read_fields = RESEARCH_READ_FIELDS.get(name) if self.read_tools_enabled else None
+        cancel_tool = self.cancel_enabled and name == "cancel_run"
+        plan_tool = self.planning_enabled and name == "plan_research"
+        if plan_tool:
+            if (arguments.keys() != PLANNING_FIELDS or type(arguments.get("budget_units")) is not int
+                    or type(arguments.get("candidates")) is not list):
+                return tool_error("Supply exactly the declared research planning arguments.")
+        elif cancel_tool:
+            if arguments.keys() != CANCEL_FIELDS or type(arguments.get("expected_attempt")) is not int:
+                return tool_error("Supply exactly the declared cancellation arguments.")
+        elif read_fields is not None:
+            if name == "check_data_admission":
+                if arguments.keys() - read_fields or ("input" in arguments and not isinstance(arguments["input"], dict)):
+                    return tool_error("Supply only the optional synthetic contract input object.")
+            elif arguments.keys() != read_fields:
+                return tool_error("Supply exactly the declared research read arguments.")
+            elif name == "get_backtest_results" and type(arguments.get("attempt")) is not int:
+                return tool_error("Select one explicit integer attempt from 1 to 30.")
+        elif audit_fields is not None:
             if arguments.keys() != audit_fields:
                 return tool_error("Supply exactly the declared research audit arguments.")
         elif self.baseline_enabled and name == "compare_upstream_fixture":
@@ -776,6 +906,12 @@ class ResearchServer(FastMCP):
             try:
                 return await super().call_tool(name, arguments)
             except ToolError:
+                if plan_tool:
+                    return tool_error("Invalid research planning arguments. Check the tool schema.")
+                if cancel_tool:
+                    return tool_error("Invalid cancellation arguments. Check the tool schema.")
+                if read_fields is not None:
+                    return tool_error("Invalid research read arguments. Check the tool schema.")
                 if audit_fields is not None:
                     return tool_error("Invalid research audit arguments. Check the tool schema.")
                 if run_fields is not None:
@@ -1018,6 +1154,39 @@ class SyntheticRuns(LoopbackService):
         except LoopbackError as exc:
             return tool_error(str(exc))
 
+    async def backtest_result(self, run_id: str, attempt: int) -> CallToolResult:
+        try:
+            _, receipt = await self.receive(
+                "GET", f"{RUNS_PATH}/{run_id}", "Synthetic research service", RUN_HTTP_ERRORS,
+            )
+            run = project_run_receipt(receipt, None, run_id)
+            selected = next((item for item in run["attempts"] if item["attempt"] == attempt), None)
+            if selected is None:
+                raise LoopbackError("Synthetic research attempt not_found; select an existing terminal attempt.")
+            if canonical_metadata_sha256(selected["manifest"]) != selected["manifest_sha256"]:
+                raise run_schema_error()
+            projection = {
+                "schema_version": 1, "scope": "synthetic_stored_backtest_result",
+                "run_id": run_id, "attempt": attempt, "fixture": run["definition"]["fixture"],
+                "attempt_status": selected["status"], "definition_sha256": run["definition_sha256"],
+                "definition": run["definition"], "manifest": selected["manifest"],
+                "manifest_sha256": selected["manifest_sha256"],
+                "result_sha256": selected["manifest"]["result_sha256"],
+                "result": selected["result"], "error": selected["manifest"]["error"],
+                "attempt_costs": {"work_units": selected["spent_units"], "paid_api_cost_usd": 0},
+                "recomputed": False, "synthetic_only": True,
+                "research_validated": False, "deployment_permitted": False,
+                "limitations": [
+                    "Only the explicitly selected immutable synthetic attempt is returned; a later success never replaces its failure.",
+                    "The full archived result digest accompanies a restricted projection, not the original result bytes or an independent recomputation.",
+                    "PIT correlation and unannualized synthetic portfolio accounting have different scopes; neither establishes real-market performance or adoption.",
+                ],
+            }
+            return CallToolResult(content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+                                  structuredContent=projection)
+        except LoopbackError as exc:
+            return tool_error(str(exc))
+
     async def read_history(
         self, operation: Literal["search", "compare", "factor-history"], request: dict[str, Any],
     ) -> CallToolResult:
@@ -1207,6 +1376,19 @@ def matches_run_manifest(
     )
 
 
+def load_local_adapter(name: Literal["cancellation", "planning"]) -> Any:
+    module_name = "alphalab_research_mcp_" + name
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    specification = importlib.util.spec_from_file_location(module_name, Path(__file__).with_name(name + ".py"))
+    if specification is None or specification.loader is None:
+        raise RuntimeError("The configured research adapter is unavailable.")
+    module = importlib.util.module_from_spec(specification)
+    sys.modules[module_name] = module
+    specification.loader.exec_module(module)
+    return module
+
+
 def project_run_receipt(
     value: Any, submission: dict[str, str | int] | None, run_id: str | None,
 ) -> dict[str, Any]:
@@ -1237,7 +1419,29 @@ def project_run_receipt(
             raise run_schema_error()
     elif any(item is not None for item in (run.manifest, run.manifest_sha256, run.error, run.result)):
         raise run_schema_error()
-    projected = run.model_dump(exclude={"definition", "result", "attempts"})
+    if run.status == "cancelled":
+        if run.cancellation is None or run.active_attempt is not None or run.budget.reserved_units != 0:
+            raise run_schema_error()
+        try:
+            cancellation = load_local_adapter("cancellation").project_cancellation_receipt(
+                {**run.cancellation.receipt, "cancellation_sha256":run.cancellation.sha256},
+                run.run_id, run.definition_sha256, run.attempt_number,
+            )
+        except ValueError:
+            raise run_schema_error() from None
+        if run.attempt_number == 0:
+            if run.attempts or run.error is not None:
+                raise run_schema_error()
+        elif (not run.attempts or run.attempts[-1].status != "cancelled"
+              or run.attempts[-1].spent_units != 0 or run.attempts[-1].started_at is not None
+              or run.attempts[-1].manifest.error != "owner_cancelled"):
+            raise run_schema_error()
+    elif "cancellation" in value:
+        raise run_schema_error()
+    projected = run.model_dump(exclude={"definition", "result", "attempts", "cancellation"})
+    if run.cancellation is not None:
+        projected["cancellation"] = {"receipt":{key:item for key,item in cancellation.items() if key != "cancellation_sha256"},
+                                     "sha256":run.cancellation.sha256}
     projected["definition"] = project_run_definition(definition)
     projected["result"] = project_run_calculation(
         run.result, definition.fixture, run.manifest.status if run.manifest else run.status,
@@ -1586,6 +1790,110 @@ def project_audit_receipt(
         raise audit_schema_error() from None
 
 
+def read_registered_source(relative: str, limit: int) -> bytes:
+    """Host-owned fixed paths only; never accept an MCP-supplied file or URL."""
+    descriptor = os.open(ROOT / relative, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, "rb") as source:
+        metadata = os.fstat(source.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > limit:
+            raise ReplayError("Registered synthetic source is unavailable or exceeds its bound.")
+        raw = source.read(limit + 1)
+    if len(raw) > limit:
+        raise ReplayError("Registered synthetic source exceeds its bound.")
+    return raw
+
+
+async def registered_datasets(binary: Path) -> CallToolResult:
+    """Read the selected executable's own embedded registry without a data run."""
+    try:
+        with TemporaryDirectory(prefix="alphalab-datasets-mcp-") as directory:
+            work = Path(directory)
+            query = work / "empty-input"
+            write_document(query, b"")
+            with query.open("rb") as stdin:
+                code, stdout, _ = await run_process([str(binary), "--state", str(work / "unused-state"), "research-datasets"], work, stdin)
+            if (work / "unused-state").exists():
+                raise ReplayError("Dataset inspection unexpectedly attempted to create runtime state.")
+        if code != 0 or len(stdout) > MAX_QUERY_BYTES:
+            raise ReplayError("The configured Rust executable could not return bounded dataset metadata.")
+        receipt = json.loads(stdout, parse_float=finite_number, parse_constant=finite_number, object_pairs_hook=unique_fields)
+        parsed = DatasetCatalog.model_validate(receipt)
+        if (type(receipt["schema_version"]) is not int or receipt["real_data_catalog"] is not False
+                or receipt["synthetic_only"] is not True or receipt["research_validated"] is not False
+                or receipt["deployment_permitted"] is not False
+                or len({item.fixture for item in parsed.datasets}) != 3):
+            raise ReplayError("The dataset registry returned an invalid scope.")
+        for item in parsed.datasets:
+            if len({doc.slot for doc in item.documents}) != len(item.documents):
+                raise ReplayError("The dataset registry contains duplicate document slots.")
+            for doc in item.documents:
+                if not doc.source.endswith("/" + doc.slot + ".synthetic.json"):
+                    raise ReplayError("The dataset registry returned an unbound document slot.")
+                if doc.materialization == "embedded_original" and (
+                    doc.source_sha256 != doc.fixture_document_sha256 or doc.source_bytes != doc.fixture_document_bytes
+                ):
+                    raise ReplayError("The dataset registry returned inconsistent original metadata.")
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt, ensure_ascii=False))],
+                              structuredContent=receipt)
+    except ReplayError as exc:
+        return tool_error(str(exc))
+    except (OSError, UnicodeError, ValueError, RecursionError, ValidationError, KeyError, TypeError):
+        return tool_error("Registered synthetic metadata is unavailable or invalid; no dataset access was granted.")
+
+
+async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
+    try:
+        if supplied is None:
+            raw = read_registered_source("examples/research/draft.synthetic.json", MAX_QUERY_BYTES)
+            supplied = json.loads(raw, parse_float=finite_number, parse_constant=finite_number, object_pairs_hook=unique_fields)
+        else:
+            raw = json.dumps(supplied, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        if not isinstance(supplied, dict) or len(raw) > MAX_QUERY_BYTES:
+            raise ReplayError("The synthetic admission contract must be an object of at most 65,536 UTF-8 bytes.")
+        with TemporaryDirectory(prefix="alphalab-admission-mcp-") as directory:
+            work = Path(directory)
+            query = work / "contract.json"
+            write_document(query, raw)
+            with query.open("rb") as stdin:
+                code, stdout, _ = await run_process([str(binary), "--state", str(work / "unused-state"), "research-evaluate"], work, stdin)
+            if (work / "unused-state").exists():
+                raise ReplayError("Admission unexpectedly attempted to create runtime state.")
+        if code != 0:
+            raise ReplayError("The Rust synthetic admission contract rejected the input.")
+        if len(stdout) > MAX_QUERY_BYTES:
+            raise ReplayError("The synthetic admission receipt exceeded its bound.")
+        receipt = json.loads(stdout, parse_float=finite_number, parse_constant=finite_number, object_pairs_hook=unique_fields)
+        parsed = AdmissionReceipt.model_validate(receipt)
+        if (type(receipt["schema_version"]) is not int or receipt["validated"] is not False
+                or receipt["deployment_permitted"] is not False):
+            raise ReplayError("The synthetic admission receipt returned an invalid scope.")
+        required = {"retail_constraints", "experiment_budget", "compute_budget", "cost_budget",
+                    "code_sha256", "data_sha256", "protocol_sha256", *supplied["assertions"]}
+        if supplied.get("f1_adv60") is not None:
+            required.add("f1_adv60")
+        gate_ids = [gate.id for gate in parsed.gates]
+        gate_statuses = {gate.status for gate in parsed.gates}
+        contract = "fail" if "fail" in gate_statuses else "blocked" if "blocked" in gate_statuses else "pass"
+        expected_status = {"fail":"validation_failed", "blocked":"data_blocked", "pass":"research_candidate"}[contract]
+        count = sum(value == "pass" for value in supplied["assertions"].values())
+        if (set(gate_ids) != required or len(gate_ids) != len(required)
+                or parsed.contract_status != contract or parsed.status != expected_status
+                or parsed.candidate_id != supplied["candidate"]["id"]
+                or parsed.evidence_completeness.passed != count
+                or not math.isclose(parsed.evidence_completeness.ratio, count / 15, abs_tol=1e-12)):
+            raise ReplayError("The synthetic admission receipt was inconsistent with its contract.")
+        if ((parsed.f1_adv60.status == "not_supplied" and parsed.f1_adv60.mean is not None)
+                or (parsed.f1_adv60.status == "pass" and (parsed.f1_adv60.mean is None or parsed.f1_adv60.mean <= 0))
+                or (parsed.f1_adv60.status == "blocked" and parsed.f1_adv60.mean not in (None, 0))):
+            raise ReplayError("The synthetic admission receipt returned inconsistent F1 evidence.")
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(receipt, ensure_ascii=False))],
+                              structuredContent=receipt)
+    except ReplayError as exc:
+        return tool_error(str(exc))
+    except (OSError, UnicodeError, ValueError, RecursionError, ValidationError, KeyError, TypeError):
+        return tool_error("The synthetic admission input or receipt is invalid; no data access was granted.")
+
+
 async def replay(
     binary: Path,
     name: str,
@@ -1737,11 +2045,15 @@ def project_upstream_comparison(receipt: Any, input_sha256: str, code: int) -> d
 def build_server(
     binary: Path, catalog: FactorCatalog | None = None, runs: SyntheticRuns | None = None,
     audit: ResearchAudit | None = None, baseline_enabled: bool = False,
-    history_enabled: bool = False,
+    history_enabled: bool = False, read_tools_enabled: bool = False,
+    cancellation: LoopbackService | None = None,
+    planning_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
         baseline_enabled=baseline_enabled, history_enabled=history_enabled and runs is not None,
+        read_tools_enabled=read_tools_enabled, cancel_enabled=cancellation is not None,
+        planning_enabled=planning_enabled and runs is not None,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -1772,6 +2084,29 @@ def build_server(
             ),
             supplied, "quotes",
         )
+
+    if read_tools_enabled:
+        @server.tool(annotations=READ_ONLY)
+        async def check_data_admission(input: dict[str, Any] | None = None) -> CallToolResult:
+            """Check the bounded synthetic contract; omit input for the bundled draft. Assertions never grant real data admission."""
+            return await check_admission(binary, input)
+
+        @server.tool(annotations=READ_ONLY)
+        async def list_datasets() -> CallToolResult:
+            """List only registered local synthetic originals and their metadata, never a real-data entitlement catalog."""
+            return await registered_datasets(binary)
+
+        if runs is not None:
+            @server.tool(annotations=READ_ONLY)
+            async def get_backtest_results(run_id: RunId, attempt: ReadAttempt) -> CallToolResult:
+                """Read one explicit stored synthetic attempt, including its failure; never rerun or substitute the newest result."""
+                return await runs.backtest_result(run_id, attempt)
+
+    if cancellation is not None:
+        load_local_adapter("cancellation").register_cancel_tool(server, cancellation, loopback_error=LoopbackError, tool_error=tool_error)
+
+    if planning_enabled and runs is not None:
+        load_local_adapter("planning").register_plan_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
 
     if catalog is not None:
         @server.tool(annotations=READ_ONLY)
@@ -1918,7 +2253,17 @@ def main() -> None:
         and (ROOT / "integrations" / "rdagent_baseline" / "compare.py").is_file()
     )
     history_enabled = os.environ.get("ALPHALAB_RESEARCH_HISTORY_TOOLS") == "1"
-    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled).run(transport="stdio")
+    read_tools_enabled = os.environ.get("ALPHALAB_RESEARCH_READ_TOOLS") == "1"
+    cancellation = None
+    if os.environ.get("ALPHALAB_RESEARCH_CANCEL_TOOLS") == "1":
+        try:
+            cancellation = LoopbackService.configured(
+                "Research cancellation tool", "SYNTHETIC_CANCEL_URL", "SYNTHETIC_CANCEL_TOKEN", HEX_DIGEST,
+            )
+        except LoopbackError as exc:
+            print(str(exc), file=sys.stderr)
+    planning_enabled = os.environ.get("ALPHALAB_RESEARCH_PLANNING_TOOLS") == "1"
+    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled, cancellation, planning_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

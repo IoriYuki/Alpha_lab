@@ -1,0 +1,362 @@
+{
+  "scope": "Bounded synthetic backend workflow, P0-C and P1",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "verified_at_utc": "2026-12-10T06:30:06+00:00",
+  "synthetic_only": true,
+  "base_commit": "ead99b627e1e5786199a2b37cd25dfbac9d033e5",
+  "release": {
+    "build": "cargo build --release --locked --offline",
+    "sha256": "400fa03b24d66e6b7e080d4b8a117772792f2be595be1813713fcfe5d2a00628",
+    "mcp_sdk": "1.29.0",
+    "prior_sha256": "b317ac74a7ee8821ec11b24e160181b9ab8f2b104c45771b87634a6672335b2f",
+    "file": "logs/build-final.log"
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 222,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/rust-tests.log",
+    "sha256": "29817bd496d6775fc15bc08802bf7ffebf1f8b8444667aedabc09fec49a7eafd"
+  },
+  "python": {
+    "passed": 93,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "command": "python3 -I -B tests/test_factor_recipe.py",
+        "passed": 14,
+        "file": "logs/factor.log",
+        "sha256": "d0b03442f4a31c2126e0b1c8616df117c7d6daa659c8e303596670cb7c149a78"
+      },
+      {
+        "command": "python3 -I -B tests/test_factor_sensitivity.py",
+        "passed": 4,
+        "file": "logs/grid.log",
+        "sha256": "9f2d796f8f743cea31a839bd475742d8cfaa0e3ccfd51975c9b2c255112d2bea"
+      },
+      {
+        "command": "python3 -I -B tests/test_portfolio_study.py",
+        "passed": 5,
+        "file": "logs/paired-tests.log",
+        "sha256": "f5da8c84073e77f556ea62f189ed0ee3297d14e1fcd1d0130356f02f889ee6e1"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_read_tools.py",
+        "passed": 5,
+        "file": "logs/reads.log",
+        "sha256": "bd564e97e46faa0461423e91a78d16c0f2231a115751060a7f7b2edfe688d3a9"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_plan_mcp.py",
+        "passed": 3,
+        "file": "logs/planner.log",
+        "sha256": "256cd6dace6011a3af95d939c66d80c4cadf2a41746636caa0f286f445c97317"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_cancel_mcp.py",
+        "passed": 6,
+        "file": "logs/cancel.log",
+        "sha256": "d23fb12965e9e35c276c54561c15c313166df89f681fa9c3ce408416ebb2ebba"
+      },
+      {
+        "command": "python3 -I -B tests/research_runs_http.py",
+        "passed": 7,
+        "file": "logs/legacy-run.log",
+        "sha256": "50a0a3d639e816c5eb61529b56c76eb482543f98f4c0f5c3618075c8f1690dae"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-release> python3 -I -B tests/research_factor_history_http.py",
+        "passed": 6,
+        "file": "logs/history-cross.log",
+        "sha256": "a93be83fd5a0b0649da159e8f815cb826c8998c719a8cd0d781a16a419ffb53b"
+      },
+      {
+        "command": "ALPHALAB_PRIOR_RUN_BINARY=<prior-release> python3 -I -B tests/research_history_http.py",
+        "passed": 7,
+        "file": "logs/history-http.log",
+        "sha256": "49dc551e3e755619c1d8998115244fbfd3e73e971679c92abbb93e1e8cf9b8c3"
+      },
+      {
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 10,
+        "file": "logs/audit-http.log",
+        "sha256": "f8ef6e00088ab4e63df9c82dbe35cbbb13fec744943dba8c458c5300156404a7"
+      },
+      {
+        "command": "ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py",
+        "passed": 5,
+        "file": "logs/history-sdk.log",
+        "sha256": "9cc8a3e21b12e37dbc2969ea9b13e89e62034350ff391f6f0b6c81b73fa65cd3"
+      },
+      {
+        "command": "python3 -I -B tests/test_rdagent_baseline.py",
+        "passed": 7,
+        "file": "logs/baseline.log",
+        "sha256": "cb8ce01a5644d8bc0df304ee1b0e04984838aa6a5671dec8f10eed616edab267"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_mcp.py",
+        "passed": 7,
+        "file": "logs/mcp-base.log",
+        "sha256": "8333243c5897de5a32de775127acbd578dcda3a36630b2df60d4383215e6ff8e"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_run_tools.py",
+        "passed": 2,
+        "file": "logs/runs-sdk.log",
+        "sha256": "335bb9c1a787982eecaa15d65d43cc43ccd2ed605e14078e934ee81ceda5a6fc"
+      },
+      {
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 5,
+        "file": "logs/audit-sdk-full.log",
+        "sha256": "ad80a1b8cb5e0b5b905611a1d52f4a2160514a40a9229deb3736fff7fe5f3de4"
+      }
+    ]
+  },
+  "local_bridge": {
+    "checks": {
+      "provenance": "RECONSTRUCTED_FROM_CHAT",
+      "scope": "LOCAL_SYNTHETIC_RUST_TLS_CONTRACT",
+      "passed": true,
+      "checks": [
+        "repeat-demo-six-workers",
+        "actual-rust-http",
+        "reader-operator-separation",
+        "write405",
+        "site-anonymous401-no-upstream",
+        "site-unconfigured503-no-upstream",
+        "trusted-local-tls-fetch",
+        "responsibility-role-v2-snapshot",
+        "legacy-v1-rejected",
+        "development-aliases-rejected",
+        "quant-result",
+        "wrong-reader502",
+        "read-keeps-db-bytes-and-state",
+        "artifact-corruption502",
+        "no-capability-disclosure"
+      ],
+      "hosted_worker_verified": false,
+      "platform_identity_verified": false,
+      "production_D1_accessed": false,
+      "site_deployed": false
+    },
+    "file": "logs/local-bridge-contract.log",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "codex_app_server": {
+    "old_v1_data_reads": {
+      "host": {
+        "tools": [
+          "check_data_admission",
+          "get_backtest_results",
+          "get_run_status",
+          "list_datasets",
+          "research_pit_ic",
+          "research_portfolio_replay",
+          "submit_research"
+        ],
+        "reads": {
+          "datasets": [
+            "pit_ic_late_v1",
+            "pit_ic_v1",
+            "portfolio_v1"
+          ],
+          "contract_status": "blocked",
+          "manifest_sha256": "7de0980bb6099f4da0519f42c67546ee39692cc123a3fd5ab39d8603f82e8347",
+          "attempt": 1,
+          "net_return": 0.035
+        },
+        "pearson_ic": 0.9607689228305228,
+        "ending_cash_minor": 2070,
+        "max_drawdown": 0.105
+      },
+      "writer_release_sha256": "b317ac74a7ee8821ec11b24e160181b9ab8f2b104c45771b87634a6672335b2f",
+      "unchanged_research_store_files": 3,
+      "model_turns": 0
+    },
+    "planning_and_v2_cancellation": {
+      "model_turns": 0,
+      "host": {
+        "tools": [
+          "cancel_run",
+          "get_run_status",
+          "plan_research",
+          "research_pit_ic",
+          "research_portfolio_replay",
+          "submit_research"
+        ],
+        "planning_action": "known_late_evidence_block",
+        "cancellation": {
+          "previous_status": "awaiting_approval",
+          "status": "cancelled",
+          "execution_state": "never_started",
+          "work_units": 0,
+          "cancellation_sha256": "9c0654313606b862fe90641afda492df16d80e2b2536985d59fb1a9d9889ee5d"
+        },
+        "pearson_ic": 0.9607689228305228,
+        "ending_cash_minor": 2070,
+        "max_drawdown": 0.105
+      },
+      "archived_attempts_after_cancellation": 0
+    },
+    "reads_command": "tests/codex_mcp_smoke.py --reads-fixture PORTFOLIO_RUN_ID ATTEMPT",
+    "actions_command": "tests/codex_mcp_smoke.py --plan --cancel-draft DISPOSABLE_RUN_ID DEFINITION_SHA"
+  },
+  "formula": {
+    "manifest_sha256": "4626104764a17542850fd28045a2bc9ebc55a1b5054c9ac36fd097f49eef60ac",
+    "factor_sha256": "e0c6a8a305667825036b393d3761ccf16b00c0fd9fce08578c81aacaea9153eb",
+    "recheck": {
+      "deployment_permitted": false,
+      "engine_identity": {
+        "archival_build_attestation": false,
+        "binary_sha256": "ffc3696e63fec00b68cc421a7d54a174f639a86892d72ce4a9ba3a472e8ca06e",
+        "status": "matched_current_file"
+      },
+      "factor_sha256": "e0c6a8a305667825036b393d3761ccf16b00c0fd9fce08578c81aacaea9153eb",
+      "independent_verification": {
+        "deployment_permitted": false,
+        "method": "independent_fraction_expression_and_correlations",
+        "metrics": {
+          "pearson_ic": 0.9958705948858224,
+          "rank_ic": 1.0
+        },
+        "numeric_tolerance": 1e-12,
+        "research_validated": false,
+        "sample_size": 3,
+        "scores": [
+          1,
+          2,
+          4
+        ],
+        "status": "matched",
+        "synthetic_only": true
+      },
+      "manifest_sha256": "4626104764a17542850fd28045a2bc9ebc55a1b5054c9ac36fd097f49eef60ac",
+      "research_validated": false,
+      "schema_version": 1,
+      "scope": "synthetic_factor_recipe_recheck",
+      "status": "matched",
+      "synthetic_only": true
+    }
+  },
+  "sensitivity": {
+    "plan_sha256": "3860c7fb454facaffaef74f6ed948dce0369dc2e7f7f2a94ca848dca4877f211",
+    "distinct_cross_sections": 1,
+    "exposure_correlations": [
+      {
+        "left": "attempt-1",
+        "pearson": 1.0,
+        "rank": 1.0,
+        "reason": null,
+        "right": "attempt-2"
+      },
+      {
+        "left": "attempt-1",
+        "pearson": 0.1889822365046136,
+        "rank": 0.0,
+        "reason": null,
+        "right": "attempt-3"
+      },
+      {
+        "left": "attempt-2",
+        "pearson": 0.1889822365046136,
+        "rank": 0.0,
+        "reason": null,
+        "right": "attempt-3"
+      }
+    ],
+    "metric_ranges": {
+      "pearson_ic": {
+        "max": 0.9958705948858224,
+        "min": 0.2773500981126146,
+        "missing_attempts": [],
+        "reason": null,
+        "span": 0.7185204967732078
+      },
+      "rank_ic": {
+        "max": 1.0,
+        "min": 0.0,
+        "missing_attempts": [],
+        "reason": null,
+        "span": 1.0
+      }
+    },
+    "usage": {
+      "model_calls": 0,
+      "paid_api_cost_usd": 0,
+      "recipe_attempts": 3,
+      "retries": 0
+    },
+    "candidate_selection": null,
+    "multiplicity_adjustment": null
+  },
+  "paired_portfolio": {
+    "plan_sha256": "7819a1bed02c3e23ab60356bad5e757e7c0a153c1a029a0f7c47d7b7984e5eb8",
+    "usage": {
+      "replay_attempts": 2,
+      "retries": 0,
+      "model_calls": 0,
+      "paid_api_cost_usd": 0,
+      "data_downloads": 0
+    },
+    "arms": {
+      "baseline": {
+        "net_pnl_minor": 40,
+        "gross_pnl_minor": 60,
+        "fees_minor": 20,
+        "ending_cash_minor": 2040,
+        "net_return": 0.02,
+        "gross_return": 0.03,
+        "max_drawdown": 0.015,
+        "gross_traded_notional_minor": 3100,
+        "gross_turnover_of_initial_cash": 1.55,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "candidate": {
+        "net_pnl_minor": 30,
+        "gross_pnl_minor": 70,
+        "fees_minor": 40,
+        "ending_cash_minor": 2030,
+        "net_return": 0.015,
+        "gross_return": 0.035,
+        "max_drawdown": 0.025,
+        "gross_traded_notional_minor": 5790,
+        "gross_turnover_of_initial_cash": 2.895,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      }
+    },
+    "contribution": {
+      "orientation": "candidate_minus_baseline",
+      "scope": "paired_holdout_account_path_with_fixed_overlay_and_common_execution_costs",
+      "net_pnl_minor": -10,
+      "net_return": -0.005,
+      "gross_pnl_minor": 10,
+      "fees_minor": 20,
+      "max_drawdown": 0.010000000000000002,
+      "gross_turnover_of_initial_cash": 1.345
+    },
+    "improved_after_fees": false,
+    "after_cost_reversal": true,
+    "split_evidence": {
+      "clock_source": "declared_synthetic_clocks",
+      "historical_preregistration_verified": false,
+      "independently_sealed_holdout_verified": false
+    }
+  },
+  "upstream": {
+    "reused": "Existing Rust PIT selector and portfolio replay; pinned Qlib calc_ic and Position accounting. Existing RD-Agent/Qlib component comparison reran.",
+    "qlib_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "license": "MIT",
+    "full_rd_agent_baseline_study": "not_run"
+  },
+  "limits": [
+    "Fixed synthetic fixtures only. New CLI studies are offline receipts, outside the three approved durable run recipes.",
+    "The synthetic holdout is declared in fixture time. The single cross-section does not establish sampling uncertainty, FDR, superiority or research adoption.",
+    "Code and worker hashes do not attest the host image. No real-market data, hosted deployment or runtime model turn took place."
+  ],
+  "research_validated": false,
+  "deployment_permitted": false
+}

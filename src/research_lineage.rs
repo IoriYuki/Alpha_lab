@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 const CURSOR: &str = "factor-history-v1";
-const FIXTURES: [&str; 3] = ["pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"];
+use crate::research_fixtures::FIXTURES;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,7 +48,7 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
             && (1..=20).contains(&limit)
             && matches!(
                 status,
-                None | Some("succeeded" | "blocked" | "failed" | "interrupted")
+                None | Some("succeeded" | "blocked" | "failed" | "interrupted" | "cancelled")
             ),
         "invalid_input"
     );

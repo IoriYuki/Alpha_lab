@@ -40,6 +40,30 @@ The per-run cap is 1–10 fixed invocation units. Each owner has 10 units across
 
 A queued attempt can proceed after restart while its approval is valid. Expiry before claim releases the reservation. An interrupted active attempt records its failure and prior charge. The owner may review it and authorize another attempt within the remaining budget. Retrying preserves the earlier manifest. Successful and data-blocked results remain readable by run ID. An executable or pinned-recipe change prevents silently executing a different version under an old approval.
 
+## Cancel before a synthetic worker starts
+
+On first use of a **fresh research directory**, add `--research-cancel-owner synthetic-researcher` to the workspace command. This opts into the v2 ledger and issues a dedicated owner-bound file, `research-cancel-grant.json`. Existing v1 directories continue to use their original format. To resume cancellation on v2, configure the same owner and store. For a project MCP session, set `ALPHALAB_RESEARCH_CANCEL_TOOLS=1`, `SYNTHETIC_CANCEL_URL` and `SYNTHETIC_CANCEL_TOKEN` from the dedicated grant through the host environment.
+
+Use `cancel_run` with `run_id`, `definition_sha256` and `expected_attempt`. Use zero for a draft and the active approval number for a queued attempt. A matching repeat returns the original cancellation receipt. Queue cancellation releases the reserved work unit and preserves the approval and attempt manifest. A running worker or a previously finished run returns a conflict. A successful receipt records `execution_state=never_started`. Ordinary submit/read credentials and gateway credentials cannot issue this operation.
+
+## Plan before submitting another run
+
+The authenticated `POST /v1/workspace/research/runs/plan` reads the owner's existing ledger and invocation budget in one snapshot. In a trusted MCP project with the owner's run grant, `ALPHALAB_RESEARCH_PLANNING_TOOLS=1` exposes the same operation as `plan_research`. Supply a budget of 0–10 units and up to three candidates. Each names a bundled fixture, a candidate ID, the proposed mechanism and an observation that would falsify it.
+
+```json
+{
+  "budget_units": 1,
+  "candidates": [{
+    "candidate_id": "cost-overlay",
+    "fixture": "portfolio_v1",
+    "mechanism": "Additional turnover can consume a gross return advantage.",
+    "falsifying_observation": "The fixed portfolio keeps its advantage after all modeled fees."
+  }]
+}
+```
+
+The advice identifies relevant prior attempts, version changes, duplicate proposals, active work, known late data and remaining budget. The mechanism and falsifier are supplied by the researcher. Matching a fixture does not verify that it tests the proposed mechanism. Equally eligible proposals go back to the researcher for selection. Above the 64-run per-owner planning scan limit, incomplete history blocks a new recommendation. The ledger can still retain additional runs. The planning call neither reserves units nor changes execution state. [Verification receipt](evidence/research-workflow.synthetic.json)
+
 ## Verification
 
 ```sh

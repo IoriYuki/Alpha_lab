@@ -61,8 +61,9 @@ The synthetic preflight cannot issue either research validation or deployment pe
 The implemented Rust contract is `src/research.rs::evaluate`, CLI `research-evaluate`
 (stdin JSON, at most 64 KiB, before any Store open), authenticated
 `POST /v1/workspace/research/evaluate`, and Site `/research-workspace` via
-`POST /api/research-admission`. The Site panel is developed against this interface; current
-build, test and visual outcomes belong in [the new receipt](../RESEARCH_VALIDATION.md).
+`POST /api/research-admission`. The original panel's build and visual checks are
+documented in the separately retained `RESEARCH_VALIDATION.md`. Current backend
+checks are recorded in the [workflow receipt](evidence/research-workflow.synthetic.json).
 See [RESEARCH_PREFLIGHT.md](RESEARCH_PREFLIGHT.md) for executable usage and exact limits.
 
 Request/response schema version is 1; input mode is `synthetic_contract`, result
@@ -144,6 +145,17 @@ retries. Exact repeat reuse requires artifact verification; semantic similarity 
 a duplicate. New evidence creates a revision with a reopening reason. Lifecycle events such
 as revalidation due, suspension, invalidation and retirement remain append-only and never
 trigger real trading automatically.
+
+The current bounded planner takes a declared mechanism and a falsifying observation for
+each fixed synthetic candidate. It reads the authenticated owner's history and budgets,
+identifies duplicates and version changes, and leaves ties for human review. The Rust
+run service performs the checks in one read transaction. Its submission and approval
+endpoints retain the execution authority. [Planner contract](RESEARCH_RUNS.md)
+
+New synthetic score expressions and paired portfolio studies reuse the existing PIT and
+Qlib executors. Each study binds its own original observations and measurement scope.
+The trading-cost comparison reports a missing result when either arm is unavailable.
+[Experiment entry points](RESEARCH_EXPERIMENTS.md)
 
 ## External worker contract: future acceptance requirements
 

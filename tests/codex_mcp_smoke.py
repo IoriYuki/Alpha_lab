@@ -15,12 +15,16 @@ TOOLS = {"research_pit_ic", "research_portfolio_replay"}
 CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
 
 
-async def verify(profile, project, catalog_fixture, run_key, audit_fixture, baseline, history_fixture):
+async def verify(profile, project, options):
+    catalog_fixture, run_key = options.catalog_fixture, options.run_fixture
+    audit_fixture, baseline = options.audit_fixture, options.baseline
+    history_fixture, reads_fixture = options.history_fixture, options.reads_fixture
+    use_runs = bool(run_key or history_fixture or reads_fixture or options.plan)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if catalog_fixture:
         for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
             env[name] = os.environ[name]
-    if run_key or history_fixture:
+    if use_runs:
         for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN"):
             env[name] = os.environ[name]
     if audit_fixture:
@@ -30,6 +34,14 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
         env["ALPHALAB_BASELINE_TOOLS"] = "1"
     if history_fixture:
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
+    if reads_fixture:
+        env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
+    if options.plan:
+        env["ALPHALAB_RESEARCH_PLANNING_TOOLS"] = "1"
+    if options.cancel_draft:
+        env["ALPHALAB_RESEARCH_CANCEL_TOOLS"] = "1"
+        for name in ("SYNTHETIC_CANCEL_URL", "SYNTHETIC_CANCEL_TOKEN"):
+            env[name] = os.environ[name]
     process = await asyncio.create_subprocess_exec(
         "codex", "app-server", "--listen", "stdio://",
         cwd=project, env=env,
@@ -73,8 +85,14 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
         inventory = await request("mcpServerStatus/list", {"threadId": thread, "serverName": "alphalab"})
         servers = [s for s in inventory["data"] if s["name"] == "alphalab"]
         expected = TOOLS | (CATALOG_TOOLS if catalog_fixture else set())
-        if run_key or history_fixture:
+        if use_runs:
             expected = expected | {"submit_research", "get_run_status"}
+        if options.plan:
+            expected.add("plan_research")
+        if options.cancel_draft:
+            expected.add("cancel_run")
+        if reads_fixture:
+            expected |= {"list_datasets", "check_data_admission", "get_backtest_results"}
         if history_fixture:
             expected |= {"search_research", "compare_factors", "search_factor_history"}
         if audit_fixture:
@@ -125,6 +143,52 @@ async def verify(profile, project, catalog_fixture, run_key, audit_fixture, base
             assert saved["research_validated"] is False and saved["deployment_permitted"] is False
             run_summary = {k: saved[k] for k in ("run_id", "definition_sha256", "status", "budget")}
         audit_summary = {}
+        if options.plan:
+            candidate = {
+                "candidate_id": "clock-check", "fixture": "pit_ic_late_v1",
+                "mechanism": "A late score cannot support the declared decision.",
+                "falsifying_observation": "Every required score was already available at decision time.",
+            }
+            advice = await call("plan_research", {"budget_units": 1, "candidates": [candidate]})
+            assert advice["action"] == "review_candidate_findings" and advice["execution_authorized"] is False
+            assert advice["detail"]["candidates"][0]["action"] == "known_late_evidence_block"
+            assert advice["detail"]["eligible_candidate_ids"] == []
+            run_summary["planning_action"] = advice["detail"]["candidates"][0]["action"]
+        if options.cancel_draft:
+            run_id, definition_hash = options.cancel_draft
+            cancellation = {"run_id": run_id, "definition_sha256": definition_hash, "expected_attempt": 0}
+            cancelled = await call("cancel_run", cancellation)
+            assert cancelled == await call("cancel_run", cancellation)
+            assert cancelled["request_accepted"] and cancelled["run_terminal"] and cancelled["work_units"] == 0
+            assert cancelled["execution_state"] == "never_started" and cancelled["execution_terminated"] is False
+            run_summary["cancellation"] = {key: cancelled[key] for key in (
+                "previous_status", "status", "execution_state", "work_units", "cancellation_sha256",
+            )}
+        if reads_fixture:
+            run_id, attempt_text = reads_fixture
+            attempt = int(attempt_text)
+            catalog = await call("list_datasets", {})
+            datasets = {item["fixture"]: item for item in catalog["datasets"]}
+            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"}
+            assert catalog["real_data_catalog"] is False
+            admission = await call("check_data_admission", {})
+            assert admission["contract_status"] == "blocked" and admission["validated"] is False
+            assert admission["metrics"] and all(value is None for value in admission["metrics"].values())
+            saved = await call("get_run_status", {"run_id": run_id})
+            entry, = [item for item in saved["attempts"] if item["attempt"] == attempt]
+            archived = await call("get_backtest_results", {"run_id": run_id, "attempt": attempt})
+            assert archived["definition_sha256"] == saved["definition_sha256"]
+            assert archived["manifest_sha256"] == entry["manifest_sha256"]
+            assert archived["result_sha256"] == entry["manifest"]["result_sha256"]
+            assert archived["attempt"] == attempt and archived["fixture"] == "portfolio_v1"
+            assert archived["attempt_status"] == "succeeded" and archived["recomputed"] is False
+            net_return = archived["result"]["result"]["net_return"]
+            assert math.isclose(net_return, entry["result"]["result"]["net_return"])
+            assert archived["research_validated"] is False and archived["deployment_permitted"] is False
+            run_summary["reads"] = {
+                "datasets": sorted(datasets), "contract_status": admission["contract_status"],
+                "manifest_sha256": archived["manifest_sha256"], "attempt": attempt, "net_return": net_return,
+            }
         if audit_fixture:
             review_id, definition, manifest = audit_fixture
             before = await call("get_audit_evidence", {"review_id": review_id})
@@ -186,6 +250,11 @@ def main():
     parser.add_argument("--baseline", action="store_true", help="Check the pinned offline GitHub component comparison")
     parser.add_argument("--history-fixture", nargs=4, metavar=("QUERY", "RUN_A", "RUN_B", "BLOCKED_RUN"),
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
+    parser.add_argument("--reads-fixture", nargs=2, metavar=("PORTFOLIO_RUN_ID", "ATTEMPT"),
+                        help="Check bundled dataset metadata, admission, and an existing owned portfolio result")
+    parser.add_argument("--plan", action="store_true", help="Ask for advice on the known late fixture using the owner grant")
+    parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
+                        help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")
     args = parser.parse_args()
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
@@ -202,8 +271,7 @@ def main():
         ]
         config += [f"{k} = {json.dumps(v)}" for k, v in registration.items()]
         (profile / "config.toml").write_text("\n".join(config) + "\n")
-        asyncio.run(verify(profile, project, args.catalog_fixture, args.run_fixture, args.audit_fixture,
-                           args.baseline, args.history_fixture))
+        asyncio.run(verify(profile, project, args))
 
 
 if __name__ == "__main__":

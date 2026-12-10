@@ -23,6 +23,8 @@ struct Cli {
 enum Action {
     /// Check one synthetic research draft from stdin; never opens a state database.
     ResearchEvaluate,
+    /// List metadata and exact input versions of the embedded synthetic recipes.
+    ResearchDatasets,
     /// Compute Qlib cross-sectional IC and Rank IC for a synthetic JSON panel on stdin.
     ResearchIc,
     /// Rebalance a synthetic portfolio using dated PIT rosters and verify the full Qlib ledger.
@@ -134,6 +136,9 @@ enum Action {
         /// Issue or reuse a submit/read-only research grant bound to this owner.
         #[arg(long, requires = "research_state")]
         research_agent_owner: Option<String>,
+        /// Issue a cancel-only owner grant; requires a new or existing v2 research ledger.
+        #[arg(long, requires = "research_state")]
+        research_cancel_owner: Option<String>,
         /// Separate archive for scope-limited independent reviews of synthetic attempts.
         #[arg(long,requires_all=["research_state","audit_reviewer"])]
         audit_state: Option<PathBuf>,
@@ -219,6 +224,9 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
                 &query, &roster, &snapshot,
             )?));
         }
+        Action::ResearchDatasets => {
+            return Ok(Some(alpha_lab::research_fixtures::dataset_catalog()?))
+        }
         Action::ResearchEvaluate => {
             return Ok(Some(alpha_lab::research::evaluate(&stdin_json()?)?))
         }
@@ -229,6 +237,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             enable_execution,
             ref research_state,
             ref research_agent_owner,
+            ref research_cancel_owner,
             ref audit_state,
             ref audit_reviewer,
             audit_read_only,
@@ -240,13 +249,14 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
                     read_only: audit_read_only,
                 },
             );
-            alpha_lab::workspace::serve_with_audit(
+            alpha_lab::workspace::serve_with_research_controls(
                 directory,
                 cwd,
                 port,
                 enable_execution,
                 research_state.as_deref(),
                 research_agent_owner.as_deref(),
+                research_cancel_owner.as_deref(),
                 audit,
             )?;
             return Ok(None);

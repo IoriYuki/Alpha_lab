@@ -112,7 +112,7 @@ fn load(db: &Connection, owner: &str, reference: &AttemptRef) -> Result<Attempt>
     ensure!(
         matches!(
             selected["status"].as_str(),
-            Some("succeeded" | "blocked" | "failed" | "interrupted")
+            Some("succeeded" | "blocked" | "failed" | "interrupted" | "cancelled")
         ),
         "integrity_failed"
     );

@@ -1,0 +1,387 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_portfolio_study_observations",
+  "development_scores": [
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 250,
+      "baseline": {
+        "value": 3,
+        "published_at_utc_s": 255,
+        "received_at_utc_s": 260
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 257,
+        "received_at_utc_s": 262
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 250,
+      "baseline": {
+        "value": 2,
+        "published_at_utc_s": 255,
+        "received_at_utc_s": 260
+      },
+      "overlay": {
+        "value": 1,
+        "published_at_utc_s": 257,
+        "received_at_utc_s": 262
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 250,
+      "baseline": {
+        "value": 1,
+        "published_at_utc_s": 255,
+        "received_at_utc_s": 260
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 257,
+        "received_at_utc_s": 262
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 800,
+      "baseline": {
+        "value": 3,
+        "published_at_utc_s": 805,
+        "received_at_utc_s": 810
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 807,
+        "received_at_utc_s": 812
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 800,
+      "baseline": {
+        "value": 2,
+        "published_at_utc_s": 805,
+        "received_at_utc_s": 810
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 807,
+        "received_at_utc_s": 812
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 800,
+      "baseline": {
+        "value": 1,
+        "published_at_utc_s": 805,
+        "received_at_utc_s": 810
+      },
+      "overlay": {
+        "value": 2,
+        "published_at_utc_s": 807,
+        "received_at_utc_s": 812
+      }
+    }
+  ],
+  "holdout_scores": [
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1050,
+      "baseline": {
+        "value": 3,
+        "published_at_utc_s": 1055,
+        "received_at_utc_s": 1060
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1057,
+        "received_at_utc_s": 1062
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1050,
+      "baseline": {
+        "value": 2,
+        "published_at_utc_s": 1055,
+        "received_at_utc_s": 1060
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1057,
+        "received_at_utc_s": 1062
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1050,
+      "baseline": {
+        "value": 1,
+        "published_at_utc_s": 1055,
+        "received_at_utc_s": 1060
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1057,
+        "received_at_utc_s": 1062
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1150,
+      "baseline": {
+        "value": 3,
+        "published_at_utc_s": 1155,
+        "received_at_utc_s": 1160
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1157,
+        "received_at_utc_s": 1162
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1150,
+      "baseline": {
+        "value": 2,
+        "published_at_utc_s": 1155,
+        "received_at_utc_s": 1160
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1157,
+        "received_at_utc_s": 1162
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1150,
+      "baseline": {
+        "value": 1,
+        "published_at_utc_s": 1155,
+        "received_at_utc_s": 1160
+      },
+      "overlay": {
+        "value": 2,
+        "published_at_utc_s": 1157,
+        "received_at_utc_s": 1162
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1250,
+      "baseline": {
+        "value": 3,
+        "published_at_utc_s": 1255,
+        "received_at_utc_s": 1260
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1257,
+        "received_at_utc_s": 1262
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1250,
+      "baseline": {
+        "value": 2,
+        "published_at_utc_s": 1255,
+        "received_at_utc_s": 1260
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1257,
+        "received_at_utc_s": 1262
+      }
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1250,
+      "baseline": {
+        "value": 1,
+        "published_at_utc_s": 1255,
+        "received_at_utc_s": 1260
+      },
+      "overlay": {
+        "value": 0,
+        "published_at_utc_s": 1257,
+        "received_at_utc_s": 1262
+      }
+    }
+  ],
+  "holdout_quotes": [
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1120,
+      "published_at_utc_s": 1120,
+      "received_at_utc_s": 1120,
+      "ask_minor": 101,
+      "bid_minor": 99,
+      "mark_minor": 100,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1120,
+      "published_at_utc_s": 1120,
+      "received_at_utc_s": 1120,
+      "ask_minor": 51,
+      "bid_minor": 49,
+      "mark_minor": 50,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1120,
+      "published_at_utc_s": 1120,
+      "received_at_utc_s": 1120,
+      "ask_minor": 81,
+      "bid_minor": 79,
+      "mark_minor": 80,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1220,
+      "published_at_utc_s": 1220,
+      "received_at_utc_s": 1220,
+      "ask_minor": 102,
+      "bid_minor": 100,
+      "mark_minor": 101,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1220,
+      "published_at_utc_s": 1220,
+      "received_at_utc_s": 1220,
+      "ask_minor": 51,
+      "bid_minor": 49,
+      "mark_minor": 50,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1220,
+      "published_at_utc_s": 1220,
+      "received_at_utc_s": 1220,
+      "ask_minor": 81,
+      "bid_minor": 79,
+      "mark_minor": 80,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1320,
+      "published_at_utc_s": 1320,
+      "received_at_utc_s": 1320,
+      "ask_minor": 105,
+      "bid_minor": 103,
+      "mark_minor": 104,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1320,
+      "published_at_utc_s": 1320,
+      "received_at_utc_s": 1320,
+      "ask_minor": 53,
+      "bid_minor": 51,
+      "mark_minor": 52,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1320,
+      "published_at_utc_s": 1320,
+      "received_at_utc_s": 1320,
+      "ask_minor": 88,
+      "bid_minor": 86,
+      "mark_minor": 87,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_A",
+      "period_end_utc_s": 1400,
+      "published_at_utc_s": 1400,
+      "received_at_utc_s": 1400,
+      "ask_minor": 106,
+      "bid_minor": 104,
+      "mark_minor": 105,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_B",
+      "period_end_utc_s": 1400,
+      "published_at_utc_s": 1400,
+      "received_at_utc_s": 1400,
+      "ask_minor": 56,
+      "bid_minor": 54,
+      "mark_minor": 55,
+      "ask_lots": 2,
+      "bid_lots": 2
+    },
+    {
+      "instrument": "STUDY_SYNTHETIC_C",
+      "period_end_utc_s": 1400,
+      "published_at_utc_s": 1400,
+      "received_at_utc_s": 1400,
+      "ask_minor": 92,
+      "bid_minor": 90,
+      "mark_minor": 91,
+      "ask_lots": 2,
+      "bid_lots": 2
+    }
+  ],
+  "holdout_rosters": [
+    {
+      "effective_from_utc_s": 1050,
+      "effective_until_utc_s": 1150,
+      "published_at_utc_s": 1030,
+      "received_at_utc_s": 1035,
+      "members": [
+        "STUDY_SYNTHETIC_A",
+        "STUDY_SYNTHETIC_B",
+        "STUDY_SYNTHETIC_C"
+      ]
+    },
+    {
+      "effective_from_utc_s": 1150,
+      "effective_until_utc_s": 1250,
+      "published_at_utc_s": 1130,
+      "received_at_utc_s": 1135,
+      "members": [
+        "STUDY_SYNTHETIC_A",
+        "STUDY_SYNTHETIC_B",
+        "STUDY_SYNTHETIC_C"
+      ]
+    },
+    {
+      "effective_from_utc_s": 1250,
+      "effective_until_utc_s": 1350,
+      "published_at_utc_s": 1230,
+      "received_at_utc_s": 1235,
+      "members": [
+        "STUDY_SYNTHETIC_A",
+        "STUDY_SYNTHETIC_B",
+        "STUDY_SYNTHETIC_C"
+      ]
+    }
+  ]
+}

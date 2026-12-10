@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_portfolio_marginal_study",
+  "plan_id": "fixed-synthetic-portfolio-overlay-v1",
+  "observations_sha256": "5d945e1ca51fe45d96cd14a89d1664b30b9eab772737abad6776c6139031f6a3",
+  "development": {
+    "from_utc_s": 100,
+    "until_utc_s": 900,
+    "score_period_ends_utc_s": [
+      250,
+      800
+    ]
+  },
+  "rules_frozen_utc_s": 950,
+  "holdout": {
+    "from_utc_s": 1000,
+    "until_utc_s": 1500,
+    "periods": [
+      {
+        "score_period_end_utc_s": 1050,
+        "decision_utc_s": 1100,
+        "execution_utc_s": 1120
+      },
+      {
+        "score_period_end_utc_s": 1150,
+        "decision_utc_s": 1200,
+        "execution_utc_s": 1220
+      },
+      {
+        "score_period_end_utc_s": 1250,
+        "decision_utc_s": 1300,
+        "execution_utc_s": 1320
+      }
+    ],
+    "liquidation_utc_s": 1400
+  },
+  "members": [
+    "STUDY_SYNTHETIC_A",
+    "STUDY_SYNTHETIC_B",
+    "STUDY_SYNTHETIC_C"
+  ],
+  "selection": {
+    "top_k": 2,
+    "baseline_score": "baseline",
+    "candidate_score": "baseline_plus_fixed_overlay",
+    "candidate_overlay_weight": 1,
+    "engine_ranking": "score_descending_then_instrument_ascending"
+  },
+  "account": {
+    "initial_cash_minor": 2000,
+    "lot_size": 10,
+    "lots": 1,
+    "buy_fee_bps": 10,
+    "sell_fee_bps": 20,
+    "minimum_fee_minor": 5
+  },
+  "budget": {
+    "max_replay_invocations": 2,
+    "max_retries": 0,
+    "max_model_calls": 0,
+    "max_paid_api_cost_usd": 0
+  },
+  "declared_scope": "predeclared_synthetic_holdout_no_fit_or_parameter_search",
+  "primary_endpoint": "candidate_net_pnl_minus_baseline_net_pnl"
+}

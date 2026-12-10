@@ -102,3 +102,9 @@ records support at the same scope. [History contract](docs/RESEARCH_HISTORY.md)
 For the registered synthetic fixtures, identify score inputs by source and
 field and trace the archived data version separately. Keep the upstream
 generating formula unknown when it is absent from the original documents.
+
+For new formula experiments, preserve the original input bytes, generating expression,
+parameters and decision clocks. For a paired portfolio comparison, retain both arms,
+their common execution assumptions and costs. Record missing arms as unavailable.
+For planning and cancellation, keep owner scope, the exact attempt, its authority and
+the difference between a pre-execution cancellation and an interrupted worker.
