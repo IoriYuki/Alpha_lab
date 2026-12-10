@@ -1,6 +1,6 @@
 //! Bounded verification of archived synthetic receipts from their original input bytes.
 //! PIT uses a separate small Rust oracle; portfolio is explicitly same-engine replay.
-use crate::policy;
+use crate::{policy, research_portfolio_study as study};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -22,7 +22,7 @@ struct Source {
     slot: &'static str,
     path: &'static str,
     original: &'static str,
-    pin: &'static str,
+    pin: String,
     content: String,
 }
 macro_rules! source {
@@ -32,7 +32,7 @@ macro_rules! source {
             slot: $slot,
             path: $path,
             original,
-            pin: $pin,
+            pin: $pin.to_owned(),
             content: original.to_owned(),
         }
     }};
@@ -94,6 +94,19 @@ fn sources(fixture: &str) -> Result<Vec<Source>> {
                 "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6"
             ),
         ],
+        name if study::arm(name).is_some() => {
+            let arm = study::arm(name).context("missing recognized study arm")?;
+            study::documents(arm)
+                .into_iter()
+                .map(|(slot, path, original)| Source {
+                    slot,
+                    path,
+                    original,
+                    pin: policy::hash(original.as_bytes()),
+                    content: original.to_owned(),
+                })
+                .collect()
+        }
         "weighted_difference_v1" => vec![
             source!(
                 "query",
@@ -151,9 +164,10 @@ fn sources(fixture: &str) -> Result<Vec<Source>> {
             "\"received_at_utc_s\": 301",
             1,
         );
-        sources[0].content = sources[0]
-            .original
-            .replace(sources[2].pin, &policy::hash(sources[2].content.as_bytes()));
+        sources[0].content = sources[0].original.replace(
+            &sources[2].pin,
+            &policy::hash(sources[2].content.as_bytes()),
+        );
     }
     Ok(sources)
 }
@@ -213,7 +227,16 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
         checked_manifest(&definition[name])?;
     }
     let manifest = &definition["recipe"]["manifest"];
-    let transformation = if fixture == "weighted_difference_v1" {
+    let transformation = if let Some(arm) = study::arm(fixture) {
+        let plan: Value = serde_json::from_str(&sources[6].content)?;
+        ensure!(
+            plan["observations_sha256"] == policy::hash(sources[7].content.as_bytes())
+                && definition["budget_units"] == 1
+                && sha(&definition["execution_admission"]["study_instance_sha256"]),
+            "unsupported portfolio study binding"
+        );
+        study::transformation(arm)?
+    } else if fixture == "weighted_difference_v1" {
         // Metadata only: arithmetic below does not call this generator or its worker.
         crate::research_weighted_difference::transformation()?
     } else if fixture == "pit_ic_late_v1" {
@@ -223,10 +246,16 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
     } else {
         Value::Null
     };
+    let calculator = match fixture {
+        "weighted_difference_v1" => "research_weighted_difference::evaluate",
+        "portfolio_v1" => "asof::portfolio::evaluate",
+        name if study::arm(name).is_some() => "research_portfolio_study::evaluate",
+        _ => "asof::pit_ic::evaluate",
+    };
     ensure!(
         *manifest
             == json!({"id":fixture,"version":1,
-        "calculator":match fixture {"portfolio_v1"=>"asof::portfolio::evaluate","weighted_difference_v1"=>"research_weighted_difference::evaluate",_=>"asof::pit_ic::evaluate"},
+        "calculator":calculator,
         "inputs_sha256":definition["inputs"]["sha256"],"transformation":transformation}),
         "unsupported recipe version or transformation"
     );
@@ -887,6 +916,22 @@ fn verify_portfolio(
         false,
         "The original fixed Qlib/Rust ledger reconciliation must remain successful.",
     );
+    if definition["fixture"]
+        .as_str()
+        .and_then(study::arm)
+        .is_some()
+    {
+        for field in [
+            "engine",
+            "engine_commit",
+            "worker_sha256",
+            "input_sha256",
+            "worker_input",
+        ] {
+            audit.check(field, expected["result"][field].clone(), result["result"][field].clone(), false,
+                "Worker and invocation lineage match this arm's controlled replay of archived inputs.");
+        }
+    }
     Ok(())
 }
 
@@ -929,7 +974,10 @@ pub fn verify(definition: &Value, result: &Value) -> Result<Value> {
     ] {
         audit.check(field,json!(field=="synthetic_only"),result[field].clone(),false,"The calculator cannot promote synthetic results to research validation or deployment rights.");
     }
-    let outcome = if definition["fixture"] == "portfolio_v1" {
+    let fixture = definition["fixture"]
+        .as_str()
+        .context("missing recognized fixture")?;
+    let outcome = if fixture == "portfolio_v1" || study::arm(fixture).is_some() {
         verify_portfolio(definition, &sources, result, &mut audit)
     } else if definition["fixture"] == "weighted_difference_v1" {
         verify_weighted(&sources, result, &mut audit)
@@ -1019,6 +1067,79 @@ mod tests {
             crate::research_fixtures::definition("Independent audit test", fixture, 2).unwrap();
         let result = crate::research_fixtures::execute(&definition).unwrap();
         (definition, result)
+    }
+
+    fn study_example(arm: study::Arm) -> (Value, Value) {
+        let mut definition = crate::research_fixtures::definition(
+            "Audit the fixed portfolio study arm",
+            arm.fixture(),
+            1,
+        )
+        .unwrap();
+        crate::research_fixtures::bind_study_instance(&mut definition, &"a".repeat(64)).unwrap();
+        let result = crate::research_fixtures::execute(&definition).unwrap();
+        (definition, result)
+    }
+
+    #[test]
+    fn both_study_arms_verify_only_as_same_engine_recomputation() {
+        for (arm, expected_net, expected_fees) in [
+            (study::Arm::Baseline, 40, 20),
+            (study::Arm::Candidate, 30, 40),
+        ] {
+            let (definition, mut result) = study_example(arm);
+            assert_eq!(result["result"]["net_pnl_minor"], expected_net);
+            assert_eq!(result["result"]["total_fees_minor"], expected_fees);
+            let audit = verify(&definition, &result).unwrap();
+            assert_eq!(audit["verdict"], "matched", "{audit:#}");
+            assert_eq!(audit["verifier_version"], "research-audit-metrics-v1");
+            assert_eq!(audit["method"], "controlled_recomputation_same_engine");
+            assert_eq!(audit["research_validated"], false);
+            assert_eq!(audit["deployment_permitted"], false);
+            result["result"]["worker_sha256"] = json!("b".repeat(64));
+            assert_eq!(verify(&definition, &result).unwrap()["verdict"], "mismatch");
+        }
+    }
+
+    #[test]
+    fn study_originals_transform_and_instance_cannot_be_omitted_or_substituted() {
+        let (definition, result) = study_example(study::Arm::Baseline);
+        let (other, _) = study_example(study::Arm::Candidate);
+        for index in [0, 6, 7] {
+            for omit in [false, true] {
+                let mut forged = definition.clone();
+                let documents = forged["inputs"]["documents"].as_array_mut().unwrap();
+                if omit {
+                    documents.remove(index);
+                } else if index == 0 {
+                    documents[index] = other["inputs"]["documents"][index].clone();
+                } else {
+                    let mut original: Value =
+                        serde_json::from_str(documents[index]["content"].as_str().unwrap())
+                            .unwrap();
+                    original["tampered"] = json!(true);
+                    let raw = policy::canonical(&original);
+                    let digest = policy::hash(raw.as_bytes());
+                    documents[index]["bytes"] = json!(raw.len());
+                    documents[index]["embedded_source_sha256"] = json!(digest);
+                    documents[index]["sha256"] = json!(digest);
+                    documents[index]["content"] = json!(raw);
+                }
+                forged["inputs"]["sha256"] = json!(policy::digest(&forged["inputs"]["documents"]));
+                assert_eq!(verify(&forged, &result).unwrap()["verdict"], "blocked");
+                assert!(crate::research_fixtures::check_audit_inputs(&forged).is_err());
+            }
+        }
+        let mut forged = definition.clone();
+        forged["recipe"]["manifest"]["transformation"]["arm"] = json!("candidate");
+        forged["recipe"]["sha256"] = json!(policy::digest(&forged["recipe"]["manifest"]));
+        assert_eq!(verify(&forged, &result).unwrap()["verdict"], "blocked");
+        forged = definition;
+        forged["execution_admission"]
+            .as_object_mut()
+            .unwrap()
+            .remove("study_instance_sha256");
+        assert_eq!(verify(&forged, &result).unwrap()["verdict"], "blocked");
     }
     #[test]
     fn independent_pit_matches_real_receipt_and_rejects_forged_coefficient() {

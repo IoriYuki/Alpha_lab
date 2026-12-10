@@ -1,5 +1,5 @@
 //! Durable synthetic research runs. The caller owns format validation and the service lock.
-use crate::{policy, research_fixtures};
+use crate::{policy, research_fixtures, research_portfolio_study};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
@@ -96,6 +96,34 @@ fn identifier(value: &str, maximum: usize) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
 }
+
+struct StudyRegistration {
+    instance_sha256: String,
+    sibling_key: String,
+    sibling_arm: &'static str,
+}
+
+/// The existing owner/idem unique constraint allows at most one row per arm
+/// in an instance. Both suffixes must fit the same 120-byte request key.
+fn study_registration(owner: &str, fixture: &str, key: &str) -> Result<Option<StudyRegistration>> {
+    let Some(arm) = research_portfolio_study::arm_name(fixture) else {
+        return Ok(None);
+    };
+    let (prefix, suffix) = key.rsplit_once('.').context("invalid_input")?;
+    ensure!(identifier(prefix, 110) && suffix == arm, "invalid_input");
+    let sibling_arm = if arm == "baseline" {
+        "candidate"
+    } else {
+        "baseline"
+    };
+    Ok(Some(StudyRegistration {
+        instance_sha256: policy::digest(&json!({
+            "version":"portfolio-study-instance-v1", "owner":owner, "study_key":prefix
+        })),
+        sibling_key: format!("{prefix}.{sibling_arm}"),
+        sibling_arm,
+    }))
+}
 fn run_id(value: &str) -> bool {
     value.len() == 32
         && value
@@ -115,12 +143,22 @@ fn document(raw: &str, sha: &str) -> Result<Value> {
 fn load(db: &Connection, owner: &str, id: &str) -> Result<Run> {
     ensure!(identifier(owner, 200) && run_id(id), "not_found");
     let row = db.query_row(
-        "SELECT definition,digest,limit_units,status,created,updated,active_attempt,lease,started,deadline FROM runs WHERE id=? AND owner=?",
+        "SELECT definition,digest,limit_units,status,created,updated,active_attempt,lease,started,deadline,idem FROM runs WHERE id=? AND owner=?",
         params![id,owner], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,u64>(2)?,r.get::<_,String>(3)?,
             r.get::<_,u64>(4)?,r.get::<_,u64>(5)?,r.get::<_,Option<u64>>(6)?,r.get::<_,Option<String>>(7)?,
-            r.get::<_,Option<u64>>(8)?,r.get::<_,Option<u64>>(9)?)))
+            r.get::<_,Option<u64>>(8)?,r.get::<_,Option<u64>>(9)?,r.get::<_,String>(10)?)))
         .optional()?.context("not_found")?;
     let definition = document(&row.0, &row.1)?;
+    let fixture = definition["fixture"].as_str().context("integrity_failed")?;
+    if let Some(study) = study_registration(owner, fixture, &row.10)
+        .map_err(|_| anyhow::anyhow!("integrity_failed"))?
+    {
+        ensure!(
+            definition["execution_admission"]["study_instance_sha256"] == study.instance_sha256
+                && row.2 == 1,
+            "integrity_failed"
+        );
+    }
     ensure!(
         definition["budget_units"].as_u64() == Some(row.2) && (1..=10).contains(&row.2),
         "integrity_failed"
@@ -432,8 +470,36 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
             r.get(0)
         })?;
         ensure!(count < MAX_RUNS_PER_OWNER, "owner_record_limit");
-        let definition = research_fixtures::definition(question, fixture, budget)
+        let mut definition = research_fixtures::definition(question, fixture, budget)
             .map_err(|_| anyhow::anyhow!("invalid_input"))?;
+        if let Some(study) = study_registration(owner, fixture, key)? {
+            research_fixtures::bind_study_instance(&mut definition, &study.instance_sha256)?;
+            let sibling_id: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM runs WHERE owner=? AND idem=?",
+                    params![owner, study.sibling_key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(sibling_id) = sibling_id {
+                let sibling = load(&tx, owner, &sibling_id)?.definition;
+                ensure!(
+                    sibling["fixture"]
+                        .as_str()
+                        .and_then(research_portfolio_study::arm_name)
+                        == Some(study.sibling_arm)
+                        && sibling["execution_admission"]["study_instance_sha256"]
+                            == study.instance_sha256
+                        && sibling["question"] == question,
+                    "idempotency_conflict"
+                );
+                ensure!(
+                    sibling["code"]["manifest"]["executable"]
+                        == definition["code"]["manifest"]["executable"],
+                    "version_conflict"
+                );
+            }
+        }
         let raw = policy::canonical(&definition);
         ensure!(
             raw.len() <= MAX_DOCUMENT && definition["budget_units"] == budget,
@@ -467,6 +533,12 @@ fn approve_at(
     let count = number(&before, "attempt_number")?;
     let create = if let Some(expected) = expected {
         ensure!(expected > 0, "invalid_input");
+        ensure!(
+            run.definition["execution_admission"]
+                .get("study_instance_sha256")
+                .is_none(),
+            "state_conflict"
+        );
         if count > expected {
             let retry_of: Option<u64> = tx.query_row(
                 "SELECT retry_of FROM run_approvals WHERE run_id=? AND attempt=?",
@@ -1083,6 +1155,103 @@ mod tests {
     }
     fn computed() -> Value {
         json!({"status":"computed","research_validated":false,"deployment_permitted":false})
+    }
+
+    #[test]
+    fn study_registration_binds_both_arms_and_scopes_the_instance_to_its_owner() {
+        let mut db = database();
+        let request = |key: &str, arm: &str| {
+            json!({"idempotency_key":key,"fixture":format!("portfolio_study_{arm}_v1"),
+                "question":"Measure the fixed overlay after fees.","budget_units":1})
+        };
+        let baseline = request("batch.1.baseline", "baseline");
+        let candidate = request("batch.1.candidate", "candidate");
+        let first = submit(&mut db, "owner", &candidate).unwrap();
+        let mut conflict = baseline.clone();
+        conflict["question"] = json!("A different study.");
+        assert_eq!(
+            submit(&mut db, "owner", &conflict).unwrap_err().to_string(),
+            "idempotency_conflict"
+        );
+        let second = submit(&mut db, "owner", &baseline).unwrap();
+        let other = submit(&mut db, "other", &baseline).unwrap();
+        let digest = |run: &Value| {
+            run["definition"]["execution_admission"]["study_instance_sha256"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(digest(&first), digest(&second));
+        assert_ne!(digest(&first), digest(&other));
+        assert_eq!(submit(&mut db, "owner", &candidate).unwrap(), first);
+        for key in [
+            "batch.1.candidate",
+            "batch",
+            ".baseline",
+            &format!("{}.baseline", "x".repeat(111)),
+        ] {
+            assert!(submit(&mut db, "other", &request(key, "baseline")).is_err());
+        }
+        let mut over = request("large.baseline", "baseline");
+        over["budget_units"] = json!(2);
+        assert!(submit(&mut db, "owner", &over).is_err());
+    }
+
+    #[test]
+    fn study_never_retries_a_failed_arm_even_if_its_approval_expired_before_claim() {
+        let mut db = database();
+        let draft = submit(&mut db, "owner", &json!({"idempotency_key":"one.baseline",
+            "question":"One predeclared attempt","fixture":"portfolio_study_baseline_v1","budget_units":1})).unwrap();
+        let id = draft["run_id"].as_str().unwrap();
+        let sha = draft["definition_sha256"].as_str().unwrap();
+        approve_at(&mut db, "owner", id, sha, None, 100).unwrap();
+        assert!(claim(&mut db, 100 + APPROVAL_TTL + 1).unwrap().is_none());
+        let before = status(&db, "owner", id).unwrap();
+        assert_eq!(before["status"], "failed");
+        assert_eq!(before["budget"]["spent_units"], 0);
+        assert_eq!(
+            retry(&mut db, "owner", id, sha, 1).unwrap_err().to_string(),
+            "state_conflict"
+        );
+        assert_eq!(status(&db, "owner", id).unwrap(), before);
+    }
+
+    #[test]
+    fn concurrent_opposite_arms_cannot_register_conflicting_study_questions() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("pair.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let register = |arm: &str| {
+            let mut conn = Connection::open(&path).unwrap();
+            conn.busy_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            let request = json!({"idempotency_key":format!("one.{arm}"),
+                "question":format!("Question for {arm}"),"fixture":format!("portfolio_study_{arm}_v1"),
+                "budget_units":1});
+            barrier.wait();
+            submit(&mut conn, "owner", &request)
+        };
+        std::thread::scope(|scope| {
+            let baseline = scope.spawn(|| register("baseline"));
+            let candidate = register("candidate");
+            let attempts = [baseline.join().unwrap(), candidate];
+            assert_eq!(attempts.iter().filter(|r| r.is_ok()).count(), 1);
+            assert_eq!(
+                attempts
+                    .into_iter()
+                    .find_map(Result::err)
+                    .unwrap()
+                    .to_string(),
+                "idempotency_conflict"
+            );
+        });
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get::<_, u32>(0))
+                .unwrap(),
+            1
+        );
     }
 
     #[test]

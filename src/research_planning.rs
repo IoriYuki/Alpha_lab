@@ -1,5 +1,7 @@
 //! Read-only next-action advice for the registered bundled synthetic recipes.
-use crate::{policy, research_fixtures, research_runs, research_service, workspace};
+use crate::{
+    policy, research_fixtures, research_portfolio_study, research_runs, research_service, workspace,
+};
 use anyhow::{ensure, Context, Result};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -165,7 +167,18 @@ fn candidate_action(fixture: &str, existing: &[ExistingRun], available: u64) -> 
     "propose_submission"
 }
 
-fn receipt(request_sha256: &str, status: &str, action: &str, detail: Value) -> Value {
+fn receipt(
+    request_sha256: &str,
+    status: &str,
+    action: &str,
+    detail: Value,
+    includes_study_arm: bool,
+) -> Value {
+    let budget_limitation = if includes_study_arm {
+        "The budget is a read-only observation. A paired portfolio study allows two separate one-unit invocations with individual approvals, no retries, and no shared reservation. No expected returns or candidate scores are estimated."
+    } else {
+        "The budget is a read-only observation, not a reservation. No expected returns or candidate scores are estimated."
+    };
     json!({
         "schema_version":1,"scope":"synthetic_research_planning","policy_version":"bounded-fixed-research-plan-v1",
         "request_sha256":request_sha256,"status":status,"action":action,"detail":detail,
@@ -174,7 +187,7 @@ fn receipt(request_sha256: &str, status: &str, action: &str, detail: Value) -> V
         "limitations":[
             "The mechanism and falsifying observation are caller declarations. A matching software result does not test them.",
             "The registered embedded synthetic recipes are the entire inventory. A proposal cannot submit, approve, spend, or retry.",
-            "The budget is a read-only observation, not a reservation. No expected returns or candidate scores are estimated."
+            budget_limitation
         ]
     })
 }
@@ -183,6 +196,9 @@ fn receipt(request_sha256: &str, status: &str, action: &str, detail: Value) -> V
 pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     ensure!(workspace::owner_valid(owner), "invalid_input");
     let (budget, candidates) = request(body)?;
+    let includes_study_arm = candidates
+        .iter()
+        .any(|candidate| research_portfolio_study::arm_name(&candidate.fixture).is_some());
     let request_sha256 = policy::hash(body);
     let snapshot = db.unchecked_transaction()?;
     let run_ids = {
@@ -199,6 +215,7 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
             "blocked",
             "history_scan_limit",
             json!({"history_complete":false,"history_run_limit":MAX_REVIEWED_RUNS,"budget":null,"candidates":[]}),
+            includes_study_arm,
         ));
     }
 
@@ -272,6 +289,7 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
                 "owner_remaining_units":remaining,"requested_units":budget,"available_units":available},
             "candidates":suggestions,"eligible_candidate_ids":possible
         }),
+        includes_study_arm,
     ))
 }
 
@@ -279,6 +297,51 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn portfolio_study_arms_are_separate_single_unit_suggestions() {
+        let db = database();
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let candidates = vec![
+            proposal("baseline-arm", "portfolio_study_baseline_v1"),
+            proposal("candidate-arm", "portfolio_study_candidate_v1"),
+        ];
+        let value = advice(&db, "owner", 2, candidates.clone());
+        assert_eq!(value["action"], "human_choose_one_candidate");
+        assert_eq!(
+            value["detail"]["eligible_candidate_ids"],
+            json!(["baseline-arm", "candidate-arm"])
+        );
+        let rows = &value["detail"]["candidates"];
+        assert_ne!(
+            rows[0]["fixed_recipe_identity"]["recipe"],
+            rows[1]["fixed_recipe_identity"]["recipe"]
+        );
+        for row in rows.as_array().unwrap() {
+            assert_eq!(row["action"], "propose_submission");
+            assert_eq!(row["invocation_units_if_approved"], 1);
+        }
+        assert_eq!(value["detail"]["budget"]["available_units"], 2);
+        assert_eq!(value["detail"]["budget"]["reserved_units"], 0);
+        assert_eq!(value["execution_authorized"], false);
+        assert!(value["limitations"][2]
+            .as_str()
+            .unwrap()
+            .contains("no retries, and no shared reservation"));
+        let no_budget = advice(&db, "owner", 0, candidates);
+        assert_eq!(no_budget["detail"]["eligible_candidate_ids"], json!([]));
+        assert_eq!(
+            no_budget["detail"]["candidates"][0]["action"],
+            "insufficient_budget"
+        );
+        assert_eq!(
+            no_budget["detail"]["candidates"][1]["action"],
+            "insufficient_budget"
+        );
+        let old = advice(&db, "owner", 1, vec![proposal("old", "portfolio_v1")]);
+        assert_eq!(old["limitations"][2], "The budget is a read-only observation, not a reservation. No expected returns or candidate scores are estimated.");
+        assert_eq!(db.total_changes(), 0);
+    }
 
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();

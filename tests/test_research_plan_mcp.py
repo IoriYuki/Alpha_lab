@@ -173,6 +173,12 @@ class ResearchPlanningMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(advice["detail"]["candidates"][0]["action"],"propose_submission")
                 self.assertIs(advice["execution_authorized"],False)
                 self.assertEqual(ledger_contents(research),before)
+                study = {"budget_units":2,"candidates":[candidate("study-base","portfolio_study_baseline_v1"),
+                                                        candidate("study-overlay","portfolio_study_candidate_v1")]}
+                planned = self.unwrap(await session.call_tool("plan_research",study))
+                self.assertEqual(planned["detail"]["eligible_candidate_ids"],["study-base","study-overlay"])
+                self.assertEqual(planned["limitations"][2],ADAPTER["STUDY_BUDGET_LIMITATION"])
+                self.assertEqual(ledger_contents(research),before)
                 initial = self.unwrap(await session.call_tool("plan_research", empty))
                 self.assertEqual(initial["action"], "human_choose_one_candidate")
                 self.assertEqual(initial["detail"]["eligible_candidate_ids"], ["portfolio", "ic"])

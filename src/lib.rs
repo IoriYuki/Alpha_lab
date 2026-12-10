@@ -16,6 +16,7 @@ pub mod research_fixtures;
 mod research_history;
 mod research_lineage;
 mod research_planning;
+mod research_portfolio_study;
 pub mod research_runs;
 mod research_service;
 mod research_weighted_difference;

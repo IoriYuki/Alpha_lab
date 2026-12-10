@@ -1,17 +1,25 @@
 //! Frozen, embedded synthetic recipes. This is not a scientific admission authority.
-use crate::{asof, policy, research, research_weighted_difference, PROVENANCE};
+use crate::{
+    asof, policy, research, research_portfolio_study, research_weighted_difference, PROVENANCE,
+};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, sync::OnceLock};
 
 const POLICY_VERSION: &str = "synthetic-research-recipes-v1";
-pub(crate) const FIXTURES: [&str; 4] = [
+pub(crate) const FIXTURES: [&str; 6] = [
     "pit_ic_v1",
     "pit_ic_late_v1",
     "portfolio_v1",
     "weighted_difference_v1",
+    "portfolio_study_baseline_v1",
+    "portfolio_study_candidate_v1",
 ];
+
+pub fn is_portfolio(fixture: &str) -> bool {
+    fixture == "portfolio_v1" || research_portfolio_study::arm(fixture).is_some()
+}
 const QLIB_COMMIT: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 const REQUIREMENTS: &str = include_str!("../workers/qlib_ic/requirements.txt");
 const PIT_QUERY: &str = include_str!("../examples/research/pit-ic/query.synthetic.json");
@@ -123,6 +131,17 @@ fn recipe(fixture: &str) -> Result<Recipe> {
                 .collect(),
             transformation: research_weighted_difference::transformation()?,
         },
+        "portfolio_study_baseline_v1" | "portfolio_study_candidate_v1" => {
+            let arm = research_portfolio_study::arm(fixture).context("unknown study arm")?;
+            Recipe {
+                calculator: "research_portfolio_study::evaluate",
+                documents: research_portfolio_study::documents(arm)
+                    .into_iter()
+                    .map(|(slot, source, content)| Document::new(slot, source, content))
+                    .collect(),
+                transformation: research_portfolio_study::transformation(arm)?,
+            }
+        }
         _ => anyhow::bail!("unsupported synthetic research fixture"),
     };
     if fixture == "pit_ic_late_v1" {
@@ -176,9 +195,12 @@ pub fn dataset_catalog() -> Result<Value> {
             .documents
             .iter()
             .map(|document| {
-                let materialization = if fixture == "weighted_difference_v1"
-                    && ["query", "scores", "formula", "lineage"].contains(&document.slot)
-                {
+                let generated_reference = (fixture == "weighted_difference_v1"
+                    && ["query", "scores", "formula", "lineage"].contains(&document.slot))
+                    || (research_portfolio_study::arm(fixture).is_some()
+                        && ["query", "roster1", "roster2", "roster3", "scores", "quotes"]
+                            .contains(&document.slot));
+                let materialization = if generated_reference {
                     "embedded_generated_reference"
                 } else if document.original == document.content {
                     "embedded_original"
@@ -299,6 +321,14 @@ fn source_manifest(fixture: &str) -> Value {
                 "sha256":policy::hash(include_bytes!("../integrations/factor_recipe/cli.py"))}),
         ]);
     }
+    if research_portfolio_study::arm(fixture).is_some() {
+        manifest.extend([
+            json!({"path":"src/research_portfolio_study.rs",
+                "sha256":policy::hash(include_bytes!("research_portfolio_study.rs"))}),
+            json!({"path":"integrations/portfolio_study/compare.py",
+                "sha256":policy::hash(include_bytes!("../integrations/portfolio_study/compare.py"))}),
+        ]);
+    }
     json!(manifest)
 }
 
@@ -329,7 +359,7 @@ fn environment(fixture: &str) -> Value {
         "qlib_commit":QLIB_COMMIT, "requirements_sha256":policy::hash(REQUIREMENTS.as_bytes()),
         "requirements_text":REQUIREMENTS, "declared_versions":runtime_versions(),
         "version_evidence_at_definition":"declared_only_no_worker_started",
-        "execution_version_policy":if fixture == "portfolio_v1" {"not_reported_by_existing_ledger_worker"} else {"require_exact_actual_ic_worker_versions_if_invoked"},
+        "execution_version_policy":if is_portfolio(fixture) {"not_reported_by_existing_ledger_worker"} else {"require_exact_actual_ic_worker_versions_if_invoked"},
         "worker_sources":files.into_iter().map(|(path, bytes)| json!({"path":path,"sha256":policy::hash(bytes)})).collect::<Vec<_>>(),
         "limitations":["Dependency source/binary content and host image are not attested.",
             "The existing portfolio ledger worker reports no runtime versions; its dependencies remain declared only.",
@@ -351,6 +381,10 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
     ensure!(
         (1..=10).contains(&budget_units),
         "invalid synthetic invocation budget"
+    );
+    ensure!(
+        research_portfolio_study::arm(fixture).is_none() || budget_units == 1,
+        "fixed study arm permits exactly one invocation unit"
     );
     let recipe = recipe(fixture)?;
     let inputs = recipe.inputs();
@@ -374,7 +408,7 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
     request["candidate"] = json!({"id":fixture,"hypothesis":question});
     request["profile"]["market"] = json!("OTHER");
     request["profile"]["universe"] = json!("EMBEDDED_SYNTHETIC_FIXTURE_ONLY");
-    request["profile"]["strategy"] = json!(if fixture == "portfolio_v1" {
+    request["profile"]["strategy"] = json!(if is_portfolio(fixture) {
         "portfolio_long_only"
     } else {
         "factor_long_only"
@@ -400,6 +434,31 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
     )
 }
 
+/// Attach an owner-scoped study context already authenticated by the caller.
+/// This helper cannot create a study, assign an owner, or authorize execution.
+pub(crate) fn bind_study_instance(definition: &mut Value, digest: &str) -> Result<()> {
+    let fixture = definition["fixture"].as_str().context("invalid_input")?;
+    ensure!(
+        research_portfolio_study::arm(fixture).is_some()
+            && digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "invalid_input"
+    );
+    let admission = definition["execution_admission"]
+        .as_object_mut()
+        .context("integrity_failed")?;
+    ensure!(
+        admission
+            .get("study_instance_sha256")
+            .is_none_or(|existing| existing == digest),
+        "study_instance_conflict"
+    );
+    admission.insert("study_instance_sha256".into(), json!(digest));
+    Ok(())
+}
+
 /// Execute only the current binary's exact embedded recipe, never archived arbitrary data.
 /// The caller must enforce identity, approval, budget reservation and attempt persistence.
 pub fn execute(frozen: &Value) -> Result<Value> {
@@ -416,7 +475,13 @@ pub fn execute(frozen: &Value) -> Result<Value> {
     let budget = frozen["budget_units"]
         .as_u64()
         .context("missing research budget")?;
-    let current = definition(question, fixture, budget)?;
+    let mut current = definition(question, fixture, budget)?;
+    if research_portfolio_study::arm(fixture).is_some() {
+        let digest = frozen["execution_admission"]["study_instance_sha256"]
+            .as_str()
+            .context("study instance binding required")?;
+        bind_study_instance(&mut current, digest)?;
+    }
     ensure!(
         *frozen == current,
         "frozen research definition drift or corruption"
@@ -427,7 +492,9 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         .iter()
         .map(|doc| doc.content.as_bytes())
         .collect();
-    let receipt = if fixture == "weighted_difference_v1" {
+    let receipt = if let Some(arm) = research_portfolio_study::arm(fixture) {
+        research_portfolio_study::evaluate(arm)?
+    } else if fixture == "weighted_difference_v1" {
         research_weighted_difference::evaluate()?
     } else if fixture == "portfolio_v1" {
         let rosters = bytes[1..4]
@@ -445,7 +512,7 @@ pub fn execute(frozen: &Value) -> Result<Value> {
             && receipt["deployment_permitted"] == false,
         "unexpected calculator receipt"
     );
-    if receipt["status"] == "computed" && fixture != "portfolio_v1" {
+    if receipt["status"] == "computed" && !is_portfolio(fixture) {
         let versions = &receipt["calculation"]["runtime"];
         ensure!(
             *versions == current["environment"]["declared_versions"],
@@ -504,7 +571,11 @@ mod tests {
             derived,
             [("pit_ic_late_v1", "query"), ("pit_ic_late_v1", "scores")]
         );
-        let generated: Vec<_> = entries.last().unwrap()["documents"]
+        let weighted = entries
+            .iter()
+            .find(|entry| entry["fixture"] == "weighted_difference_v1")
+            .unwrap();
+        let generated: Vec<_> = weighted["documents"]
             .as_array()
             .unwrap()
             .iter()
@@ -512,6 +583,26 @@ mod tests {
             .map(|doc| doc["slot"].as_str().unwrap())
             .collect();
         assert_eq!(generated, ["query", "scores", "formula", "lineage"]);
+        for fixture in [
+            "portfolio_study_baseline_v1",
+            "portfolio_study_candidate_v1",
+        ] {
+            let entry = entries
+                .iter()
+                .find(|entry| entry["fixture"] == fixture)
+                .unwrap();
+            let references: Vec<_> = entry["documents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|doc| doc["materialization"] == "embedded_generated_reference")
+                .map(|doc| doc["slot"].as_str().unwrap())
+                .collect();
+            assert_eq!(
+                references,
+                ["query", "roster1", "roster2", "roster3", "scores", "quotes"]
+            );
+        }
     }
 
     #[test]

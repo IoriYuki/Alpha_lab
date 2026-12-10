@@ -1,5 +1,7 @@
 //! Read-only comparison of two immutable, owner-scoped historical attempts.
 //! Comparability covers named synthetic software outputs, never investment performance.
+mod paired;
+
 use crate::{policy, research_fixtures, research_runs};
 use anyhow::{ensure, Context, Result};
 use rusqlite::Connection;
@@ -36,6 +38,7 @@ struct Attempt {
     selected: Value,
     query: Option<Value>,
     inputs_known: bool,
+    history: Value,
 }
 impl Attempt {
     fn result(&self) -> &Value {
@@ -45,7 +48,7 @@ impl Attempt {
         self.definition["fixture"].as_str()
     }
     fn portfolio(&self) -> bool {
-        self.fixture() == Some("portfolio_v1")
+        self.fixture().is_some_and(research_fixtures::is_portfolio)
     }
     fn succeeded(&self) -> bool {
         self.selected["status"] == "succeeded" && self.result()["status"] == "computed"
@@ -133,6 +136,7 @@ fn load(db: &Connection, owner: &str, reference: &AttemptRef) -> Result<Attempt>
         selected,
         query,
         inputs_known,
+        history: run,
     })
 }
 
@@ -581,7 +585,11 @@ pub(crate) fn compare(db: &Connection, owner: &str, body: &[u8]) -> Result<Value
     let transaction = db.unchecked_transaction()?;
     let left = load(&transaction, owner, &request.left)?;
     let right = load(&transaction, owner, &request.right)?;
-    let result = project(left, right);
+    let result = if paired::is_arm(left.fixture()) || paired::is_arm(right.fixture()) {
+        paired::project(left, right)
+    } else {
+        project(left, right)
+    };
     transaction.commit()?;
     Ok(result)
 }

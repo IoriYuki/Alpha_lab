@@ -286,14 +286,24 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
     async def test_weighted_original_formula_and_v2_audit_over_stdio(self):
         await self.check_rust_assignment("weighted_difference_v1", "succeeded")
 
+    @unittest.skipUnless(os.environ.get("ALPHALAB_REAL_AUDIT_TEST") == "1", "run explicitly with the built Rust backend")
+    async def test_study_frozen_plan_and_same_engine_audit_over_stdio(self):
+        for arm in ("baseline","candidate"):
+            with self.subTest(arm=arm):
+                await self.check_rust_assignment("portfolio_study_"+arm+"_v1", "succeeded")
+
     async def check_rust_assignment(self, fixture, expected):
         with rust_audit() as (port, token, audit_token, research):
             def owner_call(method, path, body=None):
                 return rust_call(port, token, method, path, body, "mcp-author")
 
             runs = "/v1/workspace/research/runs"
+            is_study = fixture.startswith("portfolio_study_")
+            key = "stdio-audited"
+            if is_study:
+                key += "." + ("baseline" if fixture == "portfolio_study_baseline_v1" else "candidate")
             status, run = owner_call("POST", runs, {
-                "idempotency_key": "stdio-audited", "question": "Verify archived late source clocks",
+                "idempotency_key": key, "question": "Verify archived synthetic evidence",
                 "fixture": fixture, "budget_units": 1,
             })
             self.assertEqual(status, 201)
@@ -325,6 +335,11 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(docs[2]["content"], assignment["evidence"]["definition"]["inputs"]["documents"][2]["content"])
                 if fixture == "pit_ic_late_v1":
                     self.assertNotEqual(docs[2]["sha256"], docs[2]["embedded_source_sha256"])
+                elif is_study:
+                    self.assertEqual([doc["slot"] for doc in docs],
+                                     ["query","roster1","roster2","roster3","scores","quotes","plan","observations"])
+                    self.assertEqual(json.loads(docs[6]["content"])["budget"]["max_retries"],0)
+                    self.assertEqual(docs[7]["sha256"],json.loads(docs[6]["content"])["observations_sha256"])
                 else:
                     self.assertEqual([doc["slot"] for doc in docs],
                                      ["query","roster","scores","prices","raw_signals","base_query","formula","lineage"])
@@ -343,6 +358,9 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(checks["late_evidence_status"], "matched")
                     self.assertEqual(checks["late_score_clock"], "blocked")
                     self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v1")
+                elif is_study:
+                    self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v1")
+                    self.assertEqual(metrics["method"],"controlled_recomputation_same_engine")
                 else:
                     self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v2")
                     self.assertEqual(metrics["method"],"independent_weighted_difference_pit_oracle")

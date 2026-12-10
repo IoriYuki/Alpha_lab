@@ -163,7 +163,8 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(value["research_validated"],False)
             self.assertIs(value["deployment_permitted"],False)
             datasets = {dataset["fixture"]:dataset for dataset in value["datasets"]}
-            self.assertEqual(set(datasets),{"pit_ic_v1","pit_ic_late_v1","portfolio_v1","weighted_difference_v1"})
+            self.assertEqual(set(datasets),{"pit_ic_v1","pit_ic_late_v1","portfolio_v1","weighted_difference_v1",
+                                           "portfolio_study_baseline_v1","portfolio_study_candidate_v1"})
             for dataset in datasets.values():
                 self.assertEqual(dataset["real_data_rights"],"not_assessed")
                 self.assertIsNone(dataset["real_data_coverage"])
@@ -200,6 +201,17 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(doc["materialization"],expected)
                 self.assertEqual(doc["source_sha256"],doc["fixture_document_sha256"])
                 self.assertEqual(doc["source_bytes"],doc["fixture_document_bytes"])
+            for arm in ("baseline","candidate"):
+                study = datasets["portfolio_study_"+arm+"_v1"]
+                self.assertEqual([doc["slot"] for doc in study["documents"]],
+                                 ["query","roster1","roster2","roster3","scores","quotes","plan","observations"])
+                self.assertEqual(study["derivation"]["arm"],arm)
+                self.assertEqual(study["derivation"]["budget_units_per_attempt"],1)
+                self.assertEqual(study["derivation"]["study_budget"]["max_replay_invocations"],2)
+                for doc in study["documents"]:
+                    expected = "embedded_original" if doc["slot"] in ("plan","observations") else "embedded_generated_reference"
+                    self.assertEqual(doc["materialization"],expected)
+                    self.assertEqual(doc["source_sha256"],doc["fixture_document_sha256"])
             for args in ({"path":"/etc/passwd"},{"fixture":"pit_ic_v1"},{"input":{}},{"limit":1}):
                 await self.rejected(session,"list_datasets",args)
             self.assertEqual(self.unwrap(await session.call_tool("list_datasets",{})),value)
@@ -259,6 +271,45 @@ class ResearchReadToolsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("PRIVATE_FOREIGN",str(error))
         self.assertEqual(self.fixture.ledger(),before)
         self.assertEqual([self.h.get(run["run_id"],owner=history.OWNER) for run in (successful,late,portfolio,pending)],original)
+
+    async def test_study_originals_instance_and_arm_bindings_fail_closed(self):
+        self.fixture.start()
+        run = self.fixture.completed("portfolio_study_baseline_v1","read-schema.baseline","Frozen study read boundaries")
+        self.h.stop()
+        changed = []
+        for change in ("missing_original", "wrong_arm_source", "instance", "result_arm", "plan", "transformation"):
+            value = copy.deepcopy(run)
+            documents = value["definition"]["inputs"]["documents"]
+            if change == "missing_original":
+                documents.pop()
+            elif change == "wrong_arm_source":
+                documents[0]["source"] = "examples/research/portfolio-study/query.candidate.generated.json"
+            elif change == "instance":
+                value["definition"]["execution_admission"].pop("study_instance_sha256")
+            elif change == "result_arm":
+                value["result"]["bindings"]["score_field"] = "baseline_plus_fixed_overlay"
+                value["attempts"][0]["result"] = copy.deepcopy(value["result"])
+            elif change == "plan":
+                plan = json.loads(documents[6]["content"])
+                plan["observations_sha256"] = "0" * 64
+                raw = json.dumps(plan,separators=(",",":"),sort_keys=True).encode()
+                documents[6].update(content=raw.decode(),bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
+                                    embedded_source_sha256=hashlib.sha256(raw).hexdigest())
+                value["definition"]["inputs"]["sha256"] = hashlib.sha256(
+                    json.dumps(documents,separators=(",",":"),sort_keys=True).encode()).hexdigest()
+            else:
+                value["definition"]["recipe"]["manifest"]["transformation"]["arm"] = "candidate"
+            changed.append(value)
+        responses = iter([(200,value) for value in changed] + [(200,run)])
+        with transport.endpoint(lambda *_:next(responses)) as (origin,calls):
+            async with self.client(origin=origin,token=TOKEN) as session:
+                for _ in changed:
+                    error = await self.rejected(session,"get_backtest_results",{"run_id":run["run_id"],"attempt":1})
+                    self.assertNotIn(TOKEN,str(error))
+                value = self.unwrap(await session.call_tool("get_backtest_results",{"run_id":run["run_id"],"attempt":1}))
+                self.assertEqual(value["definition"]["plan"]["budget"]["max_retries"],0)
+                self.assertEqual(value["result"]["bindings"],run["result"]["bindings"])
+            self.assertEqual(len(calls),len(changed)+1)
 
     async def test_weighted_formula_sources_and_result_bindings_fail_closed(self):
         self.fixture.start()

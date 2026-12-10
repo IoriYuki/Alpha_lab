@@ -42,6 +42,23 @@ WEIGHTED_SOURCE_PATHS = {
     "formula": "examples/research/factor-recipe/formula.generated.json",
     "lineage": "examples/research/factor-recipe/lineage.generated.json",
 }
+PORTFOLIO_STUDY_ARMS = {
+    "portfolio_study_baseline_v1": "baseline",
+    "portfolio_study_candidate_v1": "candidate",
+}
+PORTFOLIO_FIXTURES = {"portfolio_v1", *PORTFOLIO_STUDY_ARMS}
+
+
+def portfolio_study_source_paths(fixture: str) -> dict[str, str]:
+    directory = "examples/research/portfolio-study/"
+    return {
+        "query": directory + "query." + PORTFOLIO_STUDY_ARMS[fixture] + ".generated.json",
+        **{slot: directory + slot + ".generated.json" for slot in
+           ("roster1", "roster2", "roster3", "scores", "quotes")},
+        "plan": directory + "plan.synthetic.json",
+        "observations": directory + "observations.synthetic.json",
+    }
+
 MAX_QUERY_BYTES = 65_536
 MAX_INPUT_BYTES = 512 * 1024
 MAX_STDOUT_BYTES = 4 * 1024 * 1024
@@ -146,7 +163,8 @@ CatalogId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 CatalogTimestamp = Annotated[str, Field(max_length=64)]
 RunId = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{32}$")]
 AuditDigest = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{64}$")]
-RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1"]
+RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1",
+                     "portfolio_study_baseline_v1", "portfolio_study_candidate_v1"]
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
 ReadAttempt = Annotated[int, Strict(), Field(ge=1, le=30)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
@@ -243,9 +261,22 @@ class WeightedParameters(CatalogProjection):
     right_weight: Annotated[int, Strict(), Field(ge=1, le=1)]
 
 
+class StudyBudget(CatalogProjection):
+    max_replay_invocations: Annotated[int, Strict(), Field(ge=2, le=2)]
+    max_retries: Annotated[int, Strict(), Field(ge=0, le=0)]
+    max_model_calls: Annotated[int, Strict(), Field(ge=0, le=0)]
+    max_paid_api_cost_usd: Annotated[int, Strict(), Field(ge=0, le=0)]
+
+
+class StudySplitEvidence(CatalogProjection):
+    clock_source: Literal["declared_synthetic_clocks"]
+    historical_preregistration_verified: Literal[False]
+    independently_sealed_holdout_verified: Literal[False]
+
+
 class DatasetDocument(CatalogProjection):
-    slot: Literal["query", "roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals", "base_query", "formula", "lineage"]
-    source: Annotated[str, Field(pattern=r"^examples/research/(?:(?:pit-ic|portfolio)/(?:query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic|factor-recipe/(?:raw-signals\.synthetic|(?:query|scores|formula|lineage)\.generated))\.json$")]
+    slot: Literal["query", "roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals", "base_query", "formula", "lineage", "plan", "observations"]
+    source: Annotated[str, Field(pattern=r"^examples/research/(?:(?:pit-ic|portfolio)/(?:query|roster|roster1|roster2|roster3|scores|prices|quotes)\.synthetic|factor-recipe/(?:raw-signals\.synthetic|(?:query|scores|formula|lineage)\.generated)|portfolio-study/(?:(?:plan|observations)\.synthetic|(?:query\.(?:baseline|candidate)|roster[123]|scores|quotes)\.generated))\.json$")]
     source_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
     source_sha256: CatalogHash
     fixture_document_bytes: Annotated[int, Field(ge=1, le=MAX_INPUT_BYTES)]
@@ -284,11 +315,32 @@ class WeightedDatasetDerivation(CatalogProjection):
     budget_units_per_attempt: Annotated[int, Strict(), Field(ge=1, le=1)]
 
 
+class StudyDatasetDerivation(CatalogProjection):
+    version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    kind: Literal["fixed_portfolio_study_arm"]
+    study_version: Literal["fixed-synthetic-portfolio-overlay-v1"]
+    arm: Literal["baseline", "candidate"]
+    score_field: Literal["baseline", "baseline_plus_fixed_overlay"]
+    plan_slot: Literal["plan"]
+    observations_slot: Literal["observations"]
+    plan_sha256: CatalogHash
+    observations_sha256: CatalogHash
+    preparer_source: Literal["integrations/portfolio_study/compare.py"]
+    preparer_source_sha256: CatalogHash
+    generated_slots: Annotated[list[Literal["query", "roster1", "roster2", "roster3", "scores", "quotes"]], Field(min_length=6, max_length=6)]
+    generation_policy: Literal["fixed_prepare_references_verified_against_pinned_originals"]
+    replay_policy: Literal["one_selected_arm_only_no_other_arm_or_retry"]
+    budget_units_per_attempt: Annotated[int, Strict(), Field(ge=1, le=1)]
+    arm_limit_units: Annotated[int, Strict(), Field(ge=1, le=1)]
+    study_budget: StudyBudget
+    split_evidence: StudySplitEvidence
+
+
 class DatasetMetadata(CatalogProjection):
     fixture: RunFixture
     kind: Literal["registered_synthetic_fixture"]
     documents: Annotated[list[DatasetDocument], Field(min_length=4, max_length=8)]
-    derivation: DatasetDerivation | WeightedDatasetDerivation | None
+    derivation: DatasetDerivation | WeightedDatasetDerivation | StudyDatasetDerivation | None
     coverage: Annotated[str, Field(min_length=1, max_length=1024)]
     real_data_rights: Literal["not_assessed"]
     real_data_coverage: None
@@ -297,7 +349,7 @@ class DatasetMetadata(CatalogProjection):
 class DatasetCatalog(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["registered_synthetic_dataset_metadata"]
-    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=4)]
+    datasets: Annotated[list[DatasetMetadata], Field(min_length=3, max_length=6)]
     real_data_catalog: Literal[False]
     synthetic_only: Literal[True]
     research_validated: Literal[False]
@@ -371,15 +423,92 @@ class WeightedQuery(CatalogProjection):
     evaluation_utc_s: Annotated[int, Field(ge=0, le=253402300799)]
 
 
+StudyTime = Annotated[int, Strict(), Field(ge=0, le=253402300799)]
+StudyInteger = Annotated[int, Strict(), Field(ge=0, le=9007199254740991)]
+
+
+class StudySchedule(CatalogProjection):
+    score_period_end_utc_s: StudyTime
+    decision_utc_s: StudyTime
+    execution_utc_s: StudyTime
+
+
+class StudyQueryPeriod(StudySchedule):
+    roster_sha256: CatalogHash
+
+
+class StudyDevelopment(CatalogProjection):
+    from_utc_s: StudyTime
+    until_utc_s: StudyTime
+    score_period_ends_utc_s: Annotated[list[StudyTime], Field(min_length=1, max_length=8)]
+
+
+class StudyHoldout(CatalogProjection):
+    from_utc_s: StudyTime
+    until_utc_s: StudyTime
+    periods: Annotated[list[StudySchedule], Field(min_length=3, max_length=3)]
+    liquidation_utc_s: StudyTime
+
+
+class StudySelection(CatalogProjection):
+    top_k: Annotated[int, Strict(), Field(ge=1, le=4)]
+    baseline_score: Literal["baseline"]
+    candidate_score: Literal["baseline_plus_fixed_overlay"]
+    candidate_overlay_weight: Annotated[int, Strict(), Field(ge=1, le=1)]
+    engine_ranking: Literal["score_descending_then_instrument_ascending"]
+
+
+class StudyAccount(CatalogProjection):
+    initial_cash_minor: Annotated[int, Strict(), Field(ge=1, le=9007199254740991)]
+    lot_size: Annotated[int, Strict(), Field(ge=1, le=9007199254740991)]
+    lots: Annotated[int, Strict(), Field(ge=1, le=9007199254740991)]
+    buy_fee_bps: Annotated[int, Strict(), Field(ge=0, le=10000)]
+    sell_fee_bps: Annotated[int, Strict(), Field(ge=0, le=10000)]
+    minimum_fee_minor: StudyInteger
+
+
+class StudyPlan(CatalogProjection):
+    schema_version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    mode: Literal["synthetic_portfolio_marginal_study"]
+    plan_id: Literal["fixed-synthetic-portfolio-overlay-v1"]
+    observations_sha256: CatalogHash
+    development: StudyDevelopment
+    rules_frozen_utc_s: StudyTime
+    holdout: StudyHoldout
+    members: Annotated[list[Annotated[str, Field(pattern=r"^STUDY_SYNTHETIC_[A-Z0-9_]{1,32}$")]], Field(min_length=2, max_length=8)]
+    selection: StudySelection
+    account: StudyAccount
+    budget: StudyBudget
+    declared_scope: Literal["predeclared_synthetic_holdout_no_fit_or_parameter_search"]
+    primary_endpoint: Literal["candidate_net_pnl_minus_baseline_net_pnl"]
+
+
+class StudyQuery(StudyAccount):
+    schema_version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    mode: Literal["synthetic_portfolio_replay"]
+    universe_id: Literal["SYNTHETIC_PORTFOLIO_STUDY_UNIVERSE"]
+    roster_source_id: Literal["SYNTHETIC_PORTFOLIO_STUDY_ROSTER"]
+    score_source_id: Literal["SYNTHETIC_PORTFOLIO_STUDY_SCORES"]
+    score_snapshot_sha256: CatalogHash
+    quote_source_id: Literal["SYNTHETIC_PORTFOLIO_STUDY_QUOTES"]
+    quote_snapshot_sha256: CatalogHash
+    score_field: Literal["baseline", "baseline_plus_fixed_overlay"]
+    top_k: Annotated[int, Strict(), Field(ge=1, le=4)]
+    periods: Annotated[list[StudyQueryPeriod], Field(min_length=3, max_length=3)]
+    liquidation_utc_s: StudyTime
+    rule_from_utc_s: StudyTime
+    rule_until_utc_s: StudyTime
+
+
 class FactorHistoryDocument(CatalogProjection):
-    slot: Literal["roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals"]
+    slot: Literal["roster", "roster1", "roster2", "roster3", "scores", "prices", "quotes", "raw_signals", "plan", "observations"]
     sha256: CatalogHash
 
 
 class FactorHistoryData(CatalogProjection):
     version: Literal["verified-non-query-documents-v1"]
     sha256: CatalogHash
-    documents: Annotated[list[FactorHistoryDocument], Field(min_length=3, max_length=5)]
+    documents: Annotated[list[FactorHistoryDocument], Field(min_length=3, max_length=7)]
 
 
 class WeightedHistoryData(CatalogProjection):
@@ -475,6 +604,97 @@ class HistoryComparison(CatalogProjection):
     benchmark_comparison: None
     annualized_metrics: None
     out_of_sample_metrics: None
+    limitations: Annotated[list[HistoryReason], Field(max_length=16)]
+    synthetic_only: Literal[True]
+    research_validated: Literal[False]
+    deployment_permitted: Literal[False]
+
+
+class StudyPairCheck(CatalogProjection):
+    id: HistoryLabel
+    status: Literal["matched", "mismatch", "blocked"]
+    reason: HistoryReason
+
+
+class StudyArmUsage(CatalogProjection):
+    run_id: RunId
+    selected_attempt: ReadAttempt
+    attempt_count: Annotated[int, Strict(), Field(ge=0, le=30)]
+    spent_units: RunUsage
+    reserved_units: RunUsage
+    active_attempt: ReadAttempt | None
+
+
+class StudyPairUsage(CatalogProjection):
+    scope: Literal["selected_study_instance_all_attempts"]
+    baseline: StudyArmUsage | None
+    candidate: StudyArmUsage | None
+    replay_invocations: StudyInteger | None
+    retries: StudyInteger | None
+    max_replay_invocations: Annotated[int, Strict(), Field(ge=2, le=2)]
+    max_retries: Annotated[int, Strict(), Field(ge=0, le=0)]
+
+
+class StudyArmMetrics(CatalogProjection):
+    net_pnl_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
+    gross_pnl_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
+    fees_minor: StudyInteger
+    ending_cash_minor: StudyInteger
+    net_return: Annotated[float, Field(allow_inf_nan=False)]
+    gross_return: Annotated[float, Field(allow_inf_nan=False)]
+    max_drawdown: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+    gross_traded_notional_minor: StudyInteger
+    gross_turnover_of_initial_cash: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    worker_sha256: CatalogHash
+
+
+class StudyPairArm(CatalogProjection):
+    attempt: ComparedAttempt
+    metrics: StudyArmMetrics
+
+
+class StudyPairArms(CatalogProjection):
+    baseline: StudyPairArm
+    candidate: StudyPairArm
+
+
+class StudyContribution(CatalogProjection):
+    orientation: Literal["candidate_minus_baseline"]
+    scope: Literal["paired_holdout_account_path_with_fixed_overlay_and_common_execution_costs"]
+    net_pnl_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
+    gross_pnl_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
+    fees_minor: Annotated[int, Strict(), Field(ge=-9007199254740991, le=9007199254740991)]
+    net_return: Annotated[float, Field(allow_inf_nan=False)]
+    max_drawdown: Annotated[float, Field(allow_inf_nan=False)]
+    gross_turnover_of_initial_cash: Annotated[float, Field(allow_inf_nan=False)]
+
+
+class StudyPairResult(CatalogProjection):
+    arms: StudyPairArms
+    contribution: StudyContribution
+    drawdown_observations: Literal["initial_cash_then_period_execution_marks_then_final_liquidation_cash"]
+    engine_evidence: Literal["same_ledger_verified_worker_source_sha256"]
+    runtime_dependency_hashes_verified: Literal[False]
+    uncertainty: None
+
+
+class StudyPairComparison(CatalogProjection):
+    schema_version: Annotated[int, Strict(), Field(ge=1, le=1)]
+    scope: Literal["synthetic_paired_portfolio_comparison"]
+    comparison_version: Literal["fixed-paired-portfolio-study-v1"]
+    status: Literal["comparable", "not_comparable"]
+    left: ComparedAttempt
+    right: ComparedAttempt
+    study_instance_sha256: CatalogHash | None
+    plan_sha256: CatalogHash | None
+    observations_sha256: CatalogHash | None
+    checks: Annotated[list[StudyPairCheck], Field(min_length=1, max_length=48)]
+    usage: StudyPairUsage
+    comparison: StudyPairResult | None
+    net_improved: bool | None
+    after_cost_reversal: bool | None
+    split_evidence: StudySplitEvidence
+    ranking: None
     limitations: Annotated[list[HistoryReason], Field(max_length=16)]
     synthetic_only: Literal[True]
     research_validated: Literal[False]
@@ -1463,13 +1683,78 @@ def _weighted_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any
     return checked, formula, query
 
 
+def study_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Check the two frozen arms without executing the preparation or replay."""
+    try:
+        paths = portfolio_study_source_paths(definition.fixture)
+        documents = definition.inputs.get("documents")
+        if not isinstance(documents, list) or len(documents) != len(paths):
+            raise run_schema_error()
+        checked, bodies, total = [], {}, 0
+        for (slot, source), item in zip(paths.items(), documents, strict=True):
+            doc = AuditDocument.model_validate(item)
+            raw = doc.content.encode("utf-8")
+            total += len(raw)
+            if (doc.slot != slot or doc.source != source or len(raw) != doc.bytes
+                    or utf8_sha256(raw) != doc.sha256 or doc.sha256 != doc.embedded_source_sha256
+                    or total > MAX_AUDIT_ARCHIVE_BYTES):
+                raise run_schema_error()
+            checked.append(doc.model_dump())
+            bodies[slot] = archive_json(doc.content)
+        if canonical_metadata_sha256(documents) != definition.inputs.get("sha256"):
+            raise run_schema_error()
+        by_slot = {doc["slot"]: doc for doc in checked}
+        plan = StudyPlan.model_validate(bodies["plan"]).model_dump()
+        query = StudyQuery.model_validate(bodies["query"]).model_dump()
+        field = "baseline" if PORTFOLIO_STUDY_ARMS[definition.fixture] == "baseline" else "baseline_plus_fixed_overlay"
+        if (plan["observations_sha256"] != by_slot["observations"]["sha256"]
+                or query["score_field"] != field or query["top_k"] != plan["selection"]["top_k"]
+                or query["liquidation_utc_s"] != plan["holdout"]["liquidation_utc_s"]
+                or query["rule_from_utc_s"] != plan["rules_frozen_utc_s"]
+                or query["rule_until_utc_s"] != plan["holdout"]["until_utc_s"]
+                or any(query[key] != item for key, item in plan["account"].items())
+                or not (plan["development"]["from_utc_s"] < plan["development"]["until_utc_s"]
+                        <= plan["rules_frozen_utc_s"] < plan["holdout"]["from_utc_s"] < plan["holdout"]["until_utc_s"])
+                or plan["members"] != sorted(set(plan["members"]))):
+            raise run_schema_error()
+        for slot, mode, source in (
+            ("scores", "synthetic_asof", query["score_source_id"]),
+            ("quotes", "synthetic_asof", query["quote_source_id"]),
+            *(("roster" + str(index), "synthetic_full_roster", query["roster_source_id"]) for index in range(1,4)),
+            ("observations", "synthetic_portfolio_study_observations", None),
+        ):
+            body = bodies[slot]
+            if (not isinstance(body, dict) or type(body.get("schema_version")) is not int
+                    or body.get("schema_version") != 1 or body.get("mode") != mode
+                    or (source is not None and body.get("source_id") != source)):
+                raise run_schema_error()
+        if (query["score_snapshot_sha256"] != by_slot["scores"]["sha256"]
+                or query["quote_snapshot_sha256"] != by_slot["quotes"]["sha256"]):
+            raise run_schema_error()
+        for index, (period, declared) in enumerate(zip(query["periods"], plan["holdout"]["periods"], strict=True), 1):
+            if ({key: item for key, item in period.items() if key != "roster_sha256"} != declared
+                    or period["roster_sha256"] != by_slot["roster" + str(index)]["sha256"]):
+                raise run_schema_error()
+        transformation = StudyDatasetDerivation.model_validate(definition.recipe.get("manifest", {}).get("transformation"))
+        if (transformation.arm != PORTFOLIO_STUDY_ARMS[definition.fixture]
+                or transformation.score_field != field
+                or transformation.generated_slots != list(paths)[:6]
+                or transformation.plan_sha256 != by_slot["plan"]["sha256"]
+                or transformation.observations_sha256 != by_slot["observations"]["sha256"]
+                or transformation.study_budget.model_dump() != plan["budget"]):
+            raise run_schema_error()
+        return checked, plan, query
+    except (ValidationError, ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+        raise run_schema_error() from None
+
+
 def project_run_calculation(value: Any, fixture: RunFixture, status: str,
                             definition: ResearchDefinition | None = None) -> Any:
     if value is None:
         if status in ("succeeded", "blocked"):
             raise run_schema_error()
         return None
-    scope = "synthetic_portfolio_replay" if fixture == "portfolio_v1" else "synthetic_pit_ic"
+    scope = "synthetic_portfolio_replay" if fixture in PORTFOLIO_FIXTURES else "synthetic_pit_ic"
     expected_status = "computed" if status == "succeeded" else "blocked"
     result = result_fields(
         value, "schema_version", "scope", "policy_version", "provenance", "status",
@@ -1498,9 +1783,21 @@ def project_run_calculation(value: Any, fixture: RunFixture, status: str,
                 or value.get("query_sha256") != documents[0]["sha256"]):
             raise run_schema_error()
         result["bindings"] = bindings
+    elif fixture in PORTFOLIO_STUDY_ARMS:
+        if definition is None:
+            raise run_schema_error()
+        documents, _, bindings = study_inputs(definition)
+        try:
+            observed_bindings = StudyQuery.model_validate(value.get("bindings")).model_dump()
+        except ValidationError:
+            raise run_schema_error() from None
+        if (observed_bindings != bindings or value.get("query_sha256") != documents[0]["sha256"]
+                or value.get("policy_version") != "synthetic-fixed-lots-top-k-v1"):
+            raise run_schema_error()
+        result["bindings"] = bindings
     if status == "blocked":
         result["block"] = result_fields(value.get("block"), "stage", "reason", "instrument", "period", "tick_utc_s")
-    elif fixture == "portfolio_v1":
+    elif fixture in PORTFOLIO_FIXTURES:
         result["result"] = result_fields(
             value.get("result"), "ending_cash_minor", "total_fees_minor", "gross_pnl_minor",
             "net_pnl_minor", "gross_return", "net_return", "max_drawdown", "ledger_verified",
@@ -1553,6 +1850,16 @@ def project_run_definition(definition: ResearchDefinition) -> dict[str, Any]:
     if definition.fixture == "weighted_difference_v1":
         documents, formula, bindings = weighted_inputs(definition)
         output["formula"] = formula
+        output["input_bindings"] = bindings
+        output["inputs"]["documents"] = [{key: item for key, item in doc.items() if key != "content"}
+                                          for doc in documents]
+    elif definition.fixture in PORTFOLIO_STUDY_ARMS:
+        documents, plan, bindings = study_inputs(definition)
+        instance = definition.execution_admission.get("study_instance_sha256")
+        if type(instance) is not str or not HEX_DIGEST.fullmatch(instance) or definition.budget_units != 1:
+            raise run_schema_error()
+        output["execution_admission"]["study_instance_sha256"] = instance
+        output["plan"] = plan
         output["input_bindings"] = bindings
         output["inputs"]["documents"] = [{key: item for key, item in doc.items() if key != "content"}
                                           for doc in documents]
@@ -1659,7 +1966,7 @@ def history_schema_error() -> LoopbackError:
     return LoopbackError("Synthetic research history returned an unexpected or unbound response.")
 
 
-def validate_factor_identity(identity: FactorHistoryIdentity, original: dict[str, Any]) -> None:
+def validate_factor_identity(identity: FactorHistoryIdentity, original: dict[str, Any], fixture: str | None = None) -> None:
     data = identity.data_version
     documents = [item.model_dump() for item in data.documents]
     slots = [item.slot for item in data.documents]
@@ -1668,11 +1975,20 @@ def validate_factor_identity(identity: FactorHistoryIdentity, original: dict[str
     if weighted:
         validate_weighted_ast(factor["ast"])
         factor["parameters"] = identity.parameters.model_dump()
+    study_slots = ["observations", "plan", "quotes", "roster1", "roster2", "roster3", "scores"]
+    study = slots == study_slots
+    if study:
+        expected_field = {"portfolio_study_baseline_v1": "baseline", "portfolio_study_candidate_v1": "baseline_plus_fixed_overlay"}.get(fixture)
+        if (weighted or identity.factor_ast.source_id != "SYNTHETIC_PORTFOLIO_STUDY_SCORES"
+                or identity.factor_ast.field not in ("baseline", "baseline_plus_fixed_overlay")
+                or (expected_field is not None and identity.factor_ast.field != expected_field)):
+            raise history_schema_error()
     if (
         not audit_wire_flags(original)
         or (weighted and slots != ["prices", "raw_signals", "roster"])
-        or (not weighted and (slots not in (["prices", "roster", "scores"], ["quotes", "roster1", "roster2", "roster3", "scores"])
+        or (not weighted and (slots not in (["prices", "roster", "scores"], ["quotes", "roster1", "roster2", "roster3", "scores"], study_slots)
                               or data.documents[-1].sha256 != identity.score_snapshot_sha256))
+        or (fixture is not None and (fixture in PORTFOLIO_STUDY_ARMS) != study)
         or canonical_metadata_sha256({"version": data.version, "documents": documents}) != data.sha256
         or canonical_metadata_sha256(factor) != identity.factor_sha256
     ):
@@ -1707,7 +2023,7 @@ def project_factor_history(request: dict[str, Any], value: Any) -> dict[str, Any
         or value["matching"]["automatic_reuse"] is not False
     ):
         raise history_schema_error()
-    validate_factor_identity(page.identity, value["identity"])
+    validate_factor_identity(page.identity, value["identity"], anchor.get("fixture"))
     if (page.matching.level != page.identity.matching_level
             or page.matching.formula_status != page.identity.formula_status
             or ("fixture" in anchor and (anchor["fixture"] == "weighted_difference_v1")
@@ -1715,7 +2031,7 @@ def project_factor_history(request: dict[str, Any], value: Any) -> dict[str, Any
         raise history_schema_error()
     for row, raw in zip(page.matches, value["matches"], strict=True):
         identity = row.factor_identity
-        validate_factor_identity(identity, raw["factor_identity"])
+        validate_factor_identity(identity, raw["factor_identity"], row.fixture)
         same_data = identity.data_version.sha256 == page.identity.data_version.sha256
         reasons = ["same_source_qualified_formula_and_parameters" if isinstance(identity, WeightedFactorHistoryIdentity)
                    else "same_source_qualified_factor", "same_data_version" if same_data else "different_data_version"]
@@ -1781,7 +2097,11 @@ def project_history_receipt(operation: str, request: dict[str, Any], value: Any)
             return project_history_search(request, value)
         if operation == "factor-history":
             return project_factor_history(request, value)
+        if isinstance(value, dict) and value.get("scope") == "synthetic_paired_portfolio_comparison":
+            return project_study_comparison(request, value)
         comparison = HistoryComparison.model_validate(value)
+        if comparison.left.fixture in PORTFOLIO_STUDY_ARMS or comparison.right.fixture in PORTFOLIO_STUDY_ARMS:
+            raise history_schema_error()
         if not audit_wire_flags(value):
             raise history_schema_error()
         for side in ("left", "right"):
@@ -1821,6 +2141,71 @@ def project_history_receipt(operation: str, request: dict[str, Any], value: Any)
         return comparison.model_dump()
     except (ValidationError, TypeError, ValueError, RecursionError, OverflowError):
         raise history_schema_error() from None
+
+
+def project_study_comparison(request: dict[str, Any], value: Any) -> dict[str, Any]:
+    pair = StudyPairComparison.model_validate(value)
+    required_checks = [
+        "opposite_fixed_arms", "registered_originals", "study_instance", "study_question",
+        "shared_plan_and_observations", "common_query", "frozen_code", "execution_policy",
+        "declared_environment", "study_budget", "completed_attempts", "receipt_bindings",
+        "ledger_accounting", "worker_identity",
+    ]
+    if (not audit_wire_flags(value) or [check.id for check in pair.checks] != required_checks
+            or not any(side.fixture in PORTFOLIO_STUDY_ARMS for side in (pair.left, pair.right))):
+        raise history_schema_error()
+    for name in ("left", "right"):
+        side = getattr(pair, name)
+        if (side.run_id != request[name]["run_id"] or side.attempt != request[name]["attempt"]
+                or (side.attempt_status in ("succeeded", "blocked")) != (side.result_sha256 is not None)):
+            raise history_schema_error()
+    if pair.status == "not_comparable":
+        if (pair.comparison is not None or pair.net_improved is not None or pair.after_cost_reversal is not None
+                or all(check.status == "matched" for check in pair.checks)):
+            raise history_schema_error()
+        return pair.model_dump()
+    if (pair.comparison is None or pair.study_instance_sha256 is None or pair.plan_sha256 is None
+            or pair.observations_sha256 is None or any(check.status != "matched" for check in pair.checks)
+            or pair.usage.replay_invocations != 2 or pair.usage.retries != 0
+            or pair.left.run_id == pair.right.run_id
+            or {pair.left.fixture, pair.right.fixture} != set(PORTFOLIO_STUDY_ARMS)):
+        raise history_schema_error()
+    selected = {PORTFOLIO_STUDY_ARMS[side.fixture]: side for side in (pair.left, pair.right)}
+    metrics = {}
+    capitals = []
+    for name in ("baseline", "candidate"):
+        arm = getattr(pair.comparison.arms, name)
+        usage = getattr(pair.usage, name)
+        if (arm.attempt != selected[name] or arm.attempt.attempt != 1 or arm.attempt.attempt_status != "succeeded"
+                or usage is None or usage.run_id != arm.attempt.run_id or usage.selected_attempt != 1
+                or usage.attempt_count != 1 or usage.spent_units != 1 or usage.reserved_units != 0
+                or usage.active_attempt is not None):
+            raise history_schema_error()
+        m = arm.metrics
+        capital = m.ending_cash_minor - m.net_pnl_minor
+        if (capital <= 0 or m.gross_pnl_minor - m.fees_minor != m.net_pnl_minor
+                or not math.isclose(m.net_return, m.net_pnl_minor / capital, rel_tol=1e-12, abs_tol=1e-12)
+                or not math.isclose(m.gross_return, m.gross_pnl_minor / capital, rel_tol=1e-12, abs_tol=1e-12)
+                or not math.isclose(m.gross_turnover_of_initial_cash, m.gross_traded_notional_minor / capital,
+                                    rel_tol=1e-12, abs_tol=1e-12)):
+            raise history_schema_error()
+        capitals.append(capital)
+        metrics[name] = m
+    baseline, candidate = metrics["baseline"], metrics["candidate"]
+    if capitals[0] != capitals[1] or baseline.worker_sha256 != candidate.worker_sha256:
+        raise history_schema_error()
+    contribution = pair.comparison.contribution
+    for field in ("net_pnl_minor", "gross_pnl_minor", "fees_minor"):
+        if getattr(contribution, field) != getattr(candidate, field) - getattr(baseline, field):
+            raise history_schema_error()
+    for field in ("net_return", "max_drawdown", "gross_turnover_of_initial_cash"):
+        if not math.isclose(getattr(contribution, field), getattr(candidate, field) - getattr(baseline, field),
+                            rel_tol=1e-12, abs_tol=1e-12):
+            raise history_schema_error()
+    if (pair.net_improved is not (contribution.net_pnl_minor > 0)
+            or pair.after_cost_reversal is not (contribution.gross_pnl_minor > 0 and contribution.net_pnl_minor < 0)):
+        raise history_schema_error()
+    return pair.model_dump()
 
 
 def audit_schema_error() -> LoopbackError:
@@ -1878,6 +2263,9 @@ def check_audit_archives(evidence: AuditEvidence, wire: dict[str, Any]) -> None:
 
 
 def project_audit_documents(definition: AuditDefinition) -> list[dict[str, Any]]:
+    if definition.fixture in PORTFOLIO_STUDY_ARMS:
+        documents, _, _ = study_inputs(definition)
+        return [{key: item for key, item in doc.items() if key != "source"} for doc in documents]
     if definition.fixture == "weighted_difference_v1":
         documents, _, _ = weighted_inputs(definition)
         return [{key: item for key, item in doc.items() if key != "source"} for doc in documents]
@@ -1981,6 +2369,8 @@ def project_audit_receipt(
                                                 else "research-audit-metrics-v1")
                 or (definition.fixture == "weighted_difference_v1"
                     and metrics.method not in ("none", "independent_weighted_difference_pit_oracle"))
+                or (definition.fixture in PORTFOLIO_STUDY_ARMS
+                    and metrics.method not in ("none", "controlled_recomputation_same_engine"))
             ):
                 raise audit_schema_error()
             checked_output = checked.model_dump(exclude={"metrics"})
@@ -2041,7 +2431,8 @@ async def registered_datasets(binary: Path) -> CallToolResult:
                 or [item.fixture for item in parsed.datasets].count("weighted_difference_v1") > 1
                 or {item.fixture for item in parsed.datasets} not in (
                     {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1"},
-                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"})
+                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"},
+                    {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1", *PORTFOLIO_STUDY_ARMS})
                 or len({item.fixture for item in parsed.datasets}) != len(parsed.datasets)):
             raise ReplayError("The dataset registry returned an invalid scope.")
         for item in parsed.datasets:
@@ -2050,6 +2441,17 @@ async def registered_datasets(binary: Path) -> CallToolResult:
                 if (not isinstance(item.derivation, WeightedDatasetDerivation)
                         or item.derivation.generated_slots != ["query", "scores", "formula", "lineage"]):
                     raise ReplayError("The dataset registry returned inconsistent formula metadata.")
+            elif item.fixture in PORTFOLIO_STUDY_ARMS:
+                paths = portfolio_study_source_paths(item.fixture)
+                if (not isinstance(item.derivation, StudyDatasetDerivation)
+                        or item.derivation.generated_slots != list(paths)[:6]
+                        or item.derivation.arm != PORTFOLIO_STUDY_ARMS[item.fixture]
+                        or item.derivation.score_field != ("baseline" if item.derivation.arm == "baseline" else "baseline_plus_fixed_overlay")):
+                    raise ReplayError("The dataset registry returned inconsistent study metadata.")
+                by_slot = {doc.slot: doc for doc in item.documents}
+                if (item.derivation.plan_sha256 != by_slot["plan"].fixture_document_sha256
+                        or item.derivation.observations_sha256 != by_slot["observations"].fixture_document_sha256):
+                    raise ReplayError("The dataset registry returned an unbound study source.")
             else:
                 directory = "portfolio" if item.fixture == "portfolio_v1" else "pit-ic"
                 slots = ["query", "roster1", "roster2", "roster3", "scores", "quotes"] if directory == "portfolio" else ["query", "roster", "scores", "prices"]
@@ -2064,6 +2466,8 @@ async def registered_datasets(binary: Path) -> CallToolResult:
                 if item.fixture == "pit_ic_late_v1" and doc.slot in ("query", "scores"):
                     expected_materialization = "derived_in_memory"
                 elif item.fixture == "weighted_difference_v1" and doc.slot in ("query", "scores", "formula", "lineage"):
+                    expected_materialization = "embedded_generated_reference"
+                elif item.fixture in PORTFOLIO_STUDY_ARMS and doc.slot not in ("plan", "observations"):
                     expected_materialization = "embedded_generated_reference"
                 if doc.source != paths[doc.slot] or doc.materialization != expected_materialization:
                     raise ReplayError("The dataset registry returned an unbound document slot.")

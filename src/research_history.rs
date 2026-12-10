@@ -1,5 +1,5 @@
 //! Owner-scoped retrieval over immutable terminal attempts, never semantic search.
-use crate::{policy, research_runs, research_service, workspace};
+use crate::{policy, research_portfolio_study, research_runs, research_service, workspace};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
@@ -183,6 +183,7 @@ pub(super) fn project_record(run: &Value, candidate: &Candidate) -> Result<Value
             Some("approval_expired")=>"Approval expired before successful publication; consult work_units for whether execution had started.",
             Some("lease_expired")=>"The execution lease expired; no successful result was published.",
             Some("worker_build_mismatch")=>"The frozen worker build differs from the running service; this queued attempt was closed before execution without spending its reserved unit.",
+            _ if research_portfolio_study::arm_name(fixture).is_some()=>"The fixed synthetic study arm failed. Its sole attempt remains available for review.",
             _=>"The fixed synthetic worker failed; this attempt remains visible even after a later retry.",
         }
     };
@@ -455,6 +456,81 @@ pub(super) fn scan_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn study_arm_filters_preserve_the_four_existing_recipe_histories() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&research_runs::cancellation_schema())
+            .unwrap();
+        let question = "Common portfolio-study context";
+        let fixtures = [
+            "pit_ic_v1",
+            "pit_ic_late_v1",
+            "portfolio_v1",
+            "weighted_difference_v1",
+            "portfolio_study_baseline_v1",
+            "portfolio_study_candidate_v1",
+        ];
+        for fixture in fixtures {
+            let (id, status) = if let Some(arm) = research_portfolio_study::arm_name(fixture) {
+                (
+                    cancelled_arm(&mut db, "owner", question, fixture, arm),
+                    "cancelled",
+                )
+            } else {
+                (failed(&db, "owner", question, fixture), "failed")
+            };
+            let filtered = find(&db, "owner", json!({"fixture":fixture,"status":status}));
+            assert_eq!(filtered["matches"].as_array().unwrap().len(), 1);
+            assert_eq!(filtered["matches"][0]["run_id"], id);
+            assert_eq!(filtered["matches"][0]["fixture"], fixture);
+        }
+        cancelled_arm(
+            &mut db,
+            "other",
+            question,
+            "portfolio_study_candidate_v1",
+            "candidate",
+        );
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let previous = db.total_changes();
+        let all = find(
+            &db,
+            "owner",
+            json!({"query":"Common portfolio-study context"}),
+        );
+        assert_eq!(
+            all["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["fixture"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            fixtures.into_iter().rev().collect::<Vec<_>>()
+        );
+        assert_eq!(db.total_changes(), previous);
+    }
+
+    fn cancelled_arm(
+        db: &mut Connection,
+        owner: &str,
+        question: &str,
+        fixture: &str,
+        arm: &str,
+    ) -> String {
+        let run = research_runs::submit(
+            db,
+            owner,
+            &json!({"idempotency_key":format!("history-study.{arm}"),
+                "question":question,"fixture":fixture,"budget_units":1}),
+        )
+        .unwrap();
+        let id = run["run_id"].as_str().unwrap();
+        let digest = run["definition_sha256"].as_str().unwrap();
+        research_runs::approve(db, owner, id, digest).unwrap();
+        research_runs::cancel(db, owner, id, digest, 1).unwrap();
+        id.to_owned()
+    }
+
     #[test]
     fn registered_weighted_recipe_coexists_with_old_terminal_history() {
         let db = database();

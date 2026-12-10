@@ -279,6 +279,9 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
             pending = seed_run(port, token, OWNER, "pending", question)
             weighted = seed_run(port, token, OWNER, "history-weighted", "Fixed generated expression", "weighted_difference_v1", approve=True)
             self.assertEqual(weighted["status"], "succeeded")
+            study = {arm:seed_run(port,token,OWNER,"history-study."+arm,"Fixed paired portfolio study",
+                                  "portfolio_study_"+arm+"_v1",approve=True) for arm in ("baseline","candidate")}
+            self.assertTrue(all(run["status"] == "succeeded" for run in study.values()))
             self.assertEqual((first["status"], second["status"], blocked["status"], foreign["status"], pending["status"]),
                              ("succeeded", "succeeded", "blocked", "succeeded", "awaiting_approval"))
             database = research / "runs.sqlite3"
@@ -288,6 +291,28 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                 return {"run_id": run["run_id"], "attempt": 1}
 
             async with client(origin, grant, True) as session:
+                study_identities = []
+                for arm in ("baseline","candidate"):
+                    page = await session.call_tool("search_factor_history",{"anchor":{"fixture":"portfolio_study_"+arm+"_v1"}})
+                    self.assertFalse(page.isError,page.content)
+                    identity = page.structuredContent["identity"]
+                    self.assertEqual(identity["formula_status"],"upstream_generation_unknown")
+                    self.assertEqual([doc["slot"] for doc in identity["data_version"]["documents"]],
+                                     ["observations","plan","quotes","roster1","roster2","roster3","scores"])
+                    self.assertEqual([row["run_id"] for row in page.structuredContent["matches"]],[study[arm]["run_id"]])
+                    study_identities.append(identity)
+                self.assertNotEqual(study_identities[0]["factor_sha256"],study_identities[1]["factor_sha256"])
+                self.assertEqual(study_identities[0]["data_version"],study_identities[1]["data_version"])
+                paired_request = {"left":selection(study["baseline"]),"right":selection(study["candidate"])}
+                paired = await session.call_tool("compare_factors",paired_request)
+                self.assertFalse(paired.isError,paired.content)
+                self.assertEqual(paired.structuredContent["scope"],"synthetic_paired_portfolio_comparison")
+                self.assertEqual(paired.structuredContent["status"],"comparable")
+                self.assertEqual(paired.structuredContent["comparison"]["contribution"]["net_pnl_minor"],-10)
+                same_arm = await session.call_tool("compare_factors",{"left":selection(study["baseline"]),"right":selection(study["baseline"])})
+                self.assertFalse(same_arm.isError,same_arm.content)
+                self.assertEqual(same_arm.structuredContent["status"],"not_comparable")
+                self.assertIsNone(same_arm.structuredContent["comparison"])
                 formula_page = await session.call_tool("search_factor_history", {"anchor":{"fixture":"weighted_difference_v1"}})
                 self.assertFalse(formula_page.isError,formula_page.content)
                 identity = formula_page.structuredContent["identity"]
@@ -391,6 +416,34 @@ class HistoryMcpTests(unittest.IsolatedAsyncioTestCase):
                         self.assertTrue(refused.isError)
                         self.assertIsNone(refused.structuredContent)
                 self.assertEqual(len(calls), 4)
+            corrupt_pairs = []
+            for kind in ("delta","checks","budget","missing_hash","effect","arm","status"):
+                corrupted = deepcopy(paired.structuredContent)
+                if kind == "delta":
+                    corrupted["comparison"]["contribution"]["net_pnl_minor"] = 0
+                elif kind == "checks":
+                    corrupted["checks"].pop()
+                elif kind == "budget":
+                    corrupted["usage"]["baseline"]["spent_units"] = 0
+                elif kind == "missing_hash":
+                    corrupted["plan_sha256"] = None
+                elif kind == "effect":
+                    corrupted["net_improved"] = True
+                elif kind == "arm":
+                    corrupted["comparison"]["arms"]["baseline"]["attempt"] = corrupted["comparison"]["arms"]["candidate"]["attempt"]
+                else:
+                    corrupted["status"] = "not_comparable"
+                corrupt_pairs.append(corrupted)
+            pair_replies = iter(corrupt_pairs + [paired.structuredContent])
+            with mock_history(lambda *_:(200,next(pair_replies))) as (origin,calls):
+                async with client(origin,TOKEN,True) as projected:
+                    for _ in corrupt_pairs:
+                        refused = await projected.call_tool("compare_factors",paired_request)
+                        self.assertTrue(refused.isError)
+                        self.assertIsNone(refused.structuredContent)
+                    accepted = await projected.call_tool("compare_factors",paired_request)
+                    self.assertFalse(accepted.isError,accepted.content)
+                    self.assertEqual(accepted.structuredContent,paired.structuredContent)
             self.assertEqual(frozen, hashlib.sha256(database.read_bytes()).digest())
 
 

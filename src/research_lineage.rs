@@ -150,8 +150,62 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn study_anchors_preserve_each_score_field_and_the_shared_data_version() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&research_runs::cancellation_schema())
+            .unwrap();
+        let old_id = cancelled(&mut db, "portfolio_v1");
+        let baseline_id = cancelled(&mut db, "portfolio_study_baseline_v1");
+        let candidate_id = cancelled(&mut db, "portfolio_study_candidate_v1");
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let before = db.total_changes();
+        let get = |fixture| {
+            let body = json!({"anchor":{"fixture":fixture},"match_on":"factor_and_data"});
+            search(&db, "owner", policy::canonical(&body).as_bytes()).unwrap()
+        };
+        let baseline = get("portfolio_study_baseline_v1");
+        let candidate = get("portfolio_study_candidate_v1");
+        let portfolio = get("portfolio_v1");
+        for (result, id) in [
+            (&baseline, baseline_id),
+            (&candidate, candidate_id),
+            (&portfolio, old_id),
+        ] {
+            assert_eq!(result["matches"].as_array().unwrap().len(), 1);
+            assert_eq!(result["matches"][0]["run_id"], id);
+            assert_eq!(result["matches"][0]["same_data_version"], true);
+            assert_eq!(
+                result["matching"]["formula_status"],
+                "upstream_generation_unknown"
+            );
+            assert_eq!(result["matching"]["level"], "source_qualified_score_input");
+        }
+        assert_eq!(baseline["identity"]["factor_ast"]["field"], "baseline");
+        assert_eq!(
+            candidate["identity"]["factor_ast"]["field"],
+            "baseline_plus_fixed_overlay"
+        );
+        assert_ne!(
+            baseline["identity"]["factor_sha256"],
+            candidate["identity"]["factor_sha256"]
+        );
+        assert_eq!(
+            baseline["identity"]["data_version"],
+            candidate["identity"]["data_version"]
+        );
+        assert_ne!(
+            baseline["identity"]["data_version"],
+            portfolio["identity"]["data_version"]
+        );
+        assert_eq!(db.total_changes(), before);
+    }
+
     fn cancelled(db: &mut Connection, fixture: &str) -> String {
-        let run=research_runs::submit(db,"owner",&json!({"idempotency_key":fixture,"question":"Same display name","fixture":fixture,"budget_units":1})).unwrap();
+        let key = crate::research_portfolio_study::arm_name(fixture)
+            .map(|arm| format!("lineage-study.{arm}"))
+            .unwrap_or_else(|| fixture.to_owned());
+        let run=research_runs::submit(db,"owner",&json!({"idempotency_key":key,"question":"Same display name","fixture":fixture,"budget_units":1})).unwrap();
         let id = run["run_id"].as_str().unwrap();
         let sha = run["definition_sha256"].as_str().unwrap();
         research_runs::approve(db, "owner", id, sha).unwrap();

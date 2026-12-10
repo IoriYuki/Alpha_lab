@@ -2,12 +2,22 @@
 use crate::{policy, research_fixtures};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const FACTOR_VERSION: &str = "source-qualified-input-field-v1";
 const DATA_VERSION: &str = "verified-non-query-documents-v1";
 const FORMULA_VERSION: &str = "weighted-raw-difference-v1";
 const FORMULA_DATA_VERSION: &str = "weighted-difference-original-data-v1";
+const STUDY_SLOTS: [&str; 8] = [
+    "observations",
+    "plan",
+    "query",
+    "quotes",
+    "roster1",
+    "roster2",
+    "roster3",
+    "scores",
+];
 
 fn name(value: &Value) -> Result<&str> {
     let text = value.as_str().context("integrity_failed")?;
@@ -46,6 +56,7 @@ fn checked_documents(definition: &Value) -> Result<BTreeMap<String, (&str, &str)
     }
     Ok(indexed)
 }
+
 fn from_checked_inputs(definition: &Value) -> Result<Value> {
     let documents = checked_documents(definition)?;
     let (query_raw, _) = documents.get("query").context("integrity_failed")?;
@@ -56,10 +67,15 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
         serde_json::from_str(scores_raw).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
     let source = name(&query["score_source_id"])?;
     let field = name(&query["score_field"])?;
-    let mode = match definition["fixture"].as_str() {
-        Some("pit_ic_v1" | "pit_ic_late_v1" | "weighted_difference_v1") => "synthetic_pit_ic",
-        Some("portfolio_v1") => "synthetic_portfolio_replay",
-        _ => anyhow::bail!("integrity_failed"),
+    let fixture = name(&definition["fixture"])?;
+    ensure!(
+        research_fixtures::FIXTURES.contains(&fixture),
+        "integrity_failed"
+    );
+    let mode = if research_fixtures::is_portfolio(fixture) {
+        "synthetic_portfolio_replay"
+    } else {
+        "synthetic_pit_ic"
     };
     ensure!(
         query["schema_version"] == 1
@@ -71,13 +87,47 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
         "integrity_failed"
     );
     let records = scores["records"].as_array().context("integrity_failed")?;
-    ensure!(
-        !records.is_empty()
-            && records.len() <= 1000
-            && records.iter().all(|r| r["key"]["field"] == field),
-        "integrity_failed"
-    );
-    if definition["fixture"] == "weighted_difference_v1" {
+    ensure!((1..=1000).contains(&records.len()), "integrity_failed");
+    let study_field = match fixture {
+        "portfolio_study_baseline_v1" => Some(("baseline_score", "baseline")),
+        "portfolio_study_candidate_v1" => Some(("candidate_score", "baseline_plus_fixed_overlay")),
+        _ => None,
+    };
+    if let Some((plan_field, expected_field)) = study_field {
+        ensure!(
+            field == expected_field
+                && source == "SYNTHETIC_PORTFOLIO_STUDY_SCORES"
+                && documents.keys().map(String::as_str).eq(STUDY_SLOTS),
+            "integrity_failed"
+        );
+        let (plan_raw, _) = documents.get("plan").context("integrity_failed")?;
+        let (_, observations_sha) = documents.get("observations").context("integrity_failed")?;
+        let plan: Value =
+            serde_json::from_str(plan_raw).map_err(|_| anyhow::anyhow!("integrity_failed"))?;
+        let fields = records
+            .iter()
+            .map(|record| name(&record["key"]["field"]))
+            .collect::<Result<BTreeSet<_>>>()?;
+        ensure!(
+            plan["schema_version"] == 1
+                && plan["mode"] == "synthetic_portfolio_marginal_study"
+                && plan["observations_sha256"] == *observations_sha
+                && plan["selection"][plan_field] == field
+                && fields
+                    == BTreeSet::from([
+                        "baseline",
+                        "candidate_overlay",
+                        "baseline_plus_fixed_overlay"
+                    ]),
+            "integrity_failed"
+        );
+    } else {
+        ensure!(
+            records.iter().all(|row| row["key"]["field"] == field),
+            "integrity_failed"
+        );
+    }
+    if fixture == "weighted_difference_v1" {
         let formula: Value =
             serde_json::from_str(documents.get("formula").context("integrity_failed")?.0)?;
         let raw: Value =
@@ -121,22 +171,33 @@ fn from_checked_inputs(definition: &Value) -> Result<Value> {
     }
     let ast = json!({"op":"input_field","source_id":source,"field":field});
     let factor_sha = policy::digest(&json!({"version":FACTOR_VERSION,"ast":ast}));
-    // BTreeMap fixes lexical slot order. Query contains evaluation/protocol choices,
-    // not a data snapshot: it is deliberately excluded from this data-only digest.
+    // BTreeMap fixes lexical slot order. The arm-specific query is excluded; shared
+    // study plan and observation originals remain part of the study data version.
     let data_documents = documents
         .iter()
         .filter(|(slot, _)| slot.as_str() != "query")
         .map(|(slot, (_, sha))| json!({"slot":slot,"sha256":sha}))
         .collect::<Vec<_>>();
     let data_sha = policy::digest(&json!({"version":DATA_VERSION,"documents":data_documents}));
+    let (factor_basis, data_basis) = if study_field.is_some() {
+        (
+            "SHA-256 of canonical JSON {version, ast}: the selected source-qualified study score field. See the pinned plan and observations for the declared synthetic rule; this identity does not verify an upstream formula.",
+            "SHA-256 of canonical JSON {version, documents}: exact study plan, observations, and shared score, quote and roster bytes sorted by slot; the arm query is excluded.",
+        )
+    } else {
+        (
+            "SHA-256 of canonical JSON {version, ast}: a source-qualified stored input field, not its unknown generating economic formula.",
+            "SHA-256 of canonical JSON {version, documents}: exact non-query original byte hashes, sorted by slot; query/protocol choices are excluded.",
+        )
+    };
     Ok(
         json!({"schema_version":1,"scope":"synthetic_input_factor_identity","canonicalization_version":FACTOR_VERSION,
         "factor_sha256":factor_sha,"factor_ast":ast,"matching_level":"source_qualified_score_input","formula_status":"upstream_generation_unknown",
         "data_version":{"version":DATA_VERSION,"sha256":data_sha,"documents":data_documents},
         "score_snapshot_sha256":scores_sha,
         "fingerprint_basis":{
-            "factor_sha256":"SHA-256 of canonical JSON {version, ast}: a source-qualified stored input field, not its unknown generating economic formula.",
-            "data_version_sha256":"SHA-256 of canonical JSON {version, documents}: exact non-query original byte hashes, sorted by slot; query/protocol choices are excluded.",
+            "factor_sha256":factor_basis,
+            "data_version_sha256":data_basis,
             "score_snapshot_sha256":"SHA-256 of the exact archived scores UTF-8 bytes; availability clocks and all score records participate."},
         "synthetic_only":true,"research_validated":false,"deployment_permitted":false}),
     )
@@ -160,6 +221,59 @@ pub(crate) fn for_fixture(fixture: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn study_arms_distinguish_score_fields_with_all_shared_originals_bound() {
+        let baseline = for_fixture("portfolio_study_baseline_v1").unwrap();
+        let candidate = for_fixture("portfolio_study_candidate_v1").unwrap();
+        assert_ne!(baseline["factor_sha256"], candidate["factor_sha256"]);
+        assert_eq!(baseline["data_version"], candidate["data_version"]);
+        assert_eq!(
+            baseline["score_snapshot_sha256"],
+            candidate["score_snapshot_sha256"]
+        );
+        for (fixture, field, identity) in [
+            ("portfolio_study_baseline_v1", "baseline", baseline),
+            (
+                "portfolio_study_candidate_v1",
+                "baseline_plus_fixed_overlay",
+                candidate,
+            ),
+        ] {
+            assert_eq!(
+                identity["factor_ast"],
+                json!({"op":"input_field","source_id":"SYNTHETIC_PORTFOLIO_STUDY_SCORES","field":field})
+            );
+            assert_eq!(identity["formula_status"], "upstream_generation_unknown");
+            assert_eq!(identity["matching_level"], "source_qualified_score_input");
+            assert!(identity.get("parameters").is_none());
+            let mut frozen = definition(fixture);
+            assert_eq!(super::identity(&frozen).unwrap(), identity);
+            let documents = checked_documents(&frozen).unwrap();
+            let want = STUDY_SLOTS
+                .iter()
+                .filter(|slot| **slot != "query")
+                .map(|slot| json!({"slot":slot,"sha256":documents[*slot].1}))
+                .collect::<Vec<_>>();
+            assert_eq!(identity["data_version"]["documents"], json!(want));
+            assert_eq!(
+                identity["data_version"]["sha256"],
+                policy::digest(&json!({"version":DATA_VERSION,"documents":want}))
+            );
+            let plan = documents["plan"].0.to_owned() + "\n";
+            replace_document(&mut frozen, "plan", plan);
+            assert_ne!(
+                from_checked_inputs(&frozen).unwrap()["data_version"]["sha256"],
+                identity["data_version"]["sha256"]
+            );
+            assert!(super::identity(&frozen).is_err());
+        }
+        let mut swapped = definition("portfolio_study_baseline_v1");
+        let mut query = document(&swapped, "query");
+        query["score_field"] = json!("baseline_plus_fixed_overlay");
+        replace_document(&mut swapped, "query", policy::canonical(&query));
+        assert!(from_checked_inputs(&swapped).is_err());
+    }
+
     #[test]
     fn weighted_expression_identity_binds_parameters_and_only_original_data() {
         let identity = for_fixture("weighted_difference_v1").unwrap();

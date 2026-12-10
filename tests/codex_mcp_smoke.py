@@ -13,13 +13,15 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = {"research_pit_ic", "research_portfolio_replay"}
 CATALOG_TOOLS = {"search_factors", "get_factor", "get_replay_evidence"}
+STUDY_FIXTURES = {"portfolio_study_baseline_v1", "portfolio_study_candidate_v1"}
 
 
 async def verify(profile, project, options):
     catalog_fixture, run_key = options.catalog_fixture, options.run_fixture
     audit_fixture, baseline = options.audit_fixture, options.baseline
     history_fixture, reads_fixture = options.history_fixture, options.reads_fixture
-    use_runs = bool(run_key or history_fixture or reads_fixture or options.plan)
+    use_history = bool(history_fixture or options.study_pair)
+    use_runs = bool(run_key or use_history or reads_fixture or options.plan)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if catalog_fixture:
         for name in ("CATALOG_URL", "CATALOG_READER_TOKEN"):
@@ -32,7 +34,7 @@ async def verify(profile, project, options):
             env[name] = os.environ[name]
     if baseline:
         env["ALPHALAB_BASELINE_TOOLS"] = "1"
-    if history_fixture:
+    if use_history:
         env["ALPHALAB_RESEARCH_HISTORY_TOOLS"] = "1"
     if reads_fixture:
         env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
@@ -93,7 +95,7 @@ async def verify(profile, project, options):
             expected.add("cancel_run")
         if reads_fixture:
             expected |= {"list_datasets", "check_data_admission", "get_backtest_results"}
-        if history_fixture:
+        if use_history:
             expected |= {"search_research", "compare_factors", "search_factor_history"}
         if audit_fixture:
             expected |= {"get_audit_evidence", "verify_research_attempt"}
@@ -109,6 +111,17 @@ async def verify(profile, project, options):
             if response.get("isError"):
                 raise RuntimeError(f"{tool} returned an MCP error")
             return response["structuredContent"]
+
+        if options.study_pair:
+            base_id, candidate_id = options.study_pair
+            pair = await call("compare_factors", {
+                "left": {"run_id": base_id, "attempt": 1},
+                "right": {"run_id": candidate_id, "attempt": 1},
+            })
+            assert pair["scope"] == "synthetic_paired_portfolio_comparison" and pair["status"] == "comparable"
+            assert pair["research_validated"] is False and pair["deployment_permitted"] is False
+            print(json.dumps({"tools": sorted(expected), "study_pair": pair}))
+            return
 
         receipts = {}
         for tool in sorted(TOOLS):
@@ -133,8 +146,12 @@ async def verify(profile, project, options):
             assert replay["evidence"]["factor_ref"] == ref and replay["evidence"]["day"] == day
         run_summary = {}
         if run_key:
-            question = ("Recover the synthetic portfolio calculation." if options.recipe == "portfolio_v1"
-                        else "Recover the fixed weighted-difference factor and its IC.")
+            if options.recipe in STUDY_FIXTURES:
+                question = "Measure the fixed portfolio overlay after fees."
+            elif options.recipe == "portfolio_v1":
+                question = "Recover the synthetic portfolio calculation."
+            else:
+                question = "Recover the fixed weighted-difference factor and its IC."
             submitted = await call("submit_research", {
                 "idempotency_key": run_key, "question": question,
                 "fixture": options.recipe, "budget_units": 1,
@@ -172,7 +189,7 @@ async def verify(profile, project, options):
             attempt = int(attempt_text)
             catalog = await call("list_datasets", {})
             datasets = {item["fixture"]: item for item in catalog["datasets"]}
-            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"}
+            assert set(datasets) == {"pit_ic_v1", "pit_ic_late_v1", "portfolio_v1", "weighted_difference_v1"} | STUDY_FIXTURES
             assert catalog["real_data_catalog"] is False
             admission = await call("check_data_admission", {})
             assert admission["contract_status"] == "blocked" and admission["validated"] is False
@@ -255,19 +272,24 @@ def main():
     parser.add_argument("--catalog-fixture", nargs=2, metavar=("KEYWORD", "DAY"),
                         help="Also query an explicitly configured local synthetic catalog")
     parser.add_argument("--run-fixture", metavar="IDEMPOTENCY_KEY", help="Submit/read a synthetic run in the configured isolated service")
-    parser.add_argument("--recipe", choices=("portfolio_v1", "weighted_difference_v1"), default="portfolio_v1",
+    parser.add_argument("--recipe", choices=("portfolio_v1", "weighted_difference_v1", *sorted(STUDY_FIXTURES)), default="portfolio_v1",
                         help="Fixed recipe for --run-fixture or --reads-fixture")
     parser.add_argument("--audit-fixture", nargs=3, metavar=("REVIEW_ID","DEFINITION_SHA","MANIFEST_SHA"),
                         help="Review a preassigned local synthetic attempt through the dedicated reviewer grant")
     parser.add_argument("--baseline", action="store_true", help="Check the pinned offline GitHub component comparison")
     parser.add_argument("--history-fixture", nargs=4, metavar=("QUERY", "RUN_A", "RUN_B", "BLOCKED_RUN"),
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
+    parser.add_argument("--study-pair", nargs=2, metavar=("BASELINE_RUN_ID","CANDIDATE_RUN_ID"),
+                        help="Compare the two archived attempts from one synthetic portfolio study")
     parser.add_argument("--reads-fixture", nargs=2, metavar=("RUN_ID", "ATTEMPT"),
                         help="Check bundled dataset metadata, admission, and an existing owned result for --recipe")
     parser.add_argument("--plan", action="store_true", help="Ask for advice on the known late fixture using the owner grant")
     parser.add_argument("--cancel-draft", nargs=2, metavar=("DISPOSABLE_RUN_ID", "DEFINITION_SHA"),
                         help="Cancel an explicitly supplied disposable synthetic draft using its dedicated grant")
     args = parser.parse_args()
+    if args.study_pair and any((args.catalog_fixture, args.run_fixture, args.audit_fixture, args.baseline,
+                                args.history_fixture, args.reads_fixture, args.plan, args.cancel_draft)):
+        parser.error("--study-pair checks the stored comparison in a separate read-only session")
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
     with tempfile.TemporaryDirectory(prefix="alphalab-codex-mcp-") as tmp:
         profile, project = Path(tmp) / "profile", Path(tmp) / "project"
