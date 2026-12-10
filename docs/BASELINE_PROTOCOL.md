@@ -101,9 +101,13 @@ For the nine fixed AlphaLab recipes, newly sealed attempts also carry
 [measured execution time and CPU](RESEARCH_RUNS.md#measured-resource-use-for-an-attempt).
 These measurements belong to the original run and attempt. A portfolio replay
 and the six-row upstream IC comparison have distinct inputs and scopes.
-Durable per-arm execution of the upstream component comparison, enforcement of
-resource ceilings across a discovery study, and cost per independently
-validated candidate remain open.
+The [durable IC component study](RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
+binds two separately approved attempts to the same six-row panel and component
+plan. Its read-only comparison retains the per-arm budgets, input and attempt
+digests, and measured resource summaries. It can report a missing or failed
+arm before any pairwise result is available. Enforcing resource ceilings
+across a discovery study and measuring cost per independently validated
+candidate remain open.
 
 Report factor redundancy, parameter stability and regime sensitivity as defined secondary
 analyses, with their search history. Do not infer capacity from daily turnover alone or

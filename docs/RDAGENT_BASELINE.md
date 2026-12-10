@@ -116,6 +116,14 @@ require further evidence.
 
 ## Observed synthetic result
 
+To retain separate approvals, results and resource observations for these same
+two component routes, use the [durable component study](RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison).
+The reference arm uses the verified upstream sources embedded in the Rust build.
+The original standalone CLI still verifies the retained files on disk. The
+current arm calls the same Rust IC evaluator as `research-ic`. The
+[acceptance record](evidence/durable-component-study.synthetic.json) includes
+both successful trials and failed attempts, along with their measured usage.
+
 The six fixture observations had SHA-256
 `04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7`.
 The original RD-Agent evaluator returned Jaccard 1. All six index keys matched the

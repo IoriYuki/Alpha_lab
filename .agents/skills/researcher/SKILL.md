@@ -80,4 +80,9 @@ the two manifests. A missing or failed arm leaves the net contribution unknown.
 
 For a registered three-setting factor study, use the same owner, study key and question for the three approved definitions. Retrieve the complete grid with `get_factor_grid`. Cite missing points and unavailable ranges as recorded. Report the single synthetic cross-section and retain all weights. [Grid contract](../../../docs/RESEARCH_RUNS.md)
 
+For the six-row IC component study, submit `<key>.ic_baseline` and
+`<key>.ic_current` under one question and cite the two approved attempts from
+`get_component_comparison`. Report the matching periods, discrepancies or
+missing arm as recorded. [Component contract](../../../docs/RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
+
 For a source-admission question, record both the decision cutoff and the proposed use time. Use the dedicated mode of `check_data_admission` for the bundled synthetic input. Cite both evidence hashes and any blocked gate. Real source use requires proof for the intended dataset, consumer, processing and period. [Source contract](../../../docs/RESEARCH_ASOF.md#source-admission)

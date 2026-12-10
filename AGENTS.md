@@ -113,3 +113,8 @@ For planning and cancellation, keep owner scope, the exact attempt, its authorit
 the difference between a pre-execution cancellation and an interrupted worker.
 
 For the three fixed factor weights, bind each separately approved invocation to the same owner and frozen grid plan. Retain missing and failed points in reports. The descriptive range and exposure correlations concern one synthetic cross-section. [Grid contract](docs/RESEARCH_RUNS.md)
+
+The fixed IC component study uses two owner-approved, one-unit attempts on one
+six-row panel. Keep both original receipts, their measured resources and the
+frozen source pins. Report missing arms explicitly. A match supports component
+agreement on that panel. [Run contract](docs/RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)

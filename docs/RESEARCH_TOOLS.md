@@ -147,6 +147,12 @@ baseline study remain unrun.
 
 A trusted host can expose `get_factor_grid` with `ALPHALAB_RESEARCH_GRID_TOOLS=1` and the existing owner-bound `SYNTHETIC_RUN_URL` / `SYNTHETIC_RUN_TOKEN` grant. The tool reads one study key from the local backend. It returns all three settings, including missing rows, and reports which metrics can be calculated from archived attempts. [Study and approvals](RESEARCH_RUNS.md)
 
+For approved IC component arms, enable `ALPHALAB_COMPONENT_STUDY_TOOLS=1` with
+the owner run grant. `get_component_comparison` reads the archived reference
+and current arms by `study_key`. Their run IDs also work with `get_run_status`.
+The comparison uses the two original attempts and starts no numerical workers.
+[Component study contract](RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
+
 The existing `check_data_admission` accepts the optional `synthetic_source_admission` mode for the bundled source/roster pair, with an explicit decision cutoff and use time. It returns the four source checks and exact evidence references. Omitting `input` retains the draft contract preflight. [Input and evidence](RESEARCH_ASOF.md#source-admission)
 
 `ALPHALAB_BASELINE_PLAN_TOOLS=1` enables the read-only `check_baseline_plan` on a trusted local host. It checks two planned arms against the bundled synthetic source and pinned comparator. The plan check requires no run credential or model call. [Example and scope](BASELINE_PROTOCOL.md#check-the-proposed-arms-before-execution)

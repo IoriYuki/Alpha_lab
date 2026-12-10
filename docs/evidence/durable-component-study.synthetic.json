@@ -1,0 +1,797 @@
+{
+  "schema_version": 1,
+  "scope": "durable_two_arm_synthetic_ic_acceptance",
+  "status": "passed",
+  "recorded_at_utc": "2026-12-10T11:31:59+00:00",
+  "implementation_commit": "404e99f65bd1987562237d7b86633cb47b015d5f",
+  "release_binary_sha256": "5ac6e24505fcc4bccd0867ecfe3d059bea76d4e97290987bd7a9709c5841283a",
+  "synthetic_only": true,
+  "model_turns": 0,
+  "paid_api_cost_usd": 0,
+  "research_validated": false,
+  "deployment_permitted": false,
+  "interpretation": "Three synthetic instruments at each of two decision times. The two paths use Qlib numerical code. The comparison covers fixed component behavior. Full RD-Agent discovery, independent market validation and whole-study resource ceilings remain open.",
+  "build": {
+    "command": "cargo build --release --locked --offline",
+    "log_sha256": "ca2485a6d494a46920186f0e4a2ef1903255425a4d97890194843fd3449e7dd0"
+  },
+  "rust_tests": {
+    "command": "cargo test --locked --offline",
+    "passed": 319,
+    "log_sha256": "dadf06ef871464c3215986d063479b27ed59de019c221115053f454e2b524511"
+  },
+  "python_regression_suites": {
+    "upstream-compat": {
+      "passed": 8,
+      "log_sha256": "3218449f9cf97316e3abc7728a0960889be9f88a503117a8437dfa5985ca6f35"
+    },
+    "metering-cli-tests": {
+      "passed": 3,
+      "log_sha256": "d23eb02250638165a8ed7fb049cb0a34738ff54f1a34bb5693b2a7cc6d735b2b"
+    },
+    "role-inventory": {
+      "passed": 4,
+      "log_sha256": "aa8b7a129faceb01e71db2c7cbca1eac8ca64d3d1ca14699a203e75b9c02c716"
+    },
+    "mcp-wire": {
+      "passed": 1,
+      "log_sha256": "81f360ba8cf627eed754fd6f21bc5e12b46610bebc96fa2e27fc01dccb25596a"
+    },
+    "plan-mcp": {
+      "passed": 3,
+      "log_sha256": "c2292518dd94e25094dfb71c587f2497e2fda97233db343f3cf8198b822a5892"
+    },
+    "component-http-mcp": {
+      "passed": 2,
+      "log_sha256": "f6647b0ef2fc1059e276cf261da50915fa9bc4293316c27b182b2139d584a4c9"
+    },
+    "old-ledger": {
+      "passed": 1,
+      "log_sha256": "ff57b8346a7def938fc1d0f11ec5df6e2ddc7be3b134d896073ec10f93409ab6"
+    }
+  },
+  "unlinked_linux_test_executable": {
+    "passed_tests": [
+      "research_component::tests::definition_is_python_free_and_requires_exact_instance_and_plan",
+      "research_portfolio_study::tests::definitions_and_archive_read_require_no_python_or_project_cwd",
+      "research_portfolio_study::tests::one_selected_arm_invokes_one_qlib_worker",
+      "research_weighted_difference::tests::definition_without_python_or_project_cwd",
+      "fixed_python::tests::wait4_survives_a_non_restarting_signal_in_an_isolated_test_process"
+    ],
+    "log_sha256": "49cf301d666148e4281c0274bba5f60a26573abe42e3468732718944b122d1ca",
+    "context": "Five subprocess tests also ran from an already unlinked executable. The test harness now re-executes /proc/self/exe on Linux."
+  },
+  "local_proxy_contract": {
+    "provenance": "RECONSTRUCTED_FROM_CHAT",
+    "scope": "LOCAL_SYNTHETIC_RUST_TLS_CONTRACT",
+    "passed": true,
+    "checks": [
+      "repeat-demo-six-workers",
+      "actual-rust-http",
+      "reader-operator-separation",
+      "write405",
+      "site-anonymous401-no-upstream",
+      "site-unconfigured503-no-upstream",
+      "trusted-local-tls-fetch",
+      "responsibility-role-v2-snapshot",
+      "legacy-v1-rejected",
+      "development-aliases-rejected",
+      "quant-result",
+      "wrong-reader502",
+      "read-keeps-db-bytes-and-state",
+      "artifact-corruption502",
+      "no-capability-disclosure"
+    ],
+    "hosted_worker_verified": false,
+    "platform_identity_verified": false,
+    "production_D1_accessed": false,
+    "site_deployed": false
+  },
+  "previous_ledger_writer_sha256": "96c233152cd43281f97dcadd1be37ce687e02e0b78ccf0dd2c50baeb3526e65f",
+  "component_read_across_builds": {
+    "writer_sha256": "340971c1fb19fac3f54b99db8c4e4a2cd8d0c3774c45e7299474b5ba7197db46",
+    "reader_sha256": "5ac6e24505fcc4bccd0867ecfe3d059bea76d4e97290987bd7a9709c5841283a",
+    "archived_plan_sha256": "088174c02e94c510ad0c14805dfc26dce5fd6fee40e615bde3613c6f0d839cbe",
+    "comparison_unchanged": true,
+    "both_run_receipts_unchanged": true,
+    "ledger_sha256_before_and_after": "2483b11c71557dbcf5b48f506eaac12fb60f708f0cf0ac6f6ee54c1afdbd4413",
+    "read_without_numerical_worker": true,
+    "status": "matched"
+  },
+  "durable_http_and_mcp": {
+    "binary_sha256": "5ac6e24505fcc4bccd0867ecfe3d059bea76d4e97290987bd7a9709c5841283a",
+    "completed_cases": [
+      "exit_seven_retention_no_retry_and_owner_isolation",
+      "success_offline_identity_and_workerless_restart"
+    ],
+    "deployment_permitted": false,
+    "model_calls": 0,
+    "offline_reference": {
+      "absolute_tolerance": 1e-12,
+      "controlled_baseline_study": "NOT_RUN",
+      "costs": {
+        "data_downloads": 0,
+        "model_calls": 0,
+        "paid_api_cost_usd": 0
+      },
+      "coverage": {
+        "candidate_duplicate_rows": 0,
+        "candidate_rows": 6,
+        "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+        "exact_unique_roster_match": true,
+        "expected_duplicate_rows": 0,
+        "expected_rows": 6,
+        "extra_keys": 0,
+        "missing_keys": 0,
+        "rdagent_index_jaccard": 1.0
+      },
+      "deployment_permitted": false,
+      "executed": {
+        "baseline": "direct extracted upstream qlib.contrib.eva.alpha.calc_ic",
+        "coverage": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+        "current": "AlphaLab Rust research-ic fixed Qlib worker"
+      },
+      "full_rdagent_workflow_executed": false,
+      "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+      "periods": [
+        {
+          "decision_utc_s": 1704153600,
+          "label_end_utc_s": 1704157200,
+          "pearson_ic": {
+            "absolute_difference": 0.0,
+            "baseline": 0.9607689228305228,
+            "current": 0.9607689228305228
+          },
+          "rank_ic": {
+            "absolute_difference": 0.0,
+            "baseline": 1.0,
+            "current": 1.0
+          },
+          "sample_size": 3
+        },
+        {
+          "decision_utc_s": 1704240000,
+          "label_end_utc_s": 1704243600,
+          "pearson_ic": {
+            "absolute_difference": 0.0,
+            "baseline": -1.0,
+            "current": -1.0
+          },
+          "rank_ic": {
+            "absolute_difference": 0.0,
+            "baseline": -1.0,
+            "current": -1.0
+          },
+          "sample_size": 3
+        }
+      ],
+      "provenance": "RECONSTRUCTED_FROM_CHAT",
+      "research_validated": false,
+      "runtime": {
+        "numpy": "2.3.5",
+        "pandas": "2.2.3",
+        "python": "3.12.14",
+        "scipy": "1.17.0"
+      },
+      "schema_version": 1,
+      "scope": "synthetic_rdagent_pinned_qlib_ic_comparison",
+      "source": {
+        "current_qlib_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "current_worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77",
+        "extraction_sha256": "dca21c4396c2053beeb8c4a3d2d95c9980bac12dd815f87b238a611b93a2a908",
+        "input_adapter_sha256": "05d6dbaf3c6cf984b3c098c347c6ebd7dbac01388bad8532431d4bfaca53f177",
+        "license": "MIT",
+        "rdagent_commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+        "rdagent_coverage_extraction_sha256": "b2aeb61cd14edee5996c62808d874d7b3910890362ddef4d2bf79b6af2add00d",
+        "rdagent_qlib_pin": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+        "shared_upstream_blob": true,
+        "upstream_files": [
+          {
+            "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+            "git_blob_sha1": "3b5b206b24fea09a2d64359db0a1de868f4848ad",
+            "repository": "microsoft/RD-Agent",
+            "retained_path": "third_party/rdagent/qlib.Dockerfile",
+            "sha256": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f",
+            "upstream_url": "https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/rdagent/scenarios/qlib/docker/Dockerfile"
+          },
+          {
+            "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+            "git_blob_sha1": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+            "repository": "microsoft/RD-Agent",
+            "retained_path": "third_party/qlib/LICENSE",
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "upstream_url": "https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/LICENSE"
+          },
+          {
+            "commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+            "git_blob_sha1": "c204f48e581c2bde1a9a054203ba45b93ca4c0e0",
+            "repository": "microsoft/RD-Agent",
+            "retained_path": "third_party/rdagent/eva_utils.py",
+            "sha256": "8a8eaa7329c54e1dd89784bca3f94b8d34a96870b54241ab82377791246b5982",
+            "upstream_url": "https://github.com/microsoft/RD-Agent/blob/484776c211e4fbbeef03e0ec00d6bbee7362a4f4/rdagent/components/coder/factor_coder/eva_utils.py"
+          },
+          {
+            "commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+            "git_blob_sha1": "2c2f9ea7e182dcd89ecd3c99a3b9635131397a59",
+            "repository": "microsoft/qlib",
+            "retained_path": "third_party/qlib/qlib/contrib/eva/alpha.py",
+            "sha256": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229",
+            "upstream_url": "https://github.com/microsoft/qlib/blob/2fb9380b342556ddb50a4b24e4fe8655d548b2b8/qlib/contrib/eva/alpha.py"
+          },
+          {
+            "commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+            "git_blob_sha1": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+            "repository": "microsoft/qlib",
+            "retained_path": "third_party/qlib/LICENSE",
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "upstream_url": "https://github.com/microsoft/qlib/blob/2fb9380b342556ddb50a4b24e4fe8655d548b2b8/LICENSE"
+          },
+          {
+            "commit": "8a165037314818e6d6b93dc165841e5582063a74",
+            "git_blob_sha1": "2c2f9ea7e182dcd89ecd3c99a3b9635131397a59",
+            "repository": "microsoft/qlib",
+            "retained_path": "third_party/qlib/qlib/contrib/eva/alpha.py",
+            "sha256": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229",
+            "upstream_url": "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/eva/alpha.py"
+          },
+          {
+            "commit": "8a165037314818e6d6b93dc165841e5582063a74",
+            "git_blob_sha1": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+            "repository": "microsoft/qlib",
+            "retained_path": "third_party/qlib/LICENSE",
+            "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+            "upstream_url": "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/LICENSE"
+          }
+        ]
+      },
+      "status": "matched",
+      "synthetic_only": true
+    },
+    "paid_api_cost_usd": 0,
+    "research_validated": false,
+    "schema_version": 1,
+    "scope": "synthetic_durable_component_acceptance",
+    "status": "passed",
+    "studies": [
+      {
+        "arms": {
+          "baseline": {
+            "attempt": 1,
+            "definition_sha256": "99607d45acc0beab458378c4ea874c251f35aab83abfd4d136085bf0880bc3d6",
+            "manifest_sha256": "c2bd02b1fcdbc7a358525139272e0cd4e5fa8acd9ce09bd402d8691c1c32647b",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "schema_version": 1,
+              "subprocesses": [
+                {
+                  "exit_code": 7,
+                  "reason": null,
+                  "sequence": 1,
+                  "state": "exited",
+                  "system_cpu_us": 0,
+                  "user_cpu_us": 2322,
+                  "wall_ns": 2530899,
+                  "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1"
+                }
+              ],
+              "thread": {
+                "reason": null,
+                "system_cpu_us": 0,
+                "user_cpu_us": 1096
+              },
+              "total_cpu_reason": null,
+              "total_cpu_us": 3418,
+              "wall_ns": 3230584
+            },
+            "result": null,
+            "result_sha256": null,
+            "run_id": "c9477ce122c244ffa930d947a82be7e8",
+            "status": "failed"
+          },
+          "current": {
+            "attempt": 1,
+            "definition_sha256": "feec2057176e0a086b31c722802d6c41a1a5388697c4130bc67bc9439bd05c70",
+            "manifest_sha256": "451a1c880e8da172a18a67522dc569cf8340c39835121c71f2e3e6d30d59e93f",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "schema_version": 1,
+              "subprocesses": [
+                {
+                  "exit_code": 7,
+                  "reason": null,
+                  "sequence": 1,
+                  "state": "exited",
+                  "system_cpu_us": 1302,
+                  "user_cpu_us": 735,
+                  "wall_ns": 2234107,
+                  "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+                }
+              ],
+              "thread": {
+                "reason": null,
+                "system_cpu_us": 927,
+                "user_cpu_us": 0
+              },
+              "total_cpu_reason": null,
+              "total_cpu_us": 2964,
+              "wall_ns": 2747105
+            },
+            "result": null,
+            "result_sha256": null,
+            "run_id": "db636abdc38f497c93a7e39bb31b0958",
+            "status": "failed"
+          }
+        },
+        "comparison": {
+          "absolute_tolerance": 1e-12,
+          "arms": {
+            "baseline": {
+              "attempt": 1,
+              "budget": {
+                "limit_units": 1,
+                "reserved_units": 0,
+                "spent_units": 1
+              },
+              "definition_sha256": "99607d45acc0beab458378c4ea874c251f35aab83abfd4d136085bf0880bc3d6",
+              "engine_commit": null,
+              "fixture": "component_baseline_v1",
+              "manifest_sha256": "c2bd02b1fcdbc7a358525139272e0cd4e5fa8acd9ce09bd402d8691c1c32647b",
+              "periods": null,
+              "reason": "worker_failed",
+              "resource_usage": {
+                "method": "linux_rusage_thread_wait4",
+                "total_cpu_us": 3418,
+                "wall_ns": 3230584
+              },
+              "result_sha256": null,
+              "run_id": "c9477ce122c244ffa930d947a82be7e8",
+              "status": "failed",
+              "worker_sha256": null
+            },
+            "current": {
+              "attempt": 1,
+              "budget": {
+                "limit_units": 1,
+                "reserved_units": 0,
+                "spent_units": 1
+              },
+              "definition_sha256": "feec2057176e0a086b31c722802d6c41a1a5388697c4130bc67bc9439bd05c70",
+              "engine_commit": null,
+              "fixture": "component_current_v1",
+              "manifest_sha256": "451a1c880e8da172a18a67522dc569cf8340c39835121c71f2e3e6d30d59e93f",
+              "periods": null,
+              "reason": "worker_failed",
+              "resource_usage": {
+                "method": "linux_rusage_thread_wait4",
+                "total_cpu_us": 2964,
+                "wall_ns": 2747105
+              },
+              "result_sha256": null,
+              "run_id": "db636abdc38f497c93a7e39bb31b0958",
+              "status": "failed",
+              "worker_sha256": null
+            }
+          },
+          "budget": {
+            "limit_units": 2,
+            "reserved_units": 0,
+            "retries": 0,
+            "spent_units": 2
+          },
+          "costs": {
+            "data_downloads": 0,
+            "model_calls": 0,
+            "paid_api_cost_usd": 0
+          },
+          "deployment_permitted": false,
+          "full_rdagent_workflow_executed": false,
+          "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+          "periods": null,
+          "plan_sha256": "de34d536d4e2e0f6c82b062176c7979e5c39e9c0d1a13d7c3f5e28a104a98cde",
+          "policy_version": "fixed-ic-component-comparison-v1",
+          "read_only": true,
+          "reason": "arms_incomplete",
+          "research_validated": false,
+          "schema_version": 1,
+          "scope": "synthetic_ic_component_comparison",
+          "status": "incomplete",
+          "study_instance_sha256": "6f393c3024d97b67a5c0405337fccd0ea493ef3d8b99af684e682e9795004ed6",
+          "study_key": "component-failure",
+          "synthetic_only": true
+        }
+      },
+      {
+        "arms": {
+          "baseline": {
+            "attempt": 1,
+            "definition_sha256": "3f9e82278155e7e507b3073802f215049b5667139176362946c6c3553ee36a23",
+            "manifest_sha256": "8441500964ae8653357d9759c3e8f54485ac770f22237a44b05a9b87a3de002f",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "schema_version": 1,
+              "subprocesses": [
+                {
+                  "exit_code": 0,
+                  "reason": null,
+                  "sequence": 1,
+                  "state": "exited",
+                  "system_cpu_us": 99214,
+                  "user_cpu_us": 1103187,
+                  "wall_ns": 1222461199,
+                  "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1"
+                }
+              ],
+              "thread": {
+                "reason": null,
+                "system_cpu_us": 0,
+                "user_cpu_us": 956
+              },
+              "total_cpu_reason": null,
+              "total_cpu_us": 1203357,
+              "wall_ns": 1223239098
+            },
+            "result": {
+              "arm": "baseline",
+              "coverage": {
+                "candidate_duplicate_rows": 0,
+                "candidate_rows": 6,
+                "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+                "exact_unique_roster_match": true,
+                "expected_duplicate_rows": 0,
+                "expected_rows": 6,
+                "extra_keys": 0,
+                "missing_keys": 0,
+                "rdagent_index_jaccard": 1.0
+              },
+              "deployment_permitted": false,
+              "engine": "qlib.calc_ic",
+              "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+              "full_rdagent_workflow_executed": false,
+              "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+              "periods": [
+                {
+                  "decision_utc_s": 1704153600,
+                  "label_end_utc_s": 1704157200,
+                  "pearson_ic": 0.9607689228305228,
+                  "rank_ic": 1.0,
+                  "sample_size": 3
+                },
+                {
+                  "decision_utc_s": 1704240000,
+                  "label_end_utc_s": 1704243600,
+                  "pearson_ic": -1.0,
+                  "rank_ic": -1.0,
+                  "sample_size": 3
+                }
+              ],
+              "research_validated": false,
+              "runtime": {
+                "numpy": "2.3.5",
+                "pandas": "2.2.3",
+                "python": "3.12.14",
+                "scipy": "1.17.0"
+              },
+              "schema_version": 1,
+              "scope": "synthetic_ic_component_arm",
+              "status": "computed",
+              "synthetic_only": true,
+              "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1"
+            },
+            "result_sha256": "0c8ba9a4ef8b55b7b562df262c3376b5bddeed4e890fbc52cbafe59f164038d6",
+            "run_id": "954c90be15834fc4a1c240d8a6d507ca",
+            "status": "succeeded"
+          },
+          "current": {
+            "attempt": 1,
+            "definition_sha256": "0fd4cb28b9795d224dae9a52df4194a5e69c099a3ab8934e06b8184b152b6fb4",
+            "manifest_sha256": "38cd5e2f51f20436ac1b8c40e57637edb3b313947abb8adf4d77d755ee361e42",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "schema_version": 1,
+              "subprocesses": [
+                {
+                  "exit_code": 0,
+                  "reason": null,
+                  "sequence": 1,
+                  "state": "exited",
+                  "system_cpu_us": 61506,
+                  "user_cpu_us": 921106,
+                  "wall_ns": 987695844,
+                  "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+                }
+              ],
+              "thread": {
+                "reason": null,
+                "system_cpu_us": 292,
+                "user_cpu_us": 580
+              },
+              "total_cpu_reason": null,
+              "total_cpu_us": 983484,
+              "wall_ns": 988388999
+            },
+            "result": {
+              "arm": "current",
+              "coverage": null,
+              "deployment_permitted": false,
+              "engine": "qlib.calc_ic",
+              "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+              "full_rdagent_workflow_executed": false,
+              "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+              "periods": [
+                {
+                  "decision_utc_s": 1704153600,
+                  "label_end_utc_s": 1704157200,
+                  "pearson_ic": 0.9607689228305228,
+                  "rank_ic": 1.0,
+                  "sample_size": 3
+                },
+                {
+                  "decision_utc_s": 1704240000,
+                  "label_end_utc_s": 1704243600,
+                  "pearson_ic": -1.0,
+                  "rank_ic": -1.0,
+                  "sample_size": 3
+                }
+              ],
+              "research_validated": false,
+              "runtime": {
+                "numpy": "2.3.5",
+                "pandas": "2.2.3",
+                "python": "3.12.14",
+                "scipy": "1.17.0"
+              },
+              "schema_version": 1,
+              "scope": "synthetic_ic_component_arm",
+              "status": "computed",
+              "synthetic_only": true,
+              "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+            },
+            "result_sha256": "3a77295ea977ba125ed3a9f4b9984c3b9072266a295ca27aeb04ab2b860ae541",
+            "run_id": "f1ad395b92694e23ab53426a5a4789f1",
+            "status": "succeeded"
+          }
+        },
+        "comparison": {
+          "absolute_tolerance": 1e-12,
+          "arms": {
+            "baseline": {
+              "attempt": 1,
+              "budget": {
+                "limit_units": 1,
+                "reserved_units": 0,
+                "spent_units": 1
+              },
+              "definition_sha256": "3f9e82278155e7e507b3073802f215049b5667139176362946c6c3553ee36a23",
+              "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+              "fixture": "component_baseline_v1",
+              "manifest_sha256": "8441500964ae8653357d9759c3e8f54485ac770f22237a44b05a9b87a3de002f",
+              "periods": [
+                {
+                  "decision_utc_s": 1704153600,
+                  "label_end_utc_s": 1704157200,
+                  "pearson_ic": 0.9607689228305228,
+                  "rank_ic": 1.0,
+                  "sample_size": 3
+                },
+                {
+                  "decision_utc_s": 1704240000,
+                  "label_end_utc_s": 1704243600,
+                  "pearson_ic": -1.0,
+                  "rank_ic": -1.0,
+                  "sample_size": 3
+                }
+              ],
+              "reason": null,
+              "resource_usage": {
+                "method": "linux_rusage_thread_wait4",
+                "total_cpu_us": 1203357,
+                "wall_ns": 1223239098
+              },
+              "result_sha256": "0c8ba9a4ef8b55b7b562df262c3376b5bddeed4e890fbc52cbafe59f164038d6",
+              "run_id": "954c90be15834fc4a1c240d8a6d507ca",
+              "status": "succeeded",
+              "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1"
+            },
+            "current": {
+              "attempt": 1,
+              "budget": {
+                "limit_units": 1,
+                "reserved_units": 0,
+                "spent_units": 1
+              },
+              "definition_sha256": "0fd4cb28b9795d224dae9a52df4194a5e69c099a3ab8934e06b8184b152b6fb4",
+              "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+              "fixture": "component_current_v1",
+              "manifest_sha256": "38cd5e2f51f20436ac1b8c40e57637edb3b313947abb8adf4d77d755ee361e42",
+              "periods": [
+                {
+                  "decision_utc_s": 1704153600,
+                  "label_end_utc_s": 1704157200,
+                  "pearson_ic": 0.9607689228305228,
+                  "rank_ic": 1.0,
+                  "sample_size": 3
+                },
+                {
+                  "decision_utc_s": 1704240000,
+                  "label_end_utc_s": 1704243600,
+                  "pearson_ic": -1.0,
+                  "rank_ic": -1.0,
+                  "sample_size": 3
+                }
+              ],
+              "reason": null,
+              "resource_usage": {
+                "method": "linux_rusage_thread_wait4",
+                "total_cpu_us": 983484,
+                "wall_ns": 988388999
+              },
+              "result_sha256": "3a77295ea977ba125ed3a9f4b9984c3b9072266a295ca27aeb04ab2b860ae541",
+              "run_id": "f1ad395b92694e23ab53426a5a4789f1",
+              "status": "succeeded",
+              "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+            }
+          },
+          "budget": {
+            "limit_units": 2,
+            "reserved_units": 0,
+            "retries": 0,
+            "spent_units": 2
+          },
+          "costs": {
+            "data_downloads": 0,
+            "model_calls": 0,
+            "paid_api_cost_usd": 0
+          },
+          "deployment_permitted": false,
+          "full_rdagent_workflow_executed": false,
+          "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+          "periods": [
+            {
+              "decision_utc_s": 1704153600,
+              "label_end_utc_s": 1704157200,
+              "pearson_ic": {
+                "absolute_difference": 0.0,
+                "baseline": 0.9607689228305228,
+                "current": 0.9607689228305228,
+                "direction_match": true
+              },
+              "rank_ic": {
+                "absolute_difference": 0.0,
+                "baseline": 1.0,
+                "current": 1.0,
+                "direction_match": true
+              },
+              "sample_size": 3
+            },
+            {
+              "decision_utc_s": 1704240000,
+              "label_end_utc_s": 1704243600,
+              "pearson_ic": {
+                "absolute_difference": 0.0,
+                "baseline": -1.0,
+                "current": -1.0,
+                "direction_match": true
+              },
+              "rank_ic": {
+                "absolute_difference": 0.0,
+                "baseline": -1.0,
+                "current": -1.0,
+                "direction_match": true
+              },
+              "sample_size": 3
+            }
+          ],
+          "plan_sha256": "de34d536d4e2e0f6c82b062176c7979e5c39e9c0d1a13d7c3f5e28a104a98cde",
+          "policy_version": "fixed-ic-component-comparison-v1",
+          "read_only": true,
+          "reason": null,
+          "research_validated": false,
+          "schema_version": 1,
+          "scope": "synthetic_ic_component_comparison",
+          "status": "matched",
+          "study_instance_sha256": "b0c5c2e20518ecc09c2458a67f3683d4ef0c4beca605c876f881ed959e1a2d85",
+          "study_key": "component-success",
+          "synthetic_only": true
+        }
+      }
+    ],
+    "synthetic_only": true
+  },
+  "real_app_server": {
+    "schema_version": 1,
+    "scope": "synthetic_component_app_server_acceptance",
+    "status": "passed",
+    "binary_sha256": "5ac6e24505fcc4bccd0867ecfe3d059bea76d4e97290987bd7a9709c5841283a",
+    "host": {
+      "tools": [
+        "get_component_comparison",
+        "get_run_status",
+        "research_pit_ic",
+        "research_portfolio_replay",
+        "submit_research"
+      ],
+      "component_study": {
+        "scope": "synthetic_ic_component_comparison",
+        "status": "matched",
+        "study_key": "component-app-server-smoke",
+        "study_instance_sha256": "90e7d4d79a71cd7ee5adf700382c608726a2a967be6357e04874014aab2e083b",
+        "plan_sha256": "de34d536d4e2e0f6c82b062176c7979e5c39e9c0d1a13d7c3f5e28a104a98cde",
+        "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+        "budget": {
+          "limit_units": 2,
+          "reserved_units": 0,
+          "spent_units": 2,
+          "retries": 0
+        },
+        "costs": {
+          "model_calls": 0,
+          "paid_api_cost_usd": 0,
+          "data_downloads": 0
+        },
+        "read_only": true,
+        "full_rdagent_workflow_executed": false,
+        "synthetic_only": true,
+        "research_validated": false,
+        "deployment_permitted": false,
+        "arms": {
+          "baseline": {
+            "run_id": "6877902d8a75463d8fb29524d1e0560e",
+            "attempt": 1,
+            "status": "succeeded",
+            "definition_sha256": "33cf505114dfc8360b48679a8a9d58bb7ea9f5c750ee134498aa0346b4b34a9a",
+            "manifest_sha256": "a81c85f4e3c92e8e88ba0aa08e39800dc9d73aba7ba5d18da0ef1e14ca7efe5e",
+            "result_sha256": "0c8ba9a4ef8b55b7b562df262c3376b5bddeed4e890fbc52cbafe59f164038d6",
+            "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+            "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "wall_ns": 961860300,
+              "total_cpu_us": 959642
+            }
+          },
+          "current": {
+            "run_id": "6f8bd4d98e244245badc306b95e9f31a",
+            "attempt": 1,
+            "status": "succeeded",
+            "definition_sha256": "443ee8e52e6280de2cdfad97f9409fcaf5b8826679e183c785829150d704f546",
+            "manifest_sha256": "8d5c169554ba1339e4617808ff44ff4b9134445f847b6d56108a285a09d4a3d6",
+            "result_sha256": "3a77295ea977ba125ed3a9f4b9984c3b9072266a295ca27aeb04ab2b860ae541",
+            "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+            "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "wall_ns": 1198257660,
+              "total_cpu_us": 1196426
+            }
+          }
+        }
+      },
+      "model_turns": 0
+    },
+    "workerless_restart": true,
+    "archived_report_unchanged": true,
+    "archived_runs_unchanged": true,
+    "research_ledger_unchanged": true,
+    "cross_owner_rejected": true,
+    "gateway_and_run_grant_distinct": true,
+    "model_turns": 0,
+    "synthetic_only": true,
+    "research_validated": false,
+    "deployment_permitted": false
+  },
+  "app_server_default_inventory": {
+    "tools": [
+      "research_pit_ic",
+      "research_portfolio_replay"
+    ],
+    "pearson_ic": 0.9607689228305228,
+    "ending_cash_minor": 2070,
+    "max_drawdown": 0.105
+  },
+  "original_receipt_sha256": {
+    "component-http-mcp.json": "b3dc159a1f0703b29bd045dcea89811bd120abf076e50d384a30e67d22b067d4",
+    "app-server.json": "5f2871eb14821b52b6a74d7c872bcbec0d0b9cb666353afad357b9904f58b1fc",
+    "legacy-app-server.json": "f7a217a9740613eebaa169785e46ff9c3c450c26747870d81d15aebd342aa8c4",
+    "read-across-builds.log": "dc8aab4329dda444fbd9e51ebab3e9c6916ea49821f6d5e65be1b91b1a7ed696"
+  }
+}

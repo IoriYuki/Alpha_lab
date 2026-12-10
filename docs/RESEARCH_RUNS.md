@@ -11,6 +11,7 @@ The research workspace links to `/research-runs`. Choose a question, a built-in 
 | `factor_grid_11_v1`, `factor_grid_22_v1`, `factor_grid_12_v1` | Generate one weighted score per approval on the shared three-member PIT cross-section. |
 | `portfolio_study_baseline_v1` | Replay the fixed baseline scores on the synthetic holdout. |
 | `portfolio_study_candidate_v1` | Replay the baseline plus a fixed overlay on the same holdout with the same capital, lots and fees. |
+| `component_baseline_v1`, `component_current_v1` | Run the pinned RD-Agent/Qlib reference component or the AlphaLab Qlib route on the same six-row IC panel. Each arm has its own approval and attempt. |
 
 The question records the purpose of the attempt. The named recipe determines the calculation. The definition binds the input bytes, compiled executable, dependency declaration, research question, policy, preflight and budget. Scientific admission remains blocked on missing evidence. Human economic judgment, live market research, independent validation and deployment belong to later stages.
 
@@ -105,6 +106,35 @@ comparison. A draft has no attempt to read. The archived comparison can be
 read after restart with the numerical worker unavailable. The standalone
 [portfolio study](RESEARCH_EXPERIMENTS.md) uses the same synthetic originals
 and remains available for checking the numbers.
+
+### Archive the RD-Agent/Qlib component comparison
+
+Choose a study key of 1–108 ASCII letters, digits or `._:-`. Use one owner and
+the same research question for both submissions. Each key below identifies
+one invocation with `budget_units: 1`.
+
+| Fixture | Example idempotency key | Calculation |
+| --- | --- | --- |
+| `component_baseline_v1` | `ic-check.ic_baseline` | RD-Agent's pinned index evaluator checks the six keys, then its pinned Qlib version computes the two IC periods. |
+| `component_current_v1` | `ic-check.ic_current` | The existing Rust IC route runs its pinned Qlib worker on the same panel bytes. |
+
+Review the two definition digests and approve each through the existing owner
+gateway. Each claim consumes one invocation. Repeating a submission with the
+same key retrieves its original run. This fixed study allows one attempt per
+arm. A failed arm keeps its error and measured usage in the ledger.
+
+With the existing owner run grant and `ALPHALAB_COMPONENT_STUDY_TOOLS=1`, call
+`get_component_comparison({"study_key":"ic-check"})`. The backend also exposes
+`POST /v1/workspace/research/runs/component-study` with that body. The report
+reads the stored attempts. It compares Pearson IC and rank IC for each decision
+against the shared absolute tolerance of `1e-12`. A missing, pending or failed
+arm gives `incomplete`. An owner with no such study gets 404. When citing a
+result, include the study and plan digests and each arm's run ID, attempt
+number and manifest digest.
+
+These arms use the [component panel](../examples/research/qlib/ic.synthetic.json).
+The standalone comparison, factor history and portfolio studies have their
+own input contracts. [Pinned upstream sources](RDAGENT_BASELINE.md)
 
 ## Approval, accounting and restart
 

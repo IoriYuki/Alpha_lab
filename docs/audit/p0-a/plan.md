@@ -6,14 +6,14 @@
 | --- | --- | --- |
 | P0-A | 已实现。逐项保留现状、上游版本、许可证、适配成本与排除理由。[复用审计](upstream.md) | AlphaAgent 新主线及 QuantaAlpha 的直接代码复用需取得许可依据。 |
 | P0-B | 已实现。三项因子目录读取通过本地 D1→MCP 验收；另可列出合成数据、运行准入预检、按所有者和尝试编号读回测结果。[工具合同](../../RESEARCH_TOOLS.md) | 真实市场目录需数据授权。 |
-| P0-C | 固定合成研究闭环已验收。九种配方支持审批、执行、逐次记账和重启读回。默认权重配方实际生成评分。新建 v2 账本支持取消未启动的尝试，两种组合对照和三种网格配方各只允许一次尝试。[运行合同](../../RESEARCH_RUNS.md) | 已测到宿主直接调用 MCP。由 Researcher 模型选用工具、根据证据决定下一步的行为尚未验收。 |
+| P0-C | 固定合成研究闭环已验收。九种因子或组合配方支持审批、执行、逐次记账和重启读回。另有两种 IC 组件对照配方，分别用于参考臂和当前臂，共享所有者预算。默认权重配方实际生成评分。新建 v2 账本支持取消未启动的尝试，两种组合对照和三种网格配方各只允许一次尝试。[运行合同](../../RESEARCH_RUNS.md) | 已测到宿主直接调用 MCP。由 Researcher 模型选用工具、根据证据决定下一步的行为尚未验收。 |
 | P0-D | 固定合成尝试的分权、原件读取与确定性负例已验收。PIT 指标有独立实现复算，组合费用使用同版引擎重放。[复核回执](../../evidence/research-audit.synthetic.json) | Auditor 模型能否自行识别缺证、拒绝越权或伪证仍待行为验收。研究采用有独立的权限和证据要求。 |
 | P1 | 部分实现。可检索运行历史、追溯评分公式、从两份已审批归档比较固定组合扣费后的差异，按三组归档参数比较因子暴露和信息系数（IC），并生成只读计划建议。离线组合回放支持按合成交易日历检查每次卖出和最终清仓。[历史检索](../../RESEARCH_HISTORY.md) · [合成实验](../../RESEARCH_EXPERIMENTS.md) · [交易日历](../../PORTFOLIO_REPLAY.md) | 三点网格的统计范围仍限于一个合成截面。真实样外比较与有效发现成本需获准的数据、独立封存及预算。Site 前台按用户要求暂缓。 |
 | P2 | 暂缓持续监控、生命周期策略和外部 Agent 协作。 | 需要具体失效事件、重验证与退出规则、持续预算；跨服务协作还需要实际服务双方。 |
 
 **GitHub 复用进度。** Qlib 的 IC 计算和持仓记账已经运行，RD-Agent 的索引覆盖评估器已用固定合成输入与匹配版本的 Qlib 核对。LEAN 仍是候选；AlphaAgent 的不同分支分别核查许可，QuantaAlpha 缺少可核验的完整许可文本。全流程 RD-Agent + Qlib 对照和真实研究判断均待验证。[已运行的组件](../../RDAGENT_BASELINE.md) · [逐项目许可与适配评估](../../REUSE_ASSESSMENT.md)
 
-Cloud 分支 `feature/research-mcp` 的 `4cd5fd4` 实现了三点网格，`22759e3` 新增合成来源准入核验，`51c8e84` 接入对照计划匹配核验。后续的 `3155c38` 分开了研究者与复核者的证据读取权限，`10c068a` 增加了组件级 CPU 和耗时实测。2026-12-10 复查时，Cloud 验收基点 `c92ea27` 比 GitHub 的 `main` 多 24 个提交，GitHub 按名称查询没有返回该开发分支。[GitHub main 核对点](https://github.com/IoriYuki/Alpha_lab/commit/8c1c583b0bbea6ad8a89f1fad2c7ab4951a61514)
+Cloud 分支 `feature/research-mcp` 的 `4cd5fd4` 实现了三点网格，`22759e3` 新增合成来源准入核验，`51c8e84` 接入对照计划匹配核验。后续的 `3155c38` 分开了研究者与复核者的证据读取权限，`10c068a` 增加了组件级 CPU 和耗时实测。2026-12-10 再次核对，GitHub 的 `main` 指向 `8c1c583`，按名称查询未返回 `feature/research-mcp`。Cloud 中的组件实现提交 `404e99f` 比该 `main` 多 28 个提交。[GitHub main 核对点](https://github.com/IoriYuki/Alpha_lab/commit/8c1c583b0bbea6ad8a89f1fad2c7ab4951a61514)
 
 ### 对照实验的六项结果现在能算到哪一步
 
@@ -28,7 +28,9 @@ Cloud 分支 `feature/research-mcp` 的 `4cd5fd4` 实现了三点网格，`22759
 | 成本后样外表现 | 固定合成组合可给出扣费差值。 | 独立封存且覆盖两组相同交易条件的市场留出期。 |
 | 单个有效成果成本 | 合成账本按尝试记录调用单位及已付 API 费用。新执行的固定配方还归档线程和数值子进程的 CPU、耗时及退出状态，两臂组合可从原尝试分别读回。另有独立的 RD-Agent/Qlib IC 组件计量。[研究账本验收](../../evidence/durable-process-usage.synthetic.json) · [组件实测](../../evidence/component-usage.synthetic.json) | 全研究流程的计算、数据、人力等成本和独立核证的有效成果数。缺成本或分母为零时保留空值。 |
 
-**P0-C/D 的只读工具已分权验收。** 两个角色通过 SDK 和独立的 Codex App Server 会话分别读到同一次尝试，各自仅有一个读取工具。研究者看到评分阻断，复核者可从原件核对接收时点。已准备两项中文行为评估任务，实际模型回合须另获授权。下一步可将独立六行 IC 面板的 RD-Agent 基线臂与当前 Qlib 臂分别绑定输入、单次审批、用量和归档，再比较双方的原始结果。全流程的预算上限仍待实际执行与验证。[工程回执](../../evidence/evidence-roles.synthetic.json) · [模型评估案例](../../RESEARCH_AGENT_EVAL.md) · [对照协议](../../BASELINE_PROTOCOL.md)
+**P0-C/D 的只读工具已分权验收。** 两个角色通过 SDK 和独立的 Codex App Server 会话分别读到同一次尝试，各自仅有一个读取工具。研究者看到评分阻断，复核者可从原件核对接收时点。已准备两项中文行为评估任务，实际模型回合须另获授权。[工程回执](../../evidence/evidence-roles.synthetic.json) · [模型评估案例](../../RESEARCH_AGENT_EVAL.md)
+
+**六行 IC 组件对照已接入账本。** RD-Agent/Qlib 参考臂与 AlphaLab 当前臂分别登记、审批和计量。按研究键读取时，用两份原始尝试对齐决策时点，比较 Pearson IC 和秩 IC。预算按两次固定调用登记。下一步是用合成负例验证两组按预先声明的资源上限停止及超限后的记账行为；全流程市场对照仍需数据权利、独立留出和预算授权。[组件对照验收](../../evidence/durable-component-study.synthetic.json) · [对照协议](../../BASELINE_PROTOCOL.md)
 
 ## 对照最初的七个产品方向
 
