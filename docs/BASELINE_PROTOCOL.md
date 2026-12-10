@@ -97,8 +97,13 @@ can supply invocation counts for the AlphaLab fixtures. The separate
 [pinned component comparison](RDAGENT_BASELINE.md#measure-the-two-component-processes)
 can measure actual process CPU and elapsed time for its two fixed arms,
 including a baseline failure that prevents launching the second arm.
-Per-attempt CPU in the durable research ledger, resource enforcement across a
-full discovery study and cost per independently validated candidate remain open.
+For the nine fixed AlphaLab recipes, newly sealed attempts also carry
+[measured execution time and CPU](RESEARCH_RUNS.md#measured-resource-use-for-an-attempt).
+These measurements belong to the original run and attempt. A portfolio replay
+and the six-row upstream IC comparison have distinct inputs and scopes.
+Durable per-arm execution of the upstream component comparison, enforcement of
+resource ceilings across a discovery study, and cost per independently
+validated candidate remain open.
 
 Report factor redundancy, parameter stability and regime sensitivity as defined secondary
 analyses, with their search history. Do not infer capacity from daily turnover alone or

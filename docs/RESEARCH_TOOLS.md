@@ -99,6 +99,12 @@ An optional owner-scoped grant adds `submit_research` and `get_run_status` for p
 
 Set `ALPHALAB_RESEARCH_READ_TOOLS=1` on a trusted local MCP host to inspect the release's embedded dataset metadata with `list_datasets` or evaluate a draft with `check_data_admission`. With an owner run grant, `get_backtest_results` also reads one explicitly named stored attempt (`run_id`, `attempt`). It returns the archived manifest and result digests. An earlier failure remains readable after a later success.
 
+An attempt with a measured execution also returns `resource_usage`. Its
+manifest binds the worker exit states, CPU microseconds and elapsed nanoseconds.
+Using the same run and attempt after a restart returns the stored observation.
+Older and interrupted attempts retain their original manifests.
+[Measurement scope](RESEARCH_RUNS.md#measured-resource-use-for-an-attempt)
+
 `alpha-lab research-datasets` lists exactly the same registry used by the Rust worker, including the distinct derived score and query digests for the late fixture. The catalog supplies metadata only. A preflight receipt reports the status of its declarations; real data rights and research adoption require separate evidence.
 
 ## Search prior runs

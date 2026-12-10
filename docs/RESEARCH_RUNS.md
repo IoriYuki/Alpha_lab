@@ -117,6 +117,31 @@ and remains available for checking the numbers.
 
 The per-run cap is 1–10 fixed invocation units. Each owner has 10 units across runs in the same isolated store. Approval reserves one unit, claiming the attempt charges that unit, and a completed, failed, blocked or interrupted invocation keeps that charge. These units measure invocations. No inference about CPU time, API pricing or market performance follows from a unit. Repeated requests cannot spend it twice. The ledger holds up to 1,000 runs per owner and 30 approvals per run, including expired unused approvals. Reaching a cap still permits reading the existing attempts.
 
+### Measured resource use for an attempt
+
+For each newly executed recipe that returns to the scheduler, the service seals
+`manifest.resource_usage` in the same transaction as the status and result.
+Use the run ID and attempt number to read the original observation after a restart.
+A worker error or an expired lease can still have a measurement. An approved
+retry gets a separate observation. A pre-claim expiry, cancellation, recovery
+after service interruption, or older manifest can have no observation. Leave
+its CPU and wall time unknown.
+
+| Field | Measurement |
+| --- | --- |
+| `wall_ns` | Monotonic elapsed nanoseconds around recipe execution, including validation and waiting. The queue and database transactions fall outside that interval. |
+| `thread` | User and system CPU microseconds of the executing Rust thread from Linux `getrusage(RUSAGE_THREAD)`. |
+| `subprocesses` | For each fixed Python invocation, its worker digest, launch/exit state, wall time and CPU of the specified child and descendants it reaped. The parent waits for that PID with `wait4`. |
+| `total_cpu_us` | Observed execution-thread and reaped-child CPU. An unavailable required reading leaves the total null. Helper threads and unaccounted descendants fall outside this scope. |
+
+Read the two archived portfolio arms through `compare_factors`. When either
+attempt has an observation, the response includes its per-arm summary and
+manifest digest. Reversing the arguments preserves the baseline and candidate
+labels. These readings apply to the fixed portfolio replay. The separate
+[RD-Agent/Qlib IC comparison](RDAGENT_BASELINE.md#measure-the-two-component-processes)
+uses its own six-row input and child-process meter. A CPU measurement alone
+does not enforce a study budget.
+
 A queued attempt can proceed after restart while its approval is valid. Expiry before claim releases the reservation. An interrupted active attempt records its failure and prior charge. The owner may review it and authorize another attempt within the remaining budget. Retrying preserves the earlier manifest. Successful and data-blocked results remain readable by run ID. An executable or pinned-recipe change prevents silently executing a different version under an old approval.
 
 The owner can read an older definition with a newer release. Approving a new

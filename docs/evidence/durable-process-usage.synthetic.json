@@ -1,0 +1,204 @@
+{
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "durable resource observations for approved synthetic AlphaLab recipes",
+  "verified_at_utc": "2026-12-10T11:15:26.151683+00:00",
+  "implementation_commit": "a2605dc8d45dc9c8068f2fc4b4f8ad297f3b0a07",
+  "previous_release_sha256": "4fb8bdb538cc9b91212b04201b19adb3bf35d0fcc927ccc5e6876d406b34a0fd",
+  "build": "cargo build --release --locked --offline",
+  "runtime_acceptance": {
+    "binary_sha256": "96c233152cd43281f97dcadd1be37ce687e02e0b78ccf0dd2c50baeb3526e65f",
+    "completed_cases": [
+      "numerical_exit_seven_retention_restart_and_retry",
+      "paired_portfolio_idempotency_and_restart"
+    ],
+    "deployment_permitted": false,
+    "limitations": "Observed process and thread usage is not a performance comparison or resource-limit enforcement.",
+    "model_calls": 0,
+    "observations": [
+      {
+        "attempt": 1,
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "a7db92d659e59a0adb938004c26fe7c3cb3692cbdd432be35f3f81e7b3407880",
+        "resource_usage": {
+          "method": "linux_rusage_thread_wait4",
+          "schema_version": 1,
+          "subprocesses": [
+            {
+              "exit_code": 7,
+              "reason": null,
+              "sequence": 1,
+              "state": "exited",
+              "system_cpu_us": 1151,
+              "user_cpu_us": 999,
+              "wall_ns": 2239601,
+              "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+            }
+          ],
+          "thread": {
+            "reason": null,
+            "system_cpu_us": 279,
+            "user_cpu_us": 524
+          },
+          "total_cpu_reason": null,
+          "total_cpu_us": 2953,
+          "wall_ns": 2818747
+        },
+        "run_id": "e0bfc8378f9b4ce88b42165efcfc6523",
+        "spent_units": 1,
+        "status": "failed"
+      },
+      {
+        "attempt": 2,
+        "fixture": "pit_ic_v1",
+        "manifest_sha256": "d29e21f256d73b20cb3d9ce6a58e40fc10a0cf029f73c6f560a8ae865ea3994a",
+        "resource_usage": {
+          "method": "linux_rusage_thread_wait4",
+          "schema_version": 1,
+          "subprocesses": [
+            {
+              "exit_code": 0,
+              "reason": null,
+              "sequence": 1,
+              "state": "exited",
+              "system_cpu_us": 89595,
+              "user_cpu_us": 766674,
+              "wall_ns": 858468861,
+              "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+            }
+          ],
+          "thread": {
+            "reason": null,
+            "system_cpu_us": 0,
+            "user_cpu_us": 742
+          },
+          "total_cpu_reason": null,
+          "total_cpu_us": 857011,
+          "wall_ns": 859009359
+        },
+        "run_id": "e0bfc8378f9b4ce88b42165efcfc6523",
+        "spent_units": 1,
+        "status": "succeeded"
+      },
+      {
+        "attempt": 1,
+        "fixture": "portfolio_study_baseline_v1",
+        "manifest_sha256": "933f63043dbafe962a60bba7bee4485910e5f43153af2aded92abdf0f1b0482e",
+        "resource_usage": {
+          "method": "linux_rusage_thread_wait4",
+          "schema_version": 1,
+          "subprocesses": [
+            {
+              "exit_code": 0,
+              "reason": null,
+              "sequence": 1,
+              "state": "exited",
+              "system_cpu_us": 65994,
+              "user_cpu_us": 254052,
+              "wall_ns": 321516784,
+              "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+            }
+          ],
+          "thread": {
+            "reason": null,
+            "system_cpu_us": 0,
+            "user_cpu_us": 1163
+          },
+          "total_cpu_reason": null,
+          "total_cpu_us": 321209,
+          "wall_ns": 322487439
+        },
+        "run_id": "6774f66ec779462da20a716819e97a46",
+        "spent_units": 1,
+        "status": "succeeded"
+      },
+      {
+        "attempt": 1,
+        "fixture": "portfolio_study_candidate_v1",
+        "manifest_sha256": "605e00179c739e4a7a6388bdf3c40844f47ac950f1aed5f4f5fcee2c24a576d0",
+        "resource_usage": {
+          "method": "linux_rusage_thread_wait4",
+          "schema_version": 1,
+          "subprocesses": [
+            {
+              "exit_code": 0,
+              "reason": null,
+              "sequence": 1,
+              "state": "exited",
+              "system_cpu_us": 106530,
+              "user_cpu_us": 342890,
+              "wall_ns": 451272305,
+              "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+            }
+          ],
+          "thread": {
+            "reason": null,
+            "system_cpu_us": 0,
+            "user_cpu_us": 1117
+          },
+          "total_cpu_reason": null,
+          "total_cpu_us": 450537,
+          "wall_ns": 452262068
+        },
+        "run_id": "af87b93ff52a4ac98c69dfd8dc76a115",
+        "spent_units": 1,
+        "status": "succeeded"
+      }
+    ],
+    "paid_api_cost_usd": 0,
+    "research_validated": false,
+    "schema_version": 1,
+    "scope": "synthetic_resource_usage_http_acceptance",
+    "status": "passed",
+    "synthetic_only": true
+  },
+  "checks": [
+    {
+      "command": "cargo test --locked --offline",
+      "passed": 311,
+      "log_sha256": "d26c714a1da6b4a564cd2ccfe16fc3982e5253e4d1b0da4878626b0dcf34d12a"
+    },
+    {
+      "command": "python3 -I -B tests/research_resource_usage_http.py",
+      "passed": 2,
+      "log_sha256": "19eb85e17616cc4538e988154418f7ef9940b6596b2fff32b298338072f31260"
+    },
+    {
+      "command": "python3 -I -B tests/test_research_read_tools.py ResearchReadToolsTests.test_resource_usage_preserves_manifest_presence_and_rejects_forgery ResearchReadToolsTests.test_selected_historical_attempt_never_becomes_latest_success_or_foreign_data",
+      "passed": 2,
+      "log_sha256": "e918bf166509003d7f37f7f8e869663f0e956a54beaf4b6bbf8fa1d3d5654159"
+    },
+    {
+      "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+      "passed": 8,
+      "log_sha256": "c1d7b5693bb4ffe053a4c9e7dec8948060c461c18ad73041b53bdee0ceb5b850"
+    },
+    {
+      "command": "ALPHALAB_REAL_HISTORY_TEST=1 python3 -I -B tests/test_research_history_mcp.py",
+      "passed": 6,
+      "log_sha256": "5c06e74c862ce123ca265b54e4677bb0f2afec6da6ce2a1d6d9130c99801d923"
+    },
+    {
+      "command": "ALPHALAB_PRIOR_RUN_BINARY=<previous-release> python3 -I -B tests/research_history_http.py ResearchHistoryHttpTests.test_prior_executable_ledger_remains_byte_identical_until_new_submission",
+      "passed": 1,
+      "log_sha256": "2fc729605eb0ad0317751027e0e3a19f24535aad646bc004c75f0a63a18f2b17"
+    }
+  ],
+  "local_tls_contract": {
+    "passed": 15,
+    "command": "node tests/site-contract.mjs <release-binary> <local-site-source>",
+    "log_sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "initial_parallel_run": {
+    "failure": "workspace::evidence_tests::evidence_tokens_are_exact_get_only_owner_and_assignment_grants",
+    "error": "research state already served",
+    "full_rerun_passed": true,
+    "isolated_repeats_passed": 3,
+    "root_cause": "not established",
+    "log_sha256": "582470082786c1179d03ce621e4665d4b7b5cb3bde3f49842ff5d39d52242950"
+  },
+  "limits": [
+    "Metered CPU covers the execution thread and reaped fixed workers including descendants they reaped. Pipe helper threads and unreaped descendants are outside this scope.",
+    "Recovered interrupted attempts and pre-execution cancellations can lack a measurement. Older manifests were read without backfilling.",
+    "The baseline and candidate in this receipt are portfolio replay arms. The separate upstream component diagnostic uses another input. Full RD-Agent discovery, matched hard budgets, and cost per valid market candidate remain unverified."
+  ]
+}
