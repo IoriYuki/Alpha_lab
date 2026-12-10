@@ -122,3 +122,8 @@ agreement on that panel. [Run contract](docs/RESEARCH_RUNS.md#archive-the-rd-age
 For v2 IC component plans, keep the same numerical-worker CPU and elapsed
 limits for each arm. Report measured usage for stopped attempts and retain
 their spent invocation. Historical v1 receipts keep their recorded terms.
+
+For enrolled IC component campaigns, keep the owner, campaign, arm, round
+and prior evidence with the frozen grant. Count measured worker use after
+failure and keep unknown usage explicit. Use the remaining grant recorded
+on that round when verifying a stop.

@@ -153,6 +153,12 @@ and current arms by `study_key`. Their run IDs also work with `get_run_status`.
 The comparison uses the two original attempts and starts no numerical workers.
 [Component study contract](RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
 
+With the same grant and switch, `get_component_campaign` reads the six possible
+slots for one owner's enrolled campaign. It shows whether each arm can submit
+its next round and how much CPU and elapsed time it has left. Supply
+`component_campaign` on `submit_research` to enroll a slot before approval.
+[Submission example and budget rules](RESEARCH_RUNS.md#share-a-resource-budget-across-component-rounds)
+
 The existing `check_data_admission` accepts the optional `synthetic_source_admission` mode for the bundled source/roster pair, with an explicit decision cutoff and use time. It returns the four source checks and exact evidence references. Omitting `input` retains the draft contract preflight. [Input and evidence](RESEARCH_ASOF.md#source-admission)
 
 `ALPHALAB_BASELINE_PLAN_TOOLS=1` enables the read-only `check_baseline_plan` on a trusted local host. It checks two planned arms against the bundled synthetic source and pinned comparator. The plan check requires no run credential or model call. [Example and scope](BASELINE_PROTOCOL.md#check-the-proposed-arms-before-execution)

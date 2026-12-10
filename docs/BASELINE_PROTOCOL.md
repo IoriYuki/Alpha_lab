@@ -107,8 +107,12 @@ plan. Its read-only comparison retains the per-arm budgets, input and attempt
 digests, and measured resource summaries. New component approvals set equal
 limits of five seconds of process CPU and fifteen seconds elapsed for each
 arm's single numerical worker. The archive records an overrun as a failed,
-spent attempt and withholds the paired metrics. Multi-attempt discovery
-budgets and cost per independently validated candidate remain open.
+spent attempt and withholds the paired metrics. An opt-in
+[component campaign](RESEARCH_RUNS.md#share-a-resource-budget-across-component-rounds)
+can divide those same per-arm resources among three fixed IC invocations.
+The experiment exercises stopping and failed-attempt accounting on repeated
+calculations. Full discovery and cost per independently validated candidate
+remain open.
 
 Report factor redundancy, parameter stability and regime sensitivity as defined secondary
 analyses, with their search history. Do not infer capacity from daily turnover alone or

@@ -162,6 +162,55 @@ These arms use the [component panel](../examples/research/qlib/ic.synthetic.json
 The standalone comparison, factor history and portfolio studies have their
 own input contracts. [Pinned upstream sources](RDAGENT_BASELINE.md)
 
+### Share a resource budget across component rounds
+
+To run several approved attempts on this panel, add `component_campaign` to
+the existing submission. For example, send this body to `submit_research` or
+`POST /v1/workspace/research/runs`.
+
+```json
+{
+  "idempotency_key": "ic-budget.r1.ic_baseline",
+  "component_campaign": "ic-budget",
+  "fixture": "component_baseline_v1",
+  "question": "How much numerical-worker time do repeated fixed IC calculations consume?",
+  "budget_units": 1
+}
+```
+
+Use 1–100 ASCII letters, digits or `._:-` for the campaign key. Keep the same
+question, executable and plan across the campaign. Each arm has up to three
+ordered slots, numbered `r1` through `r3`. The baseline suffix is
+`ic_baseline` and the current suffix is `ic_current`. Each slot still needs
+its own owner approval. Retrying the same submission retrieves the same run.
+
+Each arm starts with 5,000,000 µs of process CPU and 15,000,000,000 ns of
+elapsed time for its numerical workers. After a terminal round, the ledger
+deducts actual reaped-worker use, including use by failed workers. The next
+definition freezes the remaining CPU and elapsed allowances and a digest of
+the predecessor evidence. The supervisor compares CPU in microseconds and
+elapsed time in nanoseconds against that grant. The Linux backup timers round
+up to whole seconds. Polling, scheduling and reaping can put observed usage
+above the cutoff, especially when the supervisor is delayed.
+Remaining allowance bottoms out at zero. A missing observation on a charged
+attempt blocks further allocation for that arm.
+
+The service rechecks predecessor evidence at approval and again before launch.
+A damaged predecessor prevents approval. If damage appears after approval,
+the queued slot closes with `campaign_evidence_mismatch`, spends zero units
+and releases its reservation. Unrelated eligible runs can still proceed.
+
+With the owner run grant and `ALPHALAB_COMPONENT_STUDY_TOOLS=1`, call
+`get_component_campaign({"campaign_key":"ic-budget"})`, or send that body to
+`POST /v1/workspace/research/runs/component-campaign`. The response reports
+both arms, each registered or missing round, measured and remaining resources,
+and whether the arm's cumulative budget and round order allow another
+submission. Submission also checks the frozen executable and plan. Approval
+still requires an available owner invocation unit. For IC values from one
+round, call `get_component_comparison({"study_key":"ic-budget.r1"})`. An
+enrolled pair uses comparison v3 and shows each registered arm's allocation.
+Standalone v1/v2 studies retain their original comparison contracts.
+
 ## Approval, accounting and restart
 
 | Request to the Rust backend | Meaning |
