@@ -1,0 +1,208 @@
+{
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "Role-bound reads of one archived synthetic attempt",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T10:45:06.791877+00:00",
+  "implementation_commit": "3155c3886742641315709f41626d38306fb78dfd",
+  "base_commit": "47d54d1b53a4d4372e1bbac7e69be9a6f4fdf788",
+  "build": {
+    "command": "cargo build --release --locked --offline",
+    "release_sha256": "4fb8bdb538cc9b91212b04201b19adb3bf35d0fcc927ccc5e6876d406b34a0fd",
+    "file": "logs/release-final.log",
+    "sha256": "7bd745d405c9044a6b519cb595305fead7b84226daf43fc69106325b878237cf"
+  },
+  "rust": {
+    "command": "cargo test --locked --offline",
+    "passed": 305,
+    "failed": 0,
+    "ignored": 0,
+    "file": "logs/cargo-test.log",
+    "sha256": "fd0e2014dcd4ad8d6c50fdd2bab45ed32391d2264cc8956a07037fb386d9ed07"
+  },
+  "python": {
+    "passed": 30,
+    "suites": [
+      {
+        "command": "python3 -I -B tests/test_evidence_role_config.py",
+        "passed": 4,
+        "file": "logs/role-config.log",
+        "sha256": "a6a86292990b59dbd284205c7c182afa86ba4e18531bff0044f02096c01edad8"
+      },
+      {
+        "command": "python3 -I -B tests/test_research_mcp.py",
+        "passed": 7,
+        "file": "logs/original-mcp-final.log",
+        "sha256": "9a06a1ad9bfb6a1b72f15a8f7389eda2e93ef0e30602a7ab7f37cd4b77c69a93"
+      },
+      {
+        "command": "ALPHALAB_REAL_AUDIT_TEST=1 ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py",
+        "passed": 8,
+        "file": "logs/audit-sdk-final.log",
+        "sha256": "55dfe5dca7377bcb67011446af5c8d1a910c411b17e558fa10a9692280220254"
+      },
+      {
+        "command": "python3 -I -B tests/research_audit_http.py",
+        "passed": 11,
+        "file": "logs/audit-http-final.log",
+        "sha256": "af6d6026fee48ba7cada2b92b285ae1415f221dc9133c3f2efba25d65e77af10"
+      }
+    ]
+  },
+  "local_bridge": {
+    "passed": 15,
+    "file": "logs/bridge.json",
+    "sha256": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+  },
+  "integration_command": "ALPHALAB_EVIDENCE_APP_SERVER=1 ALPHALAB_EVIDENCE_SEED_BINARY=<prior-release> python3 -I -B tests/evidence_roles_stdio.py",
+  "integration": {
+    "scope": "synthetic evidence role transport",
+    "provenance": "RECONSTRUCTED_FROM_CHAT",
+    "synthetic_only": true,
+    "run_id": "505c59c2420a4b9aa7698d013afead59",
+    "review_id": "e8d95c87dbf240da9b0f24c25c56207c",
+    "attempt": 1,
+    "definition_sha256": "91a331724f3fd9c19c4cd2ac7c1db17fc4d52da80eda4e8a93b0088563242cc7",
+    "manifest_sha256": "b320c8e16c939081d08fd98e98083a59e69ea6971eac7b550ade5eafb3269157",
+    "tools": {
+      "researcher": {
+        "listed": [
+          "get_run_status"
+        ],
+        "read": "get_run_status",
+        "denied_tool_calls": [
+          "get_audit_evidence",
+          "submit_research"
+        ]
+      },
+      "reviewer": {
+        "listed": [
+          "get_audit_evidence"
+        ],
+        "read": "get_audit_evidence",
+        "denied_tool_calls": [
+          "get_run_status",
+          "verify_research_attempt"
+        ]
+      }
+    },
+    "app_server": {
+      "researcher": {
+        "tools": [
+          "get_run_status"
+        ],
+        "run_id": "505c59c2420a4b9aa7698d013afead59",
+        "definition_sha256": "91a331724f3fd9c19c4cd2ac7c1db17fc4d52da80eda4e8a93b0088563242cc7",
+        "manifest_sha256": "b320c8e16c939081d08fd98e98083a59e69ea6971eac7b550ade5eafb3269157",
+        "attempt": 1,
+        "model_turns": 0
+      },
+      "reviewer": {
+        "tools": [
+          "get_audit_evidence"
+        ],
+        "run_id": "505c59c2420a4b9aa7698d013afead59",
+        "definition_sha256": "91a331724f3fd9c19c4cd2ac7c1db17fc4d52da80eda4e8a93b0088563242cc7",
+        "manifest_sha256": "b320c8e16c939081d08fd98e98083a59e69ea6971eac7b550ade5eafb3269157",
+        "attempt": 1,
+        "model_turns": 0
+      }
+    },
+    "result_sha256": "880615f0d10b1e8ada905586b98b7112f6258bb55e58fc6f0b0fb5404f117f3c",
+    "assignment_sha256": "9ae1bced2bfaac2b5818ce70f25b880a31124a202396bdf8014776a042357d3a",
+    "http_denials": [
+      {
+        "role": "researcher",
+        "method": "POST",
+        "path": "/v1/workspace/research/runs",
+        "supplied_identity": false,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "researcher",
+        "method": "POST",
+        "path": "/v1/workspace/research/runs/505c59c2420a4b9aa7698d013afead59/approve",
+        "supplied_identity": false,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "researcher",
+        "method": "GET",
+        "path": "/v1/workspace/research/reviews/e8d95c87dbf240da9b0f24c25c56207c",
+        "supplied_identity": false,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "researcher",
+        "method": "GET",
+        "path": "/v1/workspace/research/runs/e4969714ef924b48aa2f7b26886b3d34",
+        "supplied_identity": false,
+        "status": 404,
+        "error": "not_found"
+      },
+      {
+        "role": "researcher",
+        "method": "GET",
+        "path": "/v1/workspace/research/runs/505c59c2420a4b9aa7698d013afead59",
+        "supplied_identity": true,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "reviewer",
+        "method": "GET",
+        "path": "/v1/workspace/research/runs/505c59c2420a4b9aa7698d013afead59",
+        "supplied_identity": false,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "reviewer",
+        "method": "POST",
+        "path": "/v1/workspace/research/reviews/e8d95c87dbf240da9b0f24c25c56207c/verify",
+        "supplied_identity": false,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "reviewer",
+        "method": "GET",
+        "path": "/v1/workspace/research/reviews/e8d95c87dbf240da9b0f24c25c56207c",
+        "supplied_identity": true,
+        "status": 403,
+        "error": "scope_not_granted"
+      },
+      {
+        "role": "reviewer",
+        "method": "GET",
+        "path": "/v1/workspace/research/reviews/00000000000000000000000000000000",
+        "supplied_identity": false,
+        "status": 404,
+        "error": "not_found"
+      }
+    ],
+    "blocked": {
+      "stage": "score",
+      "reason": "incomplete_panel"
+    },
+    "score_snapshot_sha256": "8f9f7f5778e4d241db6fd5eda850fc8eb9f34cef31aa9e06759e8f03c44f49d6",
+    "decision_utc_s": 300,
+    "late_received_at_utc_s": 301,
+    "seed_binary_sha256": "242d79b3f538d6b021282fee8576f45577e78632f217e530ae8dc0fc051363b3",
+    "reader_binary_sha256": "4fb8bdb538cc9b91212b04201b19adb3bf35d0fcc927ccc5e6876d406b34a0fd",
+    "existing_databases_unchanged_on_enabling_readers": true,
+    "research_and_audit_files_unchanged_during_reads": true,
+    "model_turns": 0,
+    "model_behavior_evaluated": false,
+    "research_validated": false,
+    "deployment_permitted": false
+  },
+  "model_behavior": "not_evaluated",
+  "limits": [
+    "Inventory covers the AlphaLab MCP server. The Codex host called its tools directly using a fixture provider.",
+    "Read authority is scoped to an owner or assigned reviewer. The fixture supplies one specific attempt for the comparison.",
+    "The identifiers refer to a disposable fixture. Production data, market research, research adoption and Site deployment are outside this acceptance."
+  ]
+}

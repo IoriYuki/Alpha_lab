@@ -4,6 +4,15 @@ The project registers one local MCP server, `alphalab`. By default it exposes tw
 over stdio. A tool request passes through the same Rust input and evidence checks as a
 CLI request, then uses pinned Microsoft Qlib code for the calculation.
 
+For isolated evidence reads, launch the same server with `--evidence-role
+researcher` or `--evidence-role reviewer`. Each process exposes one tool,
+`get_run_status` or `get_audit_evidence`, respectively. The Rust service issues
+two distinct GET-only credentials when started with `--research-evidence-readers`,
+a research owner and a different audit reviewer. Supply each process with its own
+token in `ALPHALAB_EVIDENCE_TOKEN` and the loopback origin in `ALPHALAB_EVIDENCE_URL`.
+Restarting the Rust service without the option disables both reader grants.
+[Configuration, fixture and evaluation cases](RESEARCH_AGENT_EVAL.md)
+
 An explicitly configured catalog adds three read-only tools to that session. They read
 persisted rows through the Site API. [Catalog configuration and result types](FACTOR_CATALOG.md)
 
