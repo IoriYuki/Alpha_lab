@@ -104,10 +104,11 @@ and the six-row upstream IC comparison have distinct inputs and scopes.
 The [durable IC component study](RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
 binds two separately approved attempts to the same six-row panel and component
 plan. Its read-only comparison retains the per-arm budgets, input and attempt
-digests, and measured resource summaries. It can report a missing or failed
-arm before any pairwise result is available. Enforcing resource ceilings
-across a discovery study and measuring cost per independently validated
-candidate remain open.
+digests, and measured resource summaries. New component approvals set equal
+limits of five seconds of process CPU and fifteen seconds elapsed for each
+arm's single numerical worker. The archive records an overrun as a failed,
+spent attempt and withholds the paired metrics. Multi-attempt discovery
+budgets and cost per independently validated candidate remain open.
 
 Report factor redundancy, parameter stability and regime sensitivity as defined secondary
 analyses, with their search history. Do not infer capacity from daily turnover alone or

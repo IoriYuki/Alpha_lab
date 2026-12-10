@@ -118,3 +118,7 @@ The fixed IC component study uses two owner-approved, one-unit attempts on one
 six-row panel. Keep both original receipts, their measured resources and the
 frozen source pins. Report missing arms explicitly. A match supports component
 agreement on that panel. [Run contract](docs/RESEARCH_RUNS.md#archive-the-rd-agentqlib-component-comparison)
+
+For v2 IC component plans, keep the same numerical-worker CPU and elapsed
+limits for each arm. Report measured usage for stopped attempts and retain
+their spent invocation. Historical v1 receipts keep their recorded terms.

@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_ic_component_worker_limits",
+  "status": "passed",
+  "recorded_utc": "2026-12-10T11:50:00+00:00",
+  "implementation_commit": "07a3326bab691c52c952c87d8d081de72be2d78e",
+  "binary_sha256": "3c37e4c19d39572f771d5026ae84eade7c8b3caca144a1ee31b06bbca093019f",
+  "worker_limits": {
+    "cpu_seconds": 5,
+    "max_workers": 1,
+    "scope": "per_arm_numeric_worker",
+    "wall_seconds": 15
+  },
+  "policy_version": "fixed-ic-component-comparison-v2",
+  "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+  "stop_experiment": {
+    "study_instance_sha256": "cfee16d5dbdfabc759115201b42792d4279cf2b8d6a04ee8bc2b553dbb2ef5b7",
+    "plan_sha256": "cc98eccc7da575ca20713be4f66a761e2fd073554ba2aa70de878e484e51b5e2",
+    "status": "incomplete",
+    "periods": null,
+    "budget": {
+      "limit_units": 2,
+      "reserved_units": 0,
+      "retries": 0,
+      "spent_units": 2
+    },
+    "arms": {
+      "baseline": {
+        "run_id": "ff1f6fbf761942eaaf6d02ad245e3b57",
+        "definition_sha256": "9bfbb91ea6ab31194668c226ddc5df8565b07888e685640d502139da1f5e154f",
+        "manifest_sha256": "701d282bb50c47b08e86357515dc703df232f967a3c0159344dc62048f6d597a",
+        "attempt_manifest": {
+          "approval_sha256": "84b276f86d3efee353a78c8f303f4a65ebf34be5e3389dd6e6724d0bd1c8dfee",
+          "approved_at": 1796903315,
+          "attempt": 1,
+          "definition_sha256": "9bfbb91ea6ab31194668c226ddc5df8565b07888e685640d502139da1f5e154f",
+          "deployment_permitted": false,
+          "error": "component_cpu_limit",
+          "finished_at": 1796903317,
+          "paid_api_cost_usd": 0,
+          "research_validated": false,
+          "resource_usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": -9,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 40019,
+                "user_cpu_us": 4967758,
+                "wall_ns": 2545006642,
+                "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 0,
+              "user_cpu_us": 20342
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 5028119,
+            "wall_ns": 2545869038
+          },
+          "result_sha256": null,
+          "run_id": "ff1f6fbf761942eaaf6d02ad245e3b57",
+          "schema_version": 1,
+          "scope": "synthetic_research_attempt",
+          "started_at": 1796903315,
+          "status": "failed",
+          "synthetic_only": true,
+          "work_units": 1
+        },
+        "worker_cpu_us": 5007777,
+        "observed_before_stop": {
+          "cpu_us": 4998068,
+          "main_thread_cpu_us": 39100,
+          "mode": "cpu",
+          "process_stopped": true,
+          "wall_ns": 2521016657
+        }
+      },
+      "current": {
+        "run_id": "ebfb95a6e186442da9679bb30b4ee5ba",
+        "definition_sha256": "adc2970d25fdc164de1800bed69f199250a68409579210325be59adce66466de",
+        "manifest_sha256": "739b647e4ebf7c918316a2bed58972c43c73b7bdea79840f38779794b80a4c8a",
+        "attempt_manifest": {
+          "approval_sha256": "8c18bfe07e353fbaf4cbedc868ebfb3d595dd81164528093fad3de86693e4d09",
+          "approved_at": 1796903317,
+          "attempt": 1,
+          "definition_sha256": "adc2970d25fdc164de1800bed69f199250a68409579210325be59adce66466de",
+          "deployment_permitted": false,
+          "error": "component_wall_limit",
+          "finished_at": 1796903332,
+          "paid_api_cost_usd": 0,
+          "research_validated": false,
+          "resource_usage": {
+            "method": "linux_rusage_thread_wait4",
+            "schema_version": 1,
+            "subprocesses": [
+              {
+                "exit_code": -14,
+                "reason": null,
+                "sequence": 1,
+                "state": "exited",
+                "system_cpu_us": 56971,
+                "user_cpu_us": 48353,
+                "wall_ns": 15001619773,
+                "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77"
+              }
+            ],
+            "thread": {
+              "reason": null,
+              "system_cpu_us": 75216,
+              "user_cpu_us": 57155
+            },
+            "total_cpu_reason": null,
+            "total_cpu_us": 237695,
+            "wall_ns": 15003017909
+          },
+          "result_sha256": null,
+          "run_id": "ebfb95a6e186442da9679bb30b4ee5ba",
+          "schema_version": 1,
+          "scope": "synthetic_research_attempt",
+          "started_at": 1796903317,
+          "status": "failed",
+          "synthetic_only": true,
+          "work_units": 1
+        },
+        "worker_cpu_us": 105324,
+        "observed_before_stop": {
+          "cpu_us": 103818,
+          "main_thread_cpu_us": 103818,
+          "mode": "wall",
+          "process_stopped": true,
+          "wall_ns": 14932609984
+        }
+      }
+    },
+    "method": "The baseline stand-in ran hashing in two threads while its main thread slept and sampled usage. The current stand-in slept and sampled its clocks. The test checked each exact PID generation had stopped, read the sealed manifest over HTTP/MCP, rejected retries, and reread the original records following a workerless restart."
+  },
+  "fixed_component_agreement": {
+    "plan_sha256": "cc98eccc7da575ca20713be4f66a761e2fd073554ba2aa70de878e484e51b5e2",
+    "arms": {
+      "baseline": {
+        "run_id": "0e5fc9dd3f294dff94b214e6dd8fe407",
+        "attempt": 1,
+        "manifest_sha256": "bbb10fb175b46537888c6dc823ea9b0710db130f7764ac792959b7a30241d7f0",
+        "result_sha256": "0c8ba9a4ef8b55b7b562df262c3376b5bddeed4e890fbc52cbafe59f164038d6"
+      },
+      "current": {
+        "run_id": "d6d8d5c91acb487bace525ff10a91423",
+        "attempt": 1,
+        "manifest_sha256": "67b41633e6f6dde1118f98e98b99290f57e0f0e4e9be3550de47cf1ea1b86dea",
+        "result_sha256": "3a77295ea977ba125ed3a9f4b9984c3b9072266a295ca27aeb04ab2b860ae541"
+      }
+    },
+    "periods": [
+      {
+        "decision_utc_s": 1704153600,
+        "label_end_utc_s": 1704157200,
+        "pearson_ic": {
+          "absolute_difference": 0.0,
+          "baseline": 0.9607689228305228,
+          "current": 0.9607689228305228,
+          "direction_match": true
+        },
+        "rank_ic": {
+          "absolute_difference": 0.0,
+          "baseline": 1.0,
+          "current": 1.0,
+          "direction_match": true
+        },
+        "sample_size": 3
+      },
+      {
+        "decision_utc_s": 1704240000,
+        "label_end_utc_s": 1704243600,
+        "pearson_ic": {
+          "absolute_difference": 0.0,
+          "baseline": -1.0,
+          "current": -1.0,
+          "direction_match": true
+        },
+        "rank_ic": {
+          "absolute_difference": 0.0,
+          "baseline": -1.0,
+          "current": -1.0,
+          "direction_match": true
+        },
+        "sample_size": 3
+      }
+    ],
+    "budget": {
+      "limit_units": 2,
+      "reserved_units": 0,
+      "retries": 0,
+      "spent_units": 2
+    }
+  },
+  "ordinary_exit": {
+    "baseline": {
+      "error": "worker_failed",
+      "exit_code": 7,
+      "manifest_sha256": "4df1ef857cad01df1cd38ec15a160e36fda367b8afb20312fb4c0c084cacf820"
+    },
+    "current": {
+      "error": "worker_failed",
+      "exit_code": 7,
+      "manifest_sha256": "a96f284bf12d7f54a20fb2d5bfe5c31adece1b1bace3757953c5610f2187b0df"
+    }
+  },
+  "v1_upgrade": {
+    "database_sha256_before_after": "edc03e6ac6fc337b09627da382caf46ba75251e4b47329d3a1f28c91074f4efd",
+    "http_body_sha256_before_after": {
+      "baseline": "c7f8d2ecdcbea6343de10b33591730e470e6ce1f9718bf7eec4906c03b2a36ea",
+      "complete_report": "bd78aa02c68d6cb9b4b84ac866103617ea10af34537485ca6e2961250625e699",
+      "current": "6c263a5c7032a05e6b5b785744ad1c9f633ee2e13eb8b23a2d089d0cafe7ac80",
+      "missing_arm_report": "13087806126ea41843e077ba21517e526519b619e50b6326f74cb34dbd364c04",
+      "missing_run": "e0655251339595b8f24a2f444e9b624f90c74cf93aec850a5fee2ab96decc2be"
+    },
+    "kind": "actual_v1_workerless_upgrade",
+    "mixed_version_submission_rejected": true,
+    "prior_binary_sha256": "5ac6e24505fcc4bccd0867ecfe3d059bea76d4e97290987bd7a9709c5841283a",
+    "v1_snapshots_unchanged": true
+  },
+  "model_free_app_server": {
+    "schema_version": 1,
+    "scope": "synthetic_component_v2_app_server_acceptance",
+    "status": "passed",
+    "binary_sha256": "3c37e4c19d39572f771d5026ae84eade7c8b3caca144a1ee31b06bbca093019f",
+    "host": {
+      "tools": [
+        "get_component_comparison",
+        "get_run_status",
+        "research_pit_ic",
+        "research_portfolio_replay",
+        "submit_research"
+      ],
+      "component_study": {
+        "scope": "synthetic_ic_component_comparison",
+        "policy_version": "fixed-ic-component-comparison-v2",
+        "status": "matched",
+        "study_key": "component-app-server-v2-smoke",
+        "study_instance_sha256": "413ff5a78ae9ca2809cff44576049f846ab65cb59b1f1aced73d20bf2accbb33",
+        "plan_sha256": "cc98eccc7da575ca20713be4f66a761e2fd073554ba2aa70de878e484e51b5e2",
+        "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+        "budget": {
+          "limit_units": 2,
+          "reserved_units": 0,
+          "spent_units": 2,
+          "retries": 0
+        },
+        "costs": {
+          "model_calls": 0,
+          "paid_api_cost_usd": 0,
+          "data_downloads": 0
+        },
+        "read_only": true,
+        "full_rdagent_workflow_executed": false,
+        "synthetic_only": true,
+        "research_validated": false,
+        "deployment_permitted": false,
+        "worker_limits": {
+          "scope": "per_arm_numeric_worker",
+          "cpu_seconds": 5,
+          "wall_seconds": 15,
+          "max_workers": 1
+        },
+        "arms": {
+          "baseline": {
+            "run_id": "21d871dbc3414c8ba6805842639a028e",
+            "attempt": 1,
+            "status": "succeeded",
+            "definition_sha256": "32626cf6c62085b837bfd31ccc5e333e07ea8190d2cc11f34f6f0f20c0f8ea8d",
+            "manifest_sha256": "927fecc3757355d296a3f93e45b9cd5114e196cd3fa54aa0918fce09c28b06f2",
+            "result_sha256": "0c8ba9a4ef8b55b7b562df262c3376b5bddeed4e890fbc52cbafe59f164038d6",
+            "engine_commit": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+            "worker_sha256": "74b03477c5e8c6ef0acf067f2949bf832949b3b7649fbdb824c0de05b8aab2e1",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "wall_ns": 1357746627,
+              "total_cpu_us": 1369320
+            }
+          },
+          "current": {
+            "run_id": "3b906bd992c049f3ab9a0bd05042d367",
+            "attempt": 1,
+            "status": "succeeded",
+            "definition_sha256": "2026834ca91d565f7178a011151e3fbcbcf8028cc27b1308a757f843450385a6",
+            "manifest_sha256": "e9fe6dc16e775db5a436371d5504130d6dd2e74b6262040aab3cc1ed49c28efa",
+            "result_sha256": "3a77295ea977ba125ed3a9f4b9984c3b9072266a295ca27aeb04ab2b860ae541",
+            "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+            "worker_sha256": "f5ae27955e1ec49a6ba92bdeea6e4525b037db2dbfade8efa87358a28a673c77",
+            "resource_usage": {
+              "method": "linux_rusage_thread_wait4",
+              "wall_ns": 1178514284,
+              "total_cpu_us": 1187808
+            }
+          }
+        }
+      },
+      "model_turns": 0
+    },
+    "workerless_restart": true,
+    "archived_report_unchanged": true,
+    "archived_runs_unchanged": true,
+    "research_ledger_unchanged": true,
+    "cross_owner_rejected": true,
+    "gateway_and_run_grant_distinct": true,
+    "model_turns": 0,
+    "synthetic_only": true,
+    "research_validated": false,
+    "deployment_permitted": false
+  },
+  "local_bridge_contract": {
+    "checks_passed": 15,
+    "site_deployed": false
+  },
+  "verification": {
+    "cargo_command": "cargo test --locked --offline -j 2 -- --test-threads=2",
+    "cargo_tests_passed": 329,
+    "python_suites": {
+      "component-limits.log": [
+        2
+      ],
+      "component-success.log": [
+        2
+      ],
+      "sdk-and-ledger.log": [
+        4,
+        2,
+        2
+      ]
+    },
+    "python_tests_passed": 12,
+    "suite_files": [
+      "tests/test_component_budget_enforcement.py",
+      "tests/test_durable_component_study.py",
+      "tests/test_component_study_mcp.py",
+      "tests/test_research_run_tools.py",
+      "tests/research_resource_usage_http.py"
+    ],
+    "raw_evidence_sha256": {
+      "cargo-test.log": "d18e28a5863024cdb4d20e4b67f72530efa476573f73e10effec1973d8e74f3b",
+      "release.log": "765f1396d07f30f3a451cd3f9d9cad4e83c92c8e0aecf955ffc09061a6cf1e02",
+      "sdk-and-ledger.log": "275e25b4a5e8802c77562dd62f8982a5835f7ac36878ba31b48692e4e4663a62",
+      "component-limits.log": "7e7f688ae9edbbd94f0b374a9e2a94217d47c7eeff7a732d08adfb9bc3581b28",
+      "component-success.log": "7b4e9f44881390bca39930624fb393ceb8fc16cfdf644aeb136db4475bb024f0",
+      "component-limits.json": "6e1c7cd813bbf753b69a6f0b691bd91df1db112ddd18c108bbf79a7749157f64",
+      "component-success.json": "996722c2df1b98d84b7149d2780a661612fd5260bc907fd1e97299342e476d7d",
+      "app-server.json": "e5dad87ee7d757d0326a6f861612a86eb57ab99e1f061ed57fd882e246d0e446",
+      "app-server.log": "0bb0fa6f757c4e5701561832b54d9b69777714e2fc12bf213ebff4fa66e8bf2d",
+      "site.json": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3"
+    }
+  },
+  "synthetic_only": true,
+  "model_calls": 0,
+  "paid_api_cost_usd": 0,
+  "research_validated": false,
+  "deployment_permitted": false,
+  "interpretation": "These limits cover each trusted fixed numerical worker and its threads. Scheduling can add delay before reaping. The experiment did not run multi-attempt discovery, establish market results or validate a strategy."
+}

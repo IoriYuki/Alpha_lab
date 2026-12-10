@@ -123,6 +123,32 @@ gateway. Each claim consumes one invocation. Repeating a submission with the
 same key retrieves its original run. This fixed study allows one attempt per
 arm. A failed arm keeps its error and measured usage in the ledger.
 
+New approvals bind `fixed-ic-component-v2`. The baseline and current arm
+each get one fixed numerical worker with a five-second process CPU limit
+and a fifteen-second elapsed limit. CPU includes its threads. Elapsed time
+includes Python startup and imports. Each arm has its own allowance, and an
+unused allowance cannot be transferred to the other arm. The approval wait,
+Rust orchestration and other arms fall outside these limits.
+
+Linux supervises the direct worker with its process CPU clock, a monotonic
+elapsed clock, a kernel CPU limit and an alarm. The frozen numerical programs
+run without child processes. Operating-system scheduling affects when the
+worker is reaped. The receipt therefore records the full observed use, which
+can exceed the threshold. If the recorded clocks cannot substantiate a CPU
+limit, the failed attempt retains its measurements and a generic worker error.
+
+A CPU or elapsed stop seals a failed attempt with `component_cpu_limit` or
+`component_wall_limit`. Its invocation stays spent. Read the measured times
+from the attempt manifest, including any supervisor or scheduling delay.
+The comparison withholds both IC differences when either arm fails.
+If the approval or lease expires before the scheduler records a stop, the
+manifest carries the expiry and the event chain retains the observed stop.
+Stored v1 plans and comparisons retain their original shape. Use a new study
+key to start a v2 pair if an earlier build registered the first arm.
+The [worker limit receipt](evidence/component-worker-limits.synthetic.json)
+includes the two stops, an ordinary worker error, a successful comparison and
+byte-for-byte reads of a ledger created by the v1 release.
+
 With the existing owner run grant and `ALPHALAB_COMPONENT_STUDY_TOOLS=1`, call
 `get_component_comparison({"study_key":"ic-check"})`. The backend also exposes
 `POST /v1/workspace/research/runs/component-study` with that body. The report

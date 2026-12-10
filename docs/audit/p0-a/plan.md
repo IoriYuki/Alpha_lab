@@ -30,7 +30,9 @@ Cloud 分支 `feature/research-mcp` 的 `4cd5fd4` 实现了三点网格，`22759
 
 **P0-C/D 的只读工具已分权验收。** 两个角色通过 SDK 和独立的 Codex App Server 会话分别读到同一次尝试，各自仅有一个读取工具。研究者看到评分阻断，复核者可从原件核对接收时点。已准备两项中文行为评估任务，实际模型回合须另获授权。[工程回执](../../evidence/evidence-roles.synthetic.json) · [模型评估案例](../../RESEARCH_AGENT_EVAL.md)
 
-**六行 IC 组件对照已接入账本。** RD-Agent/Qlib 参考臂与 AlphaLab 当前臂分别登记、审批和计量。按研究键读取时，用两份原始尝试对齐决策时点，比较 Pearson IC 和秩 IC。预算按两次固定调用登记。下一步是用合成负例验证两组按预先声明的资源上限停止及超限后的记账行为；全流程市场对照仍需数据权利、独立留出和预算授权。[组件对照验收](../../evidence/durable-component-study.synthetic.json) · [对照协议](../../BASELINE_PROTOCOL.md)
+**六行 IC 组件对照已接入账本。** RD-Agent/Qlib 参考臂与 AlphaLab 当前臂分别登记、审批和计量。按研究键读取时，用两份原始尝试对齐决策时点，比较 Pearson IC 和秩 IC。每臂登记一次固定调用，新建 v2 计划还给每臂唯一的数值进程分配 5 秒 CPU 和 15 秒运行时间。旧 v1 归档保留原预算。全流程发现实验仍需覆盖多次搜索的累计用量、部分失败和有效候选分母；市场对照还需数据权利、独立留出和预算授权。[组件对照验收](../../evidence/durable-component-study.synthetic.json) · [对照协议](../../BASELINE_PROTOCOL.md)
+
+双臂限额已在隔离账本实测。CPU 负例用了进程内两个计算线程，停止时 `wait4` 共记录 5.008 秒 CPU。等待负例记录了 15.002 秒运行时间。两个失败尝试各消耗一次调用，重启后可读。真实 v1 二进制创建的旧账本在新版本下读回，五份 HTTP 响应和数据库均逐字节一致。[限额与兼容性验收](../../evidence/component-worker-limits.synthetic.json)
 
 ## 对照最初的七个产品方向
 
