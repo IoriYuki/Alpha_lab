@@ -13,8 +13,8 @@ hooks = true
 [mcp_servers.alphalab]
 command = "python3"
 args = ["-I", "-B", "integrations/research_mcp/server.py"]
-enabled_tools = ["research_pit_ic", "research_portfolio_replay", "search_factors", "get_factor", "get_replay_evidence", "submit_research", "get_run_status", "get_audit_evidence", "verify_research_attempt", "compare_upstream_fixture", "search_research", "compare_factors", "search_factor_history", "check_data_admission", "list_datasets", "get_backtest_results", "cancel_run", "plan_research", "get_factor_grid", "check_baseline_plan"]
-env_vars = ["CATALOG_URL", "CATALOG_READER_TOKEN", "SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN", "RESEARCH_AUDIT_URL", "RESEARCH_AUDITOR_TOKEN", "ALPHALAB_BASELINE_TOOLS", "ALPHALAB_RESEARCH_HISTORY_TOOLS", "ALPHALAB_RESEARCH_READ_TOOLS", "ALPHALAB_RESEARCH_CANCEL_TOOLS", "SYNTHETIC_CANCEL_URL", "SYNTHETIC_CANCEL_TOKEN", "ALPHALAB_RESEARCH_PLANNING_TOOLS", "ALPHALAB_RESEARCH_GRID_TOOLS", "ALPHALAB_BASELINE_PLAN_TOOLS"]
+enabled_tools = ["research_pit_ic", "research_portfolio_replay", "search_factors", "get_factor", "get_replay_evidence", "submit_research", "get_run_status", "get_audit_evidence", "verify_research_attempt", "compare_upstream_fixture", "search_research", "compare_factors", "search_factor_history", "check_data_admission", "list_datasets", "get_backtest_results", "cancel_run", "plan_research", "get_factor_grid", "check_baseline_plan", "get_component_comparison"]
+env_vars = ["CATALOG_URL", "CATALOG_READER_TOKEN", "SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN", "RESEARCH_AUDIT_URL", "RESEARCH_AUDITOR_TOKEN", "ALPHALAB_BASELINE_TOOLS", "ALPHALAB_RESEARCH_HISTORY_TOOLS", "ALPHALAB_RESEARCH_READ_TOOLS", "ALPHALAB_RESEARCH_CANCEL_TOOLS", "SYNTHETIC_CANCEL_URL", "SYNTHETIC_CANCEL_TOKEN", "ALPHALAB_RESEARCH_PLANNING_TOOLS", "ALPHALAB_RESEARCH_GRID_TOOLS", "ALPHALAB_BASELINE_PLAN_TOOLS", "ALPHALAB_COMPONENT_STUDY_TOOLS"]
 startup_timeout_sec = 20
 tool_timeout_sec = 40
 

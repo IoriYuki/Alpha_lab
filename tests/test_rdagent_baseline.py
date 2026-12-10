@@ -20,6 +20,21 @@ ERROR = API["ComparisonError"]
 
 
 class RdAgentBaselineTests(unittest.TestCase):
+    def test_embedded_source_bundle_uses_the_same_pins_without_disk_fallback(self):
+        paths = {file.retained_path for file in API["UPSTREAM_FILES"]} | {API["EXTRACTION"], API["ADAPTER"]}
+        embedded = {path: (ROOT / path).read_bytes() for path in paths}
+        unavailable_root = Path("/no-retained-component-files-here")
+        self.assertEqual(
+            API["verify_source"](unavailable_root, embedded=embedded).evidence(),
+            API["verify_source"]().evidence(),
+        )
+        with self.assertRaisesRegex(ERROR, "invalid_embedded_source_bundle"):
+            API["verify_source"](unavailable_root, embedded={})
+        replaced = dict(embedded)
+        replaced[API["RDAGENT_EVALUATOR"]] += b"\n"
+        with self.assertRaisesRegex(ERROR, "upstream_source_mismatch"):
+            API["verify_source"](unavailable_root, embedded=replaced)
+
     def invoke(self, raw, binary):
         with tempfile.TemporaryDirectory() as detached:
             return subprocess.run(

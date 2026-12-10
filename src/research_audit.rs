@@ -122,6 +122,15 @@ fn serialize(value: &Value) -> Result<String> {
 /// Original bytes, rather than a re-encoding of parsed floating point JSON, are pinned.
 fn source(runs: &Connection, author: &str, id: &str, attempt: u64) -> Result<Value> {
     let receipt = research_runs::status(runs, author, id)?;
+    let fixture = receipt["definition"]["fixture"]
+        .as_str()
+        .context("integrity_failed")?;
+    // Ownership is checked above. This audit policy releases originals only for
+    // its existing factor/replay recipes, not a shared-ledger component run.
+    ensure!(
+        crate::research_fixtures::FIXTURES.contains(&fixture),
+        "evidence_release_denied"
+    );
     let selected = receipt["attempts"]
         .as_array()
         .context("integrity_failed")?

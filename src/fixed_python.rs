@@ -243,7 +243,7 @@ print(json.dumps({'user': round(used.ru_utime * 1000000),
             interrupt.join().unwrap();
             return;
         }
-        let output = Command::new(env::current_exe().unwrap())
+        let output = Command::new("/proc/self/exe")
             .args(["--exact", "fixed_python::tests::wait4_survives_a_non_restarting_signal_in_an_isolated_test_process"])
             .env("ALPHA_WAIT4_SIGNAL_CHILD", "1").output().unwrap();
         assert!(

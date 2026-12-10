@@ -558,6 +558,10 @@ impl ResearchService {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_grid::read(&self.history, owner, body);
             }
+            "component-study" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::research_component_report::read(&self.history, owner, body);
+            }
             "factor-history" => {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_lineage::search(&self.history, owner, body);

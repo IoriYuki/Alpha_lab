@@ -222,9 +222,14 @@ def project_receipt(value: Any, request: PlanRequest, raw_request: bytes) -> dic
         limitations[2] = MIXED_BUDGET_LIMITATION if study else GRID_BUDGET_LIMITATION
     elif study:
         limitations[2] = STUDY_BUDGET_LIMITATION
+    component_limitations = list(limitations)
+    component_limitations[1] = (
+        "The nine registered factor/replay recipes are this planner's entire inventory; "
+        "component experiments are excluded. A proposal cannot submit, approve, spend, or retry."
+    )
     if (
         receipt.request_sha256 != hashlib.sha256(raw_request).hexdigest()
-        or receipt.limitations != limitations
+        or receipt.limitations not in (limitations, component_limitations)
         or type(value["detail"]["history_complete"]) is not bool
         or type(value["detail"]["history_run_limit"]) is not int
     ):

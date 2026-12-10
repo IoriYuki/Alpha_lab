@@ -1,5 +1,8 @@
 //! Durable synthetic research runs. The caller owns format validation and the service lock.
-use crate::{policy, research_fixtures, research_portfolio_study, research_weighted_difference};
+use crate::{
+    policy, research_component, research_fixtures, research_portfolio_study,
+    research_weighted_difference,
+};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
@@ -103,9 +106,16 @@ struct StudyRegistration {
 }
 
 const GRID_INSTANCE_VERSION: &str = "factor-grid-instance-v1";
+const COMPONENT_INSTANCE_VERSION: &str = "ic-component-instance-v1";
 
 fn instance_digest(version: &str, owner: &str, prefix: &str) -> Result<String> {
-    ensure!(identifier(prefix, 110), "invalid_input");
+    // Both component keys must fit the 120-byte run key, including ".ic_baseline".
+    let max_prefix = if version == COMPONENT_INSTANCE_VERSION {
+        108
+    } else {
+        110
+    };
+    ensure!(identifier(prefix, max_prefix), "invalid_input");
     Ok(policy::digest(
         &json!({"version":version, "owner":owner, "study_key":prefix}),
     ))
@@ -114,8 +124,11 @@ fn instance_digest(version: &str, owner: &str, prefix: &str) -> Result<String> {
 pub(crate) fn grid_instance_digest(owner: &str, study_key: &str) -> Result<String> {
     instance_digest(GRID_INSTANCE_VERSION, owner, study_key)
 }
+pub(crate) fn component_instance_digest(owner: &str, study_key: &str) -> Result<String> {
+    instance_digest(COMPONENT_INSTANCE_VERSION, owner, study_key)
+}
 
-/// The owner/idem index permits one row per declared member. The two study
+/// The owner/idem index permits one row per declared member. The study
 /// families use different digest namespaces even when the keys share a prefix.
 fn study_registration(owner: &str, fixture: &str, key: &str) -> Result<Option<StudyRegistration>> {
     let grid_suffixes = research_weighted_difference::GRID_MEMBERS.map(|(_, key)| key);
@@ -128,6 +141,17 @@ fn study_registration(owner: &str, fixture: &str, key: &str) -> Result<Option<St
             )
         } else if let Some(member) = research_weighted_difference::grid_member(fixture) {
             (member, GRID_INSTANCE_VERSION, &grid_suffixes)
+        } else if let Some(arm) = research_component::arm(fixture) {
+            let suffix = match arm {
+                "baseline" => "ic_baseline",
+                "current" => "ic_current",
+                _ => anyhow::bail!("invalid_input"),
+            };
+            (
+                suffix,
+                COMPONENT_INSTANCE_VERSION,
+                &["ic_baseline", "ic_current"],
+            )
         } else {
             return Ok(None);
         };
@@ -487,7 +511,9 @@ fn bind_registered_study(
             sibling["code"]["manifest"]["executable"]
                 == definition["code"]["manifest"]["executable"]
                 && sibling["execution_admission"]["grid_plan_sha256"]
-                    == definition["execution_admission"]["grid_plan_sha256"],
+                    == definition["execution_admission"]["grid_plan_sha256"]
+                && sibling["execution_admission"]["component_plan_sha256"]
+                    == definition["execution_admission"]["component_plan_sha256"],
             "version_conflict"
         );
     }
@@ -514,7 +540,7 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
             && !question.trim().is_empty()
             && !question.chars().any(char::is_control)
             && (1..=10).contains(&budget)
-            && research_fixtures::FIXTURES.contains(&fixture),
+            && research_fixtures::is_registered(fixture),
         "invalid_input"
     );
     let request_hash = policy::digest(body);
@@ -1299,6 +1325,52 @@ mod tests {
         let mut over = request("large.baseline", "baseline");
         over["budget_units"] = json!(2);
         assert!(submit(&mut db, "owner", &over).is_err());
+    }
+
+    #[test]
+    fn ic_component_keys_bind_one_plan_and_fit_both_arms() {
+        let mut db = database();
+        let request = |key: &str, arm: &str, question: &str| {
+            json!({
+                "idempotency_key":format!("{key}.ic_{arm}"), "fixture":format!("component_{arm}_v1"),
+                "question":question, "budget_units":1
+            })
+        };
+        let key = "x".repeat(108);
+        let baseline = request(&key, "baseline", "Compare the IC kernels.");
+        let current = request(&key, "current", "Compare the IC kernels.");
+        let first = submit(&mut db, "owner", &baseline).unwrap();
+        assert_eq!(submit(&mut db, "owner", &baseline).unwrap(), first);
+        assert_eq!(
+            submit(&mut db, "owner", &request(&key, "current", "Other purpose"))
+                .unwrap_err()
+                .to_string(),
+            "idempotency_conflict"
+        );
+        let second = submit(&mut db, "owner", &current).unwrap();
+        let plan = &first["definition"]["execution_admission"];
+        assert_eq!(
+            plan["study_instance_sha256"],
+            component_instance_digest("owner", &key).unwrap()
+        );
+        assert_eq!(
+            plan["component_plan_sha256"],
+            policy::digest(&plan["component_plan"])
+        );
+        assert_eq!(
+            second["definition"]["execution_admission"]["component_plan_sha256"],
+            plan["component_plan_sha256"]
+        );
+        assert_eq!(second["owner_budget"]["reserved_units"], 0);
+        assert!(submit(
+            &mut db,
+            "owner",
+            &request(&"x".repeat(109), "current", "Too long")
+        )
+        .is_err());
+        let mut wrong_suffix = request("trial", "baseline", "Wrong suffix");
+        wrong_suffix["idempotency_key"] = json!("trial.ic_current");
+        assert!(submit(&mut db, "owner", &wrong_suffix).is_err());
     }
 
     #[test]

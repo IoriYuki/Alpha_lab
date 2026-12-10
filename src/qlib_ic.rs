@@ -4,7 +4,7 @@ use crate::{policy, PROVENANCE};
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 
-const WORKER: &str = concat!(
+pub(crate) const WORKER: &str = concat!(
     "\"\"\"\n",
     include_str!("../third_party/qlib/LICENSE"),
     "\"\"\"\n",

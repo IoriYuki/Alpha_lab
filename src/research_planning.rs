@@ -197,7 +197,7 @@ fn receipt(
         "execution_authorized":false,"data_or_factor_adopted":false,"model_calls":0,"paid_api_cost_usd":0,
         "limitations":[
             "The mechanism and falsifying observation are caller declarations. A matching software result does not test them.",
-            "The registered embedded synthetic recipes are the entire inventory. A proposal cannot submit, approve, spend, or retry.",
+            "The nine registered factor/replay recipes are this planner's entire inventory; component experiments are excluded. A proposal cannot submit, approve, spend, or retry.",
             budget_limitation
         ]
     })
@@ -241,11 +241,20 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
     }
     let mut by_fixture = BTreeMap::<String, Vec<ExistingRun>>::new();
     for run_id in &run_ids {
-        // Every run is validated even if it belongs to another fixed recipe.
+        // Validate the common owner ledger even for a different research family.
+        // Its count and budget still apply; only supported factor recipes can
+        // supply a planner identity or be treated as a duplicate candidate.
         let run = research_runs::read_receipt(&snapshot, owner, run_id)
             .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
         let definition = &run["definition"];
         let fixture = definition["fixture"].as_str().context("integrity_failed")?;
+        if !research_fixtures::FIXTURES.contains(&fixture) {
+            ensure!(
+                research_fixtures::is_registered(fixture),
+                "integrity_failed"
+            );
+            continue;
+        }
         let identity = recipe_identity(definition)?;
         if let Some(current) = identities.get(fixture) {
             by_fixture

@@ -649,7 +649,7 @@ fn dispatch_scoped(
                 | "manifest_conflict"
                 | "state_conflict"
                 | "version_conflict" => 409,
-                "invalid_input" | "invalid_role" => 400,
+                "invalid_input" | "invalid_role" | "unsupported_recipe" => 400,
                 "execution_disabled" => 503,
                 "task_limit"
                 | "run_budget_exhausted"

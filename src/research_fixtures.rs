@@ -1,6 +1,7 @@
 //! Frozen, embedded synthetic recipes. This is not a scientific admission authority.
 use crate::{
-    asof, policy, research, research_portfolio_study, research_weighted_difference, PROVENANCE,
+    asof, policy, research, research_component, research_portfolio_study,
+    research_weighted_difference, PROVENANCE,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
@@ -19,6 +20,10 @@ pub(crate) const FIXTURES: [&str; 9] = [
     "factor_grid_22_v1",
     "factor_grid_12_v1",
 ];
+
+pub fn is_registered(fixture: &str) -> bool {
+    FIXTURES.contains(&fixture) || research_component::arm(fixture).is_some()
+}
 
 pub fn is_portfolio(fixture: &str) -> bool {
     fixture == "portfolio_v1" || research_portfolio_study::arm(fixture).is_some()
@@ -157,6 +162,17 @@ fn recipe(fixture: &str) -> Result<Recipe> {
                 transformation: research_weighted_difference::grid_transformation(member)?,
             }
         }
+        "component_baseline_v1" | "component_current_v1" => Recipe {
+            calculator: "research_component::evaluate",
+            documents: vec![Document::new(
+                "panel",
+                research_component::PANEL_SOURCE,
+                research_component::PANEL,
+            )],
+            transformation: research_component::transformation(
+                research_component::arm(fixture).context("unknown component arm")?,
+            )?,
+        },
         _ => anyhow::bail!("unsupported synthetic research fixture"),
     };
     if fixture == "pit_ic_late_v1" {
@@ -356,6 +372,15 @@ fn source_manifest(fixture: &str) -> Value {
                 "sha256":policy::hash(include_bytes!("../integrations/portfolio_study/compare.py"))}),
         ]);
     }
+    if research_component::arm(fixture).is_some() {
+        manifest.extend(
+            research_component::source_pins()
+                .as_array()
+                .expect("fixed source list")
+                .iter()
+                .map(|source| json!({"path":source["path"],"sha256":source["sha256"]})),
+        );
+    }
     json!(manifest)
 }
 
@@ -383,7 +408,7 @@ fn environment(fixture: &str) -> Value {
         ),
     ];
     let mut manifest = json!({"os":std::env::consts::OS, "arch":std::env::consts::ARCH,
-        "qlib_commit":QLIB_COMMIT, "requirements_sha256":policy::hash(REQUIREMENTS.as_bytes()),
+        "qlib_commit":if fixture=="component_baseline_v1" {research_component::BASELINE_COMMIT}else{QLIB_COMMIT}, "requirements_sha256":policy::hash(REQUIREMENTS.as_bytes()),
         "requirements_text":REQUIREMENTS, "declared_versions":runtime_versions(),
         "version_evidence_at_definition":"declared_only_no_worker_started",
         "execution_version_policy":if is_portfolio(fixture) {"not_reported_by_existing_ledger_worker"} else {"require_exact_actual_ic_worker_versions_if_invoked"},
@@ -411,7 +436,8 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
     );
     ensure!(
         (research_portfolio_study::arm(fixture).is_none()
-            && research_weighted_difference::grid_member(fixture).is_none())
+            && research_weighted_difference::grid_member(fixture).is_none()
+            && research_component::arm(fixture).is_none())
             || budget_units == 1,
         "fixed study arm permits exactly one invocation unit"
     );
@@ -467,6 +493,14 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
         definition["execution_admission"]["grid_plan_sha256"] = json!(policy::digest(&plan));
         definition["execution_admission"]["grid_plan"] = plan;
     }
+    if research_component::arm(fixture).is_some() {
+        let binary = definition["code"]["manifest"]["executable"]["sha256"]
+            .as_str()
+            .context("missing executable hash")?;
+        let plan = research_component::plan(binary)?;
+        definition["execution_admission"]["component_plan_sha256"] = json!(policy::digest(&plan));
+        definition["execution_admission"]["component_plan"] = plan;
+    }
     Ok(definition)
 }
 
@@ -476,7 +510,8 @@ pub(crate) fn bind_study_instance(definition: &mut Value, digest: &str) -> Resul
     let fixture = definition["fixture"].as_str().context("invalid_input")?;
     ensure!(
         (research_portfolio_study::arm(fixture).is_some()
-            || research_weighted_difference::grid_member(fixture).is_some())
+            || research_weighted_difference::grid_member(fixture).is_some()
+            || research_component::arm(fixture).is_some())
             && digest.len() == 64
             && digest
                 .bytes()
@@ -515,6 +550,7 @@ pub fn execute(frozen: &Value) -> Result<Value> {
     let mut current = definition(question, fixture, budget)?;
     if research_portfolio_study::arm(fixture).is_some()
         || research_weighted_difference::grid_member(fixture).is_some()
+        || research_component::arm(fixture).is_some()
     {
         let digest = frozen["execution_admission"]["study_instance_sha256"]
             .as_str()
@@ -531,7 +567,9 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         .iter()
         .map(|doc| doc.content.as_bytes())
         .collect();
-    let receipt = if let Some(arm) = research_portfolio_study::arm(fixture) {
+    let receipt = if let Some(arm) = research_component::arm(fixture) {
+        research_component::evaluate(arm)?
+    } else if let Some(arm) = research_portfolio_study::arm(fixture) {
         research_portfolio_study::evaluate(arm)?
     } else if let Some(member) = research_weighted_difference::grid(fixture) {
         research_weighted_difference::evaluate_grid(member)?
@@ -553,7 +591,13 @@ pub fn execute(frozen: &Value) -> Result<Value> {
             && receipt["deployment_permitted"] == false,
         "unexpected calculator receipt"
     );
-    if receipt["status"] == "computed" && !is_portfolio(fixture) {
+    if research_component::arm(fixture).is_some() {
+        ensure!(
+            receipt["runtime"] == current["environment"]["declared_versions"]
+                && receipt["engine_commit"] == current["environment"]["qlib_commit"],
+            "component runtime or source pin drift"
+        );
+    } else if receipt["status"] == "computed" && !is_portfolio(fixture) {
         let versions = &receipt["calculation"]["runtime"];
         ensure!(
             *versions == current["environment"]["declared_versions"],

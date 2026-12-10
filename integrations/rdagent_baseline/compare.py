@@ -62,8 +62,8 @@ class UpstreamFile:
     git_blob_sha1: str
     sha256: str
 
-    def verify(self, root: Path) -> bytes:
-        raw = bounded_read(root / self.retained_path, MAX_SOURCE)
+    def verify(self, root: Path, embedded: dict[str, bytes] | None = None) -> bytes:
+        raw = source_bytes(root, self.retained_path, embedded)
         blob = b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
         if hashlib.sha1(blob).hexdigest() != self.git_blob_sha1 or digest(raw) != self.sha256:
             raise ComparisonError(f"upstream_source_mismatch: {self.retained_path}")
@@ -117,6 +117,16 @@ def bounded_read(path: Path, limit: int) -> bytes:
     return raw
 
 
+def source_bytes(root: Path, relative: str, embedded: dict[str, bytes] | None) -> bytes:
+    """The CLI reads retained files; the fixed Rust arm supplies compiled literals."""
+    if embedded is None:
+        return bounded_read(root / relative, MAX_SOURCE)
+    raw = embedded.get(relative)
+    if type(raw) is not bytes or len(raw) > MAX_SOURCE:
+        raise ComparisonError("invalid_embedded_source")
+    return raw
+
+
 @dataclass(frozen=True)
 class VerifiedSource:
     extraction: bytes
@@ -143,9 +153,13 @@ class VerifiedSource:
         }
 
 
-def verify_source(root: Path = ROOT) -> VerifiedSource:
+def verify_source(root: Path = ROOT, embedded: dict[str, bytes] | None = None) -> VerifiedSource:
+    if embedded is not None:
+        required = {file.retained_path for file in UPSTREAM_FILES} | {EXTRACTION, ADAPTER}
+        if type(embedded) is not dict or set(embedded) != required:
+            raise ComparisonError("invalid_embedded_source_bundle")
     dockerfile, rd_license, evaluator, alpha, qlib_license, current_alpha, current_license = (
-        file.verify(root) for file in UPSTREAM_FILES
+        file.verify(root, embedded) for file in UPSTREAM_FILES
     )
     pins = re.findall(rb"(?m)^RUN git fetch && git reset ([a-f0-9]{40}) --hard\r?$", dockerfile)
     if pins != [BASELINE_QLIB_COMMIT.encode()] or b"RUN git clone https://github.com/microsoft/qlib.git" not in dockerfile:
@@ -158,10 +172,10 @@ def verify_source(root: Path = ROOT) -> VerifiedSource:
     if function is None or function.decorator_list or function.end_lineno is None:
         raise ComparisonError("upstream_function_missing")
     function_text = "".join(text.splitlines(keepends=True)[function.lineno - 1:function.end_lineno])
-    extraction = bounded_read(root / EXTRACTION, MAX_SOURCE)
+    extraction = source_bytes(root, EXTRACTION, embedded)
     if extraction != ("import pandas as pd\n\n\n" + function_text).encode("utf-8"):
         raise ComparisonError("upstream_extraction_mismatch")
-    adapter = bounded_read(root / ADAPTER, MAX_SOURCE)
+    adapter = source_bytes(root, ADAPTER, embedded)
     if digest(adapter) != ADAPTER_SHA256:
         raise ComparisonError("input_adapter_source_mismatch")
     evaluator_text = evaluator.decode("utf-8")
@@ -249,9 +263,9 @@ def _evaluate_factor_coverage(expected, candidate, source: VerifiedSource) -> di
     }
 
 
-def fixed_worker(raw: bytes) -> dict:
+def fixed_worker(raw: bytes, embedded: dict[str, bytes] | None = None) -> dict:
     """Invoke calc_ic itself; the existing adapter supplies only validation and grouping guards."""
-    source = verify_source()
+    source = verify_source(embedded=embedded)
     if sys.version.split()[0] != RUNTIME["python"]:
         raise ComparisonError("runtime_version_mismatch")
     namespace = {"__name__": "rdagent_pinned_qlib_ic"}

@@ -249,7 +249,17 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
     let context =
         policy::digest(&json!({"owner":owner,"filters":filters,"version":CURSOR_VERSION}));
     let tx = db.unchecked_transaction()?;
-    let fixtures = request.fixture.clone().map(|fixture| vec![fixture]);
+    // This endpoint is the existing factor/replay history. Component experiments
+    // share the owner ledger and budget, but have a different result contract.
+    // Filter before pagination and projection, not after reading a page of runs.
+    let fixtures = request.fixture.clone().map_or_else(
+        || {
+            crate::research_fixtures::FIXTURES
+                .map(str::to_owned)
+                .to_vec()
+        },
+        |fixture| vec![fixture],
+    );
     let mut response = scan_page(
         &tx,
         owner,
@@ -258,7 +268,7 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
             context: &context,
             cursor: request.cursor.as_deref(),
             limit: limit as usize,
-            fixtures: fixtures.as_deref(),
+            fixtures: Some(&fixtures),
             status: request.status.as_deref(),
             terms: &query_terms,
             literal: request.query.as_deref().filter(|_| mode == "literal"),
@@ -290,10 +300,11 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
     response["matching"] = json!({"literal":"Case-sensitive Unicode substring of the original question; fixture/status filters are exact AND constraints.",
             "related":"Lowercase Unicode alphanumeric terms; at least ceil(distinct query terms / 2) must overlap, with no semantic inference or global relevance ranking.",
             "related_chinese":"A contiguous Chinese phrase is one term; use literal mode for Chinese substring matching."});
-    response["limitations"]=json!(["Only immutable terminal attempts are included; pending, queued and running work is not a historical attempt.",
+    response["limitations"]=json!(["Only the nine registered factor/replay recipes are searched; component experiments require their dedicated endpoint.",
+            "Only immutable terminal attempts are included; pending, queued and running work is not a historical attempt.",
             "Failures, interruptions and blocked attempts remain separate from any later successful retry.",
             "Each page examines at most 512 filtered candidates; follow next_cursor even if the page has no matches.",
-            "The first page pins the newest owned terminal attempt; later attempts appear only in a new search.",
+            "The first page pins the newest owned terminal attempt within the selected recipe scope; later attempts appear only in a new search.",
             "Cursor digests bind navigation context, not authorization; the authenticated owner is enforced separately on every request.",
             "A historical match provides a reproducible reference, not scientific validation, financial adoption or an execution instruction."]);
     ensure!(
@@ -321,6 +332,7 @@ pub(super) fn scan_page(
     opts: PageOptions<'_>,
     mut project: impl FnMut(&Value, &Candidate, &[String]) -> Result<Value>,
 ) -> Result<Value> {
+    let fixture_json = opts.fixtures.map(|v| json!(v).to_string());
     let (snapshot, mut before) = match opts.cursor {
         Some(value) => {
             let (s, b) = resume(tx, owner, value, opts.version, opts.context)?;
@@ -332,9 +344,10 @@ pub(super) fn scan_page(
              FROM runs r
              JOIN run_attempts a ON a.run_id = r.id
              WHERE r.owner = ? AND a.rowid > 0
+               AND (? IS NULL OR json_extract(r.definition, '$.fixture') IN (SELECT value FROM json_each(?)))
              ORDER BY a.rowid DESC
              LIMIT 1",
-                [owner],
+                params![owner, fixture_json, fixture_json],
                 |r| {
                     Ok(Anchor {
                         rowid: r.get(0)?,
@@ -347,7 +360,6 @@ pub(super) fn scan_page(
             None,
         ),
     };
-    let fixture_json = opts.fixtures.map(|v| json!(v).to_string());
     let mut matches = Vec::new();
     let mut matched_anchors = Vec::new();
     let mut cache = BTreeMap::<String, Value>::new();
@@ -460,6 +472,228 @@ pub(super) fn scan_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn component_runs_are_isolated_from_legacy_factor_surfaces() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&research_runs::cancellation_schema())
+            .unwrap();
+        let question = "Shared component and factor question";
+        let first = failed(&db, "owner", question, "pit_ic_v1");
+        let second = failed(&db, "owner", question, "pit_ic_v1");
+        let mut components = Vec::new();
+        for (arm, fixture) in [
+            ("baseline", "component_baseline_v1"),
+            ("current", "component_current_v1"),
+        ] {
+            let run = research_runs::submit(
+                &mut db,
+                "owner",
+                &json!({
+                    "idempotency_key":format!("mixed-component.ic_{arm}"),
+                    "question":question,"fixture":fixture,"budget_units":1
+                }),
+            )
+            .unwrap();
+            let id = run["run_id"].as_str().unwrap();
+            research_runs::approve(
+                &mut db,
+                "owner",
+                id,
+                run["definition_sha256"].as_str().unwrap(),
+            )
+            .unwrap();
+            research_runs::cancel(
+                &mut db,
+                "owner",
+                id,
+                run["definition_sha256"].as_str().unwrap(),
+                1,
+            )
+            .unwrap();
+            components.push(research_runs::status(&db, "owner", id).unwrap());
+        }
+        let queued = research_runs::submit(
+            &mut db,
+            "owner",
+            &json!({
+                "idempotency_key":"reserved-component.ic_baseline","question":question,
+                "fixture":"component_baseline_v1","budget_units":1
+            }),
+        )
+        .unwrap();
+        research_runs::approve(
+            &mut db,
+            "owner",
+            queued["run_id"].as_str().unwrap(),
+            queued["definition_sha256"].as_str().unwrap(),
+        )
+        .unwrap();
+        db.execute_batch("PRAGMA query_only=ON").unwrap();
+        let before = db.total_changes();
+
+        for query in [
+            json!({"query":question}),
+            json!({"query":"shared factor","match_mode":"related"}),
+            json!({"status":"failed"}),
+        ] {
+            let response = find(&db, "owner", query);
+            assert_eq!(response["scanned_candidates"], 2);
+            assert_eq!(
+                response["matches"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["run_id"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                vec![second.as_str(), first.as_str()]
+            );
+        }
+        assert_eq!(
+            find(&db, "owner", json!({"status":"cancelled"}))["matches"],
+            json!([])
+        );
+        let page = find(&db, "owner", json!({"query":question,"limit":1}));
+        assert_eq!(page["matches"][0]["run_id"], second);
+        let next = find(
+            &db,
+            "owner",
+            json!({"query":question,"limit":1,"cursor":page["next_cursor"]}),
+        );
+        assert_eq!(next["matches"][0]["run_id"], first);
+        assert!(next["next_cursor"].is_null());
+        for component in &components {
+            assert!(!page["next_cursor"]
+                .as_str()
+                .unwrap()
+                .contains(component["run_id"].as_str().unwrap()));
+            let fixture = component["definition"]["fixture"].as_str().unwrap();
+            assert_eq!(
+                search(
+                    &db,
+                    "owner",
+                    policy::canonical(&json!({"fixture":fixture})).as_bytes()
+                )
+                .unwrap_err()
+                .to_string(),
+                "invalid_input"
+            );
+            for (owner, expected) in [("owner", "unsupported_recipe"), ("other", "not_found")] {
+                assert_eq!(
+                    crate::research_lineage::search(
+                        &db,
+                        owner,
+                        policy::canonical(&json!({"anchor":{"run_id":component["run_id"]}}))
+                            .as_bytes()
+                    )
+                    .unwrap_err()
+                    .to_string(),
+                    expected
+                );
+                assert_eq!(
+                    crate::research_compare::compare(
+                        &db,
+                        owner,
+                        policy::canonical(
+                            &json!({"left":{"run_id":component["run_id"],"attempt":1},
+                        "right":{"run_id":first,"attempt":1}})
+                        )
+                        .as_bytes()
+                    )
+                    .unwrap_err()
+                    .to_string(),
+                    expected
+                );
+            }
+            assert_eq!(
+                crate::research_lineage::search(
+                    &db,
+                    "owner",
+                    policy::canonical(&json!({"anchor":{"fixture":fixture}})).as_bytes()
+                )
+                .unwrap_err()
+                .to_string(),
+                "invalid_input"
+            );
+
+            let mut audit = Connection::open_in_memory().unwrap();
+            audit.execute_batch(crate::research_audit::SCHEMA).unwrap();
+            let assignment = json!({"reviewer_principal":"reviewer","attempt":1,
+                "definition_sha256":component["definition_sha256"],
+                "manifest_sha256":component["manifest_sha256"]});
+            let audit_before = audit.total_changes();
+            for (owner, expected) in [("owner", "evidence_release_denied"), ("other", "not_found")]
+            {
+                assert_eq!(
+                    crate::research_audit::assign(
+                        &mut audit,
+                        &db,
+                        owner,
+                        component["run_id"].as_str().unwrap(),
+                        &assignment,
+                        "reviewer"
+                    )
+                    .unwrap_err()
+                    .to_string(),
+                    expected
+                );
+            }
+            assert_eq!(audit.total_changes(), audit_before);
+            let verdict = crate::research_audit_metrics::verify(
+                &component["definition"],
+                &json!({"status":"computed","synthetic_only":true,
+                    "research_validated":false,"deployment_permitted":false}),
+            )
+            .unwrap();
+            assert_eq!(verdict["verdict"], "blocked");
+            assert_eq!(verdict["verified_metrics"], json!([]));
+        }
+        let lineage =
+            crate::research_lineage::search(&db, "owner", br#"{"anchor":{"fixture":"pit_ic_v1"}}"#)
+                .unwrap();
+        assert_eq!(lineage["matches"].as_array().unwrap().len(), 2);
+        let old_compare = crate::research_compare::compare(
+            &db,
+            "owner",
+            policy::canonical(&json!({"left":{"run_id":first,"attempt":1},
+                "right":{"run_id":second,"attempt":1}}))
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(old_compare["status"], "not_comparable");
+        let proposal = json!({"budget_units":10,"candidates":[{
+            "candidate_id":"factor","fixture":"pit_ic_v1","mechanism":"Synthetic assertion",
+            "falsifying_observation":"Missing score"}]});
+        let plan =
+            crate::research_planning::plan(&db, "owner", policy::canonical(&proposal).as_bytes())
+                .unwrap();
+        assert_eq!(plan["detail"]["history_run_count"], 5);
+        assert_eq!(plan["detail"]["budget"]["reserved_units"], 1);
+        assert_eq!(plan["detail"]["budget"]["owner_remaining_units"], 9);
+        assert_eq!(
+            plan["detail"]["candidates"][0]["existing_runs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(!plan
+            .to_string()
+            .contains(queued["run_id"].as_str().unwrap()));
+        let mut component_proposal = proposal.clone();
+        component_proposal["candidates"][0]["fixture"] = json!("component_baseline_v1");
+        assert_eq!(
+            crate::research_planning::plan(
+                &db,
+                "owner",
+                policy::canonical(&component_proposal).as_bytes()
+            )
+            .unwrap_err()
+            .to_string(),
+            "invalid_input"
+        );
+        assert_eq!(db.total_changes(), before);
+    }
+
     #[test]
     fn fixed_group_filters_keep_all_registered_recipe_histories_readable() {
         let mut db = Connection::open_in_memory().unwrap();

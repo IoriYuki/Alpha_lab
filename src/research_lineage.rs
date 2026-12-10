@@ -55,10 +55,17 @@ pub(crate) fn search(db: &Connection, owner: &str, body: &[u8]) -> Result<Value>
 
     let tx = db.unchecked_transaction()?;
     let (reference, definition_sha) = match &request.anchor {
-        Reference::Fixture(fixture) => (factor::for_fixture(fixture)?, Value::Null),
+        Reference::Fixture(fixture) => {
+            ensure!(FIXTURES.contains(&fixture.as_str()), "invalid_input");
+            (factor::for_fixture(fixture)?, Value::Null)
+        }
         Reference::RunId(id) => {
             ensure!(workspace::valid_id(id), "invalid_input");
             let run = research_runs::read_receipt(&tx, owner, id)?;
+            let fixture = run["definition"]["fixture"]
+                .as_str()
+                .context("integrity_failed")?;
+            ensure!(FIXTURES.contains(&fixture), "unsupported_recipe");
             (
                 factor::identity(&run["definition"])?,
                 run["definition_sha256"].clone(),

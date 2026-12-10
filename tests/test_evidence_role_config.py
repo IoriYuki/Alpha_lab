@@ -53,7 +53,7 @@ def general_environment(origin):
             "ALPHALAB_BASELINE_TOOLS", "ALPHALAB_BASELINE_PLAN_TOOLS",
             "ALPHALAB_RESEARCH_READ_TOOLS", "ALPHALAB_RESEARCH_HISTORY_TOOLS",
             "ALPHALAB_RESEARCH_CANCEL_TOOLS", "ALPHALAB_RESEARCH_PLANNING_TOOLS",
-            "ALPHALAB_RESEARCH_GRID_TOOLS",
+            "ALPHALAB_RESEARCH_GRID_TOOLS", "ALPHALAB_COMPONENT_STUDY_TOOLS",
         )},
     }
 
@@ -156,7 +156,7 @@ class EvidenceRoleConfigTests(unittest.IsolatedAsyncioTestCase):
                     for name in (
                         "submit_research", "verify_research_attempt", "cancel_run", "plan_research",
                         "research_pit_ic", "research_portfolio_replay", "check_data_admission",
-                        "check_baseline_plan", "list_datasets", "search_research", "get_factor_grid",
+                        "check_baseline_plan", "list_datasets", "search_research", "get_factor_grid", "get_component_comparison",
                         "get_audit_evidence" if role == "researcher" else "get_run_status", "unknown",
                     ):
                         self.assert_clean_error(await session.call_tool(name, {}))

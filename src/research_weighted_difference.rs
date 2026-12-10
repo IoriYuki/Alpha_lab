@@ -427,7 +427,7 @@ mod tests {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let output = std::process::Command::new("/proc/self/exe")
             .args([
                 "--exact",
                 "research_weighted_difference::tests::definition_without_python_or_project_cwd",

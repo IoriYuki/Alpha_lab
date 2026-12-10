@@ -13,6 +13,8 @@ mod research_audit_host;
 pub use research_audit_host::AuditOptions;
 pub mod research_audit_metrics;
 mod research_compare;
+mod research_component;
+mod research_component_report;
 mod research_factor_identity;
 pub mod research_fixtures;
 mod research_grid;

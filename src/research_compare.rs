@@ -105,6 +105,13 @@ fn load(db: &Connection, owner: &str, reference: &AttemptRef) -> Result<Attempt>
     // Reuse all existing owner, definition, approval, attempt, event-chain and result
     // digest checks. The caller holds a single read transaction for both sides.
     let run = research_runs::read_receipt(db, owner, &reference.run_id)?;
+    let fixture = run["definition"]["fixture"]
+        .as_str()
+        .context("integrity_failed")?;
+    ensure!(
+        research_fixtures::FIXTURES.contains(&fixture),
+        "unsupported_recipe"
+    );
     let selected = run["attempts"]
         .as_array()
         .context("integrity_failed")?

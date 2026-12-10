@@ -181,6 +181,10 @@ AuditDigest = Annotated[str, Strict(), Field(pattern=r"^[a-f0-9]{64}$")]
 RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1",
                      "portfolio_study_baseline_v1", "portfolio_study_candidate_v1",
                      "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"]
+ComponentFixture = Literal["component_baseline_v1", "component_current_v1"]
+SyntheticRunFixture = RunFixture | ComponentFixture
+COMPONENT_SUFFIX = {"component_baseline_v1": ".ic_baseline", "component_current_v1": ".ic_current"}
+COMPONENT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,108}")
 RunBudget = Annotated[int, Strict(), Field(ge=1, le=10)]
 ReadAttempt = Annotated[int, Strict(), Field(ge=1, le=30)]
 RunKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,120}$")]
@@ -1155,7 +1159,7 @@ class ResearchDefinition(CatalogProjection):
     scope: Literal["synthetic_research_recipe"]
     provenance: Literal["RECONSTRUCTED_FROM_CHAT"]
     question: RunQuestion
-    fixture: RunFixture
+    fixture: SyntheticRunFixture
     budget_units: RunBudget
     recipe: dict[str, Any]
     inputs: dict[str, Any]
@@ -1212,6 +1216,7 @@ class AuditOriginals(CatalogProjection):
 
 class AuditDefinition(ResearchDefinition):
     question: Annotated[str, Field(min_length=1, max_length=2000)]
+    fixture: RunFixture
 
 
 class AuditApproval(CatalogProjection):
@@ -1341,7 +1346,7 @@ class ResearchServer(FastMCP):
         self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
         baseline_enabled: bool = False, history_enabled: bool = False, read_tools_enabled: bool = False,
         cancel_enabled: bool = False, planning_enabled: bool = False, grid_enabled: bool = False,
-        baseline_plan_enabled: bool = False,
+        baseline_plan_enabled: bool = False, component_study_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
@@ -1382,6 +1387,7 @@ class ResearchServer(FastMCP):
         self.planning_enabled = planning_enabled
         self.grid_enabled = grid_enabled
         self.baseline_plan_enabled = baseline_plan_enabled
+        self.component_study_enabled = component_study_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -1398,13 +1404,15 @@ class ResearchServer(FastMCP):
         cancel_tool = self.cancel_enabled and name == "cancel_run"
         plan_tool = self.planning_enabled and name == "plan_research"
         grid_tool = self.grid_enabled and name == "get_factor_grid"
+        component_tool = self.component_study_enabled and name == "get_component_comparison"
         baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"
         if baseline_plan_tool:
             if arguments.keys() - {"plan"} or ("plan" in arguments and not isinstance(arguments["plan"],dict)):
                 return tool_error("Supply only the optional baseline plan object.")
-        elif grid_tool:
+        elif grid_tool or component_tool:
             if arguments.keys() != {"study_key"} or type(arguments.get("study_key")) is not str:
-                return tool_error("Supply exactly one declared factor grid study key.")
+                study = "factor grid" if grid_tool else "component comparison"
+                return tool_error(f"Supply exactly one declared {study} study key.")
         elif plan_tool:
             if (arguments.keys() != PLANNING_FIELDS or type(arguments.get("budget_units")) is not int
                     or type(arguments.get("candidates")) is not list):
@@ -1451,6 +1459,8 @@ class ResearchServer(FastMCP):
                     return tool_error("Invalid baseline plan arguments. Check the tool schema.")
                 if grid_tool:
                     return tool_error("Invalid factor grid study key. Check the tool schema.")
+                if component_tool:
+                    return tool_error("Invalid component comparison study key. Check the tool schema.")
                 if plan_tool:
                     return tool_error("Invalid research planning arguments. Check the tool schema.")
                 if cancel_tool:
@@ -1742,6 +1752,8 @@ class SyntheticRuns(LoopbackService):
                 "GET", f"{RUNS_PATH}/{run_id}", "Synthetic research service", RUN_HTTP_ERRORS,
             )
             run = project_run_receipt(receipt, None, run_id)
+            if run["definition"]["fixture"] in COMPONENT_SUFFIX:
+                raise LoopbackError("This is a component attempt. Use get_run_status or get_component_comparison.")
             selected = next((item for item in run["attempts"] if item["attempt"] == attempt), None)
             if selected is None:
                 raise LoopbackError("Synthetic research attempt not_found; select an existing terminal attempt.")
@@ -2034,12 +2046,20 @@ def study_inputs(definition: ResearchDefinition) -> tuple[list[dict[str, Any]], 
         raise run_schema_error() from None
 
 
-def project_run_calculation(value: Any, fixture: RunFixture, status: str,
+def project_run_calculation(value: Any, fixture: SyntheticRunFixture, status: str,
                             definition: ResearchDefinition | None = None) -> Any:
     if value is None:
         if status in ("succeeded", "blocked"):
             raise run_schema_error()
         return None
+    if fixture in COMPONENT_SUFFIX:
+        if status != "succeeded" or definition is None:
+            raise run_schema_error()
+        try:
+            transformation = definition.recipe["manifest"]["transformation"]
+            return load_local_adapter("component_study").project_result(value, transformation)
+        except (ValidationError, ValueError, KeyError, TypeError):
+            raise run_schema_error() from None
     scope = "synthetic_portfolio_replay" if fixture in PORTFOLIO_FIXTURES else "synthetic_pit_ic"
     expected_status = "computed" if status == "succeeded" else "blocked"
     result = result_fields(
@@ -2140,7 +2160,12 @@ def project_run_definition(definition: ResearchDefinition) -> dict[str, Any]:
         or output["execution_admission"].get("requires_store_approval_and_budget_reservation") is not True
     ):
         raise run_schema_error()
-    if definition.fixture in GENERATED_FACTOR_FIXTURES:
+    if definition.fixture in COMPONENT_SUFFIX:
+        try:
+            output.update(load_local_adapter("component_study").project_definition(definition))
+        except (ValidationError, UnicodeError, ValueError, KeyError, TypeError):
+            raise run_schema_error() from None
+    elif definition.fixture in GENERATED_FACTOR_FIXTURES:
         documents, formula, bindings = weighted_inputs(definition)
         output["formula"] = formula
         output["input_bindings"] = bindings
@@ -2178,7 +2203,7 @@ def matches_run_manifest(
     )
 
 
-def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan"]) -> Any:
+def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan", "component_study"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -2212,6 +2237,11 @@ def project_run_receipt(
         or run.attempt_number != len(run.attempts) + (run.active_attempt is not None)
     ):
         raise run_schema_error()
+    if definition.fixture in COMPONENT_SUFFIX and (
+        run.attempt_number > 1 or run.budget.limit_units != 1
+        or canonical_metadata_sha256(value["definition"]) != run.definition_sha256
+    ):
+        raise run_schema_error()
     if run.attempts:
         latest = run.attempts[-1]
         if (
@@ -2219,7 +2249,7 @@ def project_run_receipt(
             or run.error != latest.manifest.error or run.result != latest.result
         ):
             raise run_schema_error()
-        if latest.manifest.resource_usage is not None and (
+        if (latest.manifest.resource_usage is not None or definition.fixture in COMPONENT_SUFFIX) and (
             canonical_metadata_sha256(value["manifest"]) != run.manifest_sha256
         ):
             raise run_schema_error()
@@ -2260,6 +2290,12 @@ def project_run_receipt(
             raise run_schema_error()
         rendered = attempt.model_dump(exclude={"result", "manifest"})
         manifest = attempt.manifest.project()
+        if definition.fixture in COMPONENT_SUFFIX and (
+            canonical_metadata_sha256(original["manifest"]) != attempt.manifest_sha256
+            or (canonical_metadata_sha256(attempt.result) if attempt.result is not None else None)
+            != attempt.manifest.result_sha256
+        ):
+            raise run_schema_error()
         if attempt.manifest.resource_usage is not None and (
             canonical_metadata_sha256(original["manifest"]) != attempt.manifest_sha256
             or canonical_metadata_sha256(manifest) != attempt.manifest_sha256
@@ -3220,6 +3256,7 @@ def build_server(
     history_enabled: bool = False, read_tools_enabled: bool = False,
     cancellation: LoopbackService | None = None,
     planning_enabled: bool = False, grid_enabled: bool = False, baseline_plan_enabled: bool = False,
+    component_study_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
@@ -3228,6 +3265,7 @@ def build_server(
         planning_enabled=planning_enabled and runs is not None,
         grid_enabled=grid_enabled and runs is not None,
         baseline_plan_enabled=baseline_plan_enabled,
+        component_study_enabled=component_study_enabled and runs is not None,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -3293,6 +3331,10 @@ def build_server(
         load_local_adapter("planning").register_plan_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
     if grid_enabled and runs is not None:
         load_local_adapter("grid").register_grid_tool(server, runs, loopback_error=LoopbackError, tool_error=tool_error)
+    if component_study_enabled and runs is not None:
+        load_local_adapter("component_study").register_tool(
+            server, runs, loopback_error=LoopbackError, tool_error=tool_error,
+        )
 
     if catalog is not None:
         @server.tool(annotations=READ_ONLY)
@@ -3324,11 +3366,16 @@ def build_server(
     if runs is not None:
         @server.tool(annotations=SUBMIT_RUN)
         async def submit_research(
-            idempotency_key: RunKey, question: RunQuestion, fixture: RunFixture, budget_units: RunBudget,
+            idempotency_key: RunKey, question: RunQuestion, fixture: SyntheticRunFixture, budget_units: RunBudget,
         ) -> CallToolResult:
             """Create or read one synthetic research run. Owner approval is a separate operation."""
             if not question.strip() or any(unicodedata.category(char) == "Cc" for char in question):
                 return tool_error("Supply a nonblank research question without control characters.")
+            if fixture in COMPONENT_SUFFIX:
+                suffix = COMPONENT_SUFFIX[fixture]
+                if (budget_units != 1 or not idempotency_key.endswith(suffix)
+                        or not COMPONENT_KEY.fullmatch(idempotency_key.removesuffix(suffix))):
+                    return tool_error("A component run requires its fixed key suffix and exactly one budget unit.")
             return await runs.call(submission={
                 "idempotency_key": idempotency_key,
                 "question": question,
@@ -3485,7 +3532,10 @@ def main() -> None:
     planning_enabled = os.environ.get("ALPHALAB_RESEARCH_PLANNING_TOOLS") == "1"
     grid_enabled = os.environ.get("ALPHALAB_RESEARCH_GRID_TOOLS") == "1"
     baseline_plan_enabled = os.environ.get("ALPHALAB_BASELINE_PLAN_TOOLS") == "1"
-    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled, cancellation, planning_enabled, grid_enabled, baseline_plan_enabled).run(transport="stdio")
+    component_study_enabled = os.environ.get("ALPHALAB_COMPONENT_STUDY_TOOLS") == "1"
+    build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled,
+                 cancellation, planning_enabled, grid_enabled, baseline_plan_enabled,
+                 component_study_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

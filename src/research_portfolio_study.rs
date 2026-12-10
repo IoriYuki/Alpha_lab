@@ -276,7 +276,7 @@ print(json.dumps({'baseline':m.encode(dict(query,score_field=m.BASELINE_FIELD)).
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let output=Command::new(std::env::current_exe().unwrap())
+        let output=Command::new("/proc/self/exe")
             .args(["--exact","research_portfolio_study::tests::definitions_and_archive_read_require_no_python_or_project_cwd","--nocapture"])
             .env("ALPHA_STUDY_DEFINITION_CHILD","1").env("PATH","/no-python-for-study-definition")
             .current_dir(dir.path()).output().unwrap();
@@ -325,7 +325,7 @@ print(json.dumps({'baseline':m.encode(dict(query,score_field=m.BASELINE_FIELD)).
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
         for selected in [Arm::Baseline, Arm::Candidate] {
             std::fs::write(&count, "").unwrap();
-            let output = Command::new(std::env::current_exe().unwrap())
+            let output = Command::new("/proc/self/exe")
                 .args([
                     "--exact",
                     "research_portfolio_study::tests::one_selected_arm_invokes_one_qlib_worker",
