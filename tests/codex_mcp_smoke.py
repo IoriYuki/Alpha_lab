@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -53,8 +54,10 @@ async def verify(profile, project, options):
         env["ALPHALAB_RESEARCH_GRID_TOOLS"] = "1"
     if use_components:
         env["ALPHALAB_COMPONENT_STUDY_TOOLS"] = "1"
-    if reads_fixture or options.source_admission:
+    if reads_fixture or options.source_admission or options.order_audit:
         env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
+    if options.order_audit:
+        env["ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS"] = "1"
     if options.plan:
         env["ALPHALAB_RESEARCH_PLANNING_TOOLS"] = "1"
     if options.cancel_draft:
@@ -116,10 +119,12 @@ async def verify(profile, project, options):
             expected.add("plan_research")
         if options.cancel_draft:
             expected.add("cancel_run")
-        if reads_fixture or options.source_admission:
+        if reads_fixture or options.source_admission or options.order_audit:
             expected |= {"list_datasets", "check_data_admission"}
             if use_runs:
                 expected.add("get_backtest_results")
+        if options.order_audit:
+            expected.add("inspect_portfolio_orders")
         if use_history:
             expected |= {"search_research", "compare_factors", "search_factor_history"}
         if audit_fixture:
@@ -169,6 +174,37 @@ async def verify(profile, project, options):
                 assert re.fullmatch(r"[0-9a-f]{64}", summary[name])
             assert type(summary["attempt"]) is int and 1 <= summary["attempt"] <= 30
             print(json.dumps(summary))
+            return
+
+        if options.order_audit:
+            binary_sha = hashlib.sha256(options.order_audit_binary.read_bytes()).hexdigest()
+            receipt = await call("inspect_portfolio_orders", {})
+            assert receipt["scope"] == "synthetic_order_constraint_audit" and receipt["status"] == "audited"
+            assert receipt["policy_version"] == "fixed-order-denominator-v1" and receipt["synthetic_only"] is True
+            for field in ("real_market_validated", "research_validated", "deployment_permitted"):
+                assert receipt[field] is False
+            assert receipt["summary"] == {
+                "status_counts": {"filled": 12, "rejected": 1, "unknown": 1, "unreached": 4, "unassessed": 0},
+                "confirmed_fill_fraction": {"numerator": 12, "denominator": 18}, "fully_known_fill_rate": None,
+            }
+            assert [case["id"] for case in receipt["cases"]] == ["reference", "zero_capacity", "missing_ask"]
+            for case in receipt["cases"]:
+                expected_statuses = ["filled"] * 6 if case["id"] == "reference" else (
+                    ["filled"] * 3 + ["rejected" if case["id"] == "zero_capacity" else "unknown"] + ["unreached"] * 2)
+                assert [row["status"] for row in case["orders"]] == expected_statuses
+                assert [row["ordinal"] for row in case["orders"]] == list(range(1, 7))
+                assert case["fully_known_fill_rate"] == ({"numerator": 6, "denominator": 6} if case["id"] == "reference" else None)
+                for row in case["orders"]:
+                    if row["status"] != "filled":
+                        assert all(row[name] is None for name in ("quantity", "price_minor", "fee_minor", "cash_after_minor"))
+                    if row["status"] == "unreached":
+                        assert row["reason"] == "earlier_order_blocked" and row["evidence_sha256"] is None
+                    if row["status"] == "unknown":
+                        assert row["reason"] == "incomplete_panel" and re.fullmatch(r"[0-9a-f]{64}", row["evidence_sha256"])
+            assert hashlib.sha256(options.order_audit_binary.read_bytes()).hexdigest() == binary_sha
+            print(json.dumps({"tools": sorted(expected), "order_audit": receipt, "binary_sha256": binary_sha,
+                              "opt_in_flags": ["ALPHALAB_RESEARCH_READ_TOOLS", "ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS"],
+                              "model_turns": 0, "credentials_forwarded": False}))
             return
 
         if options.baseline_plan:
@@ -482,6 +518,8 @@ def main():
                         help="Check matched plans and a resource-budget mismatch in a local MCP session")
     parser.add_argument("--source-admission", action="store_true",
                         help="Check in-window and expired use evidence through the local MCP host")
+    parser.add_argument("--order-audit", action="store_true",
+                        help="Inspect the fixed synthetic order denominator without credentials; ALPHALAB_TEST_BINARY selects the executable")
     parser.add_argument("--factor-grid", metavar="STUDY_KEY",
                         help="Read the three declared weight settings from one owner's grid")
     parser.add_argument("--factor-grid-outcomes", metavar="STUDY_KEY",
@@ -498,6 +536,11 @@ def main():
     parser.add_argument("--evidence-read", nargs=2, metavar=("ROLE", "ID"),
                         help="Read archived evidence with the researcher run grant or reviewer review grant")
     args = parser.parse_args()
+    if args.order_audit and any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid,
+            args.factor_grid_outcomes, args.component_study, args.component_campaign, args.catalog_fixture,
+            args.run_fixture, args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture,
+            args.plan, args.cancel_draft, args.evidence_read)):
+        parser.error("Run --order-audit in a separate credential-free session")
     if args.evidence_read:
         role, evidence_id = args.evidence_read
         if role not in EVIDENCE_TOOLS or not re.fullmatch(r"[0-9a-f]{32}", evidence_id):
@@ -531,6 +574,11 @@ def main():
         if any(not os.environ.get(name) for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN")):
             parser.error("Component reads require SYNTHETIC_RUN_URL and SYNTHETIC_RUN_TOKEN")
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
+    if args.order_audit:
+        args.order_audit_binary = Path(os.environ.get("ALPHALAB_TEST_BINARY", str(ROOT / "target/release/alpha-lab")))
+        if not args.order_audit_binary.is_absolute() or not args.order_audit_binary.is_file():
+            parser.error("ALPHALAB_TEST_BINARY must name an existing absolute executable")
+        registration["args"] = [*registration["args"], "--binary", str(args.order_audit_binary)]
     if args.evidence_read:
         registration.pop("enabled_tools", None)
         registration["args"] = [*registration["args"], "--evidence-role", role]

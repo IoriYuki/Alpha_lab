@@ -1,0 +1,373 @@
+{
+  "schema_version": 1,
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "synthetic_fixed_order_denominator_acceptance",
+  "recorded_utc": "2026-12-10T13:07:32.689793+00:00",
+  "protocol_commit": "d8c48fcfe439eb35003673aa667c6fd3dd830e5a",
+  "implementation_commit": "b44fb98cb1d5149b41c86c66e8cdcf315c653b99",
+  "protocol_sha256": "2b92c774249e6ed289cd78b48146a6caab5702720885394af858e046e4efdc58",
+  "binary_sha256": "703024b2ff353a1f63816d930b1a9753f9088f4880a792a171871d3b816e1e44",
+  "mcp_sdk": "1.29.0",
+  "source_sha256": {
+    "query": "5b64d4846384d8f2129b13bc6460babe7e674edb4cf4ba92c3b110a486293389",
+    "quotes": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+    "roster1": "01b12534ad29107ef24d47105baf40ab9a1f4ce29f7d7e8ce36ec1e2fbd8c9a4",
+    "roster2": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de",
+    "roster3": "7cf1bf9ecb5aecb003e3ef0c7a9a74240f60b7096d4b429e8c1dc3f4c7b91cdf",
+    "scores": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+    "settlement": "2035e93a8b7dabafc7f40c6462c9a75c01068f133795ce1ba7f30f15c98f8651"
+  },
+  "cases": [
+    {
+      "confirmed_fill_fraction": {
+        "denominator": 6,
+        "numerator": 6
+      },
+      "fully_known_fill_rate": {
+        "denominator": 6,
+        "numerator": 6
+      },
+      "id": "reference",
+      "ledger_proof": {
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "fill_count": 6,
+        "input_sha256": "b8ef8b0b27f216fc575cc33165b8465d11b5aef4bf11b12a95c0b0810f0bf795",
+        "status": "verified",
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "query_sha256": "0ca516288a54a4dbe3179706dab1c12e05c4a42088df6b13090c14c68b930e37",
+      "quotes_sha256": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+      "replay_status": "computed",
+      "status_counts": {
+        "filled": 6,
+        "rejected": 0,
+        "unassessed": 0,
+        "unknown": 0,
+        "unreached": 0
+      },
+      "orders": [
+        {
+          "ordinal": 1,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "5ac413c4e32238aaadab870ee7bf6bcc732fbe529df71b810a173424580e1a9d"
+        },
+        {
+          "ordinal": 2,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "e8fa6c29dea33ae4bae0ced7db84227d73e529bf22243a476815ad5862d645d0"
+        },
+        {
+          "ordinal": 3,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "3d6f3c149fc676cb21c1e1c862960237391474a2cc1b52618c51f0823b8cf4f8"
+        },
+        {
+          "ordinal": 4,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "eb4fc9d659110880748f97db04ea6fed457623aa443b5f2c4eeb68ce870223c7"
+        },
+        {
+          "ordinal": 5,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "696c7bc4e2c173c77eece3df5009083cd256966388dce700b61e8be39d656482"
+        },
+        {
+          "ordinal": 6,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "b5b29bf516c1a52ef31d426fc4d34f23bb2aa73efe630bb9779ef40a62e36ddd"
+        }
+      ]
+    },
+    {
+      "confirmed_fill_fraction": {
+        "denominator": 6,
+        "numerator": 3
+      },
+      "fully_known_fill_rate": null,
+      "id": "zero_capacity",
+      "ledger_proof": {
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "fill_count": 3,
+        "input_sha256": "4ab6c606e9ba85a31b1e06fbe061c06640c6d877cf3a0f81cd747cf57bcbb585",
+        "status": "verified",
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "query_sha256": "da6e348ed103a2de9562aafc3fe5f7a64e08c4dc1a5c89b8cc20f6fff5ce06c7",
+      "quotes_sha256": "19cb804ccda759a5ee688d61dac1001dfca3962780d3e08a07dac6a30156e56c",
+      "replay_status": "blocked",
+      "status_counts": {
+        "filled": 3,
+        "rejected": 1,
+        "unassessed": 0,
+        "unknown": 0,
+        "unreached": 2
+      },
+      "orders": [
+        {
+          "ordinal": 1,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "5ac413c4e32238aaadab870ee7bf6bcc732fbe529df71b810a173424580e1a9d"
+        },
+        {
+          "ordinal": 2,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "e8fa6c29dea33ae4bae0ced7db84227d73e529bf22243a476815ad5862d645d0"
+        },
+        {
+          "ordinal": 3,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "3d6f3c149fc676cb21c1e1c862960237391474a2cc1b52618c51f0823b8cf4f8"
+        },
+        {
+          "ordinal": 4,
+          "status": "rejected",
+          "reason": "insufficient_liquidity",
+          "evidence_sha256": "5678f5860b991587ec9a04aae26d2533ac2fb67faae89a1c175f9c04edb15cf9"
+        },
+        {
+          "ordinal": 5,
+          "status": "unreached",
+          "reason": "earlier_order_blocked",
+          "evidence_sha256": null
+        },
+        {
+          "ordinal": 6,
+          "status": "unreached",
+          "reason": "earlier_order_blocked",
+          "evidence_sha256": null
+        }
+      ]
+    },
+    {
+      "confirmed_fill_fraction": {
+        "denominator": 6,
+        "numerator": 3
+      },
+      "fully_known_fill_rate": null,
+      "id": "missing_ask",
+      "ledger_proof": {
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "fill_count": 3,
+        "input_sha256": "4ab6c606e9ba85a31b1e06fbe061c06640c6d877cf3a0f81cd747cf57bcbb585",
+        "status": "verified",
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "query_sha256": "713b8454d59951cb7196454e692e92f893733cd867a55869a90bb314d4a1fc7c",
+      "quotes_sha256": "ddc3beb76e252d61b6aa72d4c828f82da07ca41abd38ffd5e88604e04f5ba46f",
+      "replay_status": "blocked",
+      "status_counts": {
+        "filled": 3,
+        "rejected": 0,
+        "unassessed": 0,
+        "unknown": 1,
+        "unreached": 2
+      },
+      "orders": [
+        {
+          "ordinal": 1,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "5ac413c4e32238aaadab870ee7bf6bcc732fbe529df71b810a173424580e1a9d"
+        },
+        {
+          "ordinal": 2,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "e8fa6c29dea33ae4bae0ced7db84227d73e529bf22243a476815ad5862d645d0"
+        },
+        {
+          "ordinal": 3,
+          "status": "filled",
+          "reason": null,
+          "evidence_sha256": "3d6f3c149fc676cb21c1e1c862960237391474a2cc1b52618c51f0823b8cf4f8"
+        },
+        {
+          "ordinal": 4,
+          "status": "unknown",
+          "reason": "incomplete_panel",
+          "evidence_sha256": "4ad75e14f6511a64060ae73ac31b313e592902c7391d315f79f6535b0891a11f"
+        },
+        {
+          "ordinal": 5,
+          "status": "unreached",
+          "reason": "earlier_order_blocked",
+          "evidence_sha256": null
+        },
+        {
+          "ordinal": 6,
+          "status": "unreached",
+          "reason": "earlier_order_blocked",
+          "evidence_sha256": null
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "confirmed_fill_fraction": {
+      "denominator": 18,
+      "numerator": 12
+    },
+    "fully_known_fill_rate": null,
+    "status_counts": {
+      "filled": 12,
+      "rejected": 1,
+      "unassessed": 0,
+      "unknown": 1,
+      "unreached": 4
+    }
+  },
+  "cash_after_reference": [
+    995,
+    490,
+    1385,
+    580,
+    1225,
+    2070
+  ],
+  "all_workers_unavailable": {
+    "confirmed_fill_fraction": null,
+    "fully_known_fill_rate": null,
+    "status_counts": {
+      "filled": 0,
+      "rejected": 0,
+      "unassessed": 18,
+      "unknown": 0,
+      "unreached": 0
+    }
+  },
+  "first_worker_stopped": {
+    "summary": {
+      "confirmed_fill_fraction": {
+        "denominator": 18,
+        "numerator": 6
+      },
+      "fully_known_fill_rate": null,
+      "status_counts": {
+        "filled": 6,
+        "rejected": 1,
+        "unassessed": 6,
+        "unknown": 1,
+        "unreached": 4
+      }
+    },
+    "worker_launches": 3,
+    "actual_qlib_worker_executions": 2
+  },
+  "compatibility": {
+    "old_binary_sha256": "d95fe786e73b8273bd5a74174a19802e162ef3a0b5ee6979c259ef12a5b72551",
+    "current_binary_sha256": "703024b2ff353a1f63816d930b1a9753f9088f4880a792a171871d3b816e1e44",
+    "identical_raw_receipts": {
+      "legacy_no_calendar": {
+        "http_or_cli": "CLI",
+        "receipt_sha256": "eaaebcd9b93d6b130c104542d9688c97751e7685ec257b93c14f26524832c8f6",
+        "status": "computed"
+      },
+      "reference": {
+        "http_or_cli": "CLI",
+        "receipt_sha256": "2e1639d21512e30ad6f1caa23553bb368dde3ca782e1fd33c9031d1f3a7d2000",
+        "status": "computed",
+        "orders_verified_against_original_execution": [
+          "5ac413c4e32238aaadab870ee7bf6bcc732fbe529df71b810a173424580e1a9d",
+          "e8fa6c29dea33ae4bae0ced7db84227d73e529bf22243a476815ad5862d645d0",
+          "3d6f3c149fc676cb21c1e1c862960237391474a2cc1b52618c51f0823b8cf4f8",
+          "eb4fc9d659110880748f97db04ea6fed457623aa443b5f2c4eeb68ce870223c7",
+          "696c7bc4e2c173c77eece3df5009083cd256966388dce700b61e8be39d656482",
+          "b5b29bf516c1a52ef31d426fc4d34f23bb2aa73efe630bb9779ef40a62e36ddd"
+        ]
+      },
+      "zero_capacity": {
+        "http_or_cli": "CLI",
+        "receipt_sha256": "fd15741fb7a5c8e196ce924d1e6c766cef6ab1b2eb1e83a066890102692bf311",
+        "status": "blocked",
+        "block_sha256": "5678f5860b991587ec9a04aae26d2533ac2fb67faae89a1c175f9c04edb15cf9"
+      },
+      "missing_ask": {
+        "http_or_cli": "CLI",
+        "receipt_sha256": "e81c590f08adb6039acfdd8fc26ef7b0ca262197a69e71803cd74cb3da334f07",
+        "status": "blocked",
+        "block_sha256": "4ad75e14f6511a64060ae73ac31b313e592902c7391d315f79f6535b0891a11f"
+      }
+    }
+  },
+  "verification": {
+    "rust_tests": 373,
+    "python_tests": {
+      "acceptance.log": 5,
+      "mcp-projection.log": 2,
+      "role-regression.log": 4
+    },
+    "local_tls_contract_checks": [
+      "repeat-demo-six-workers",
+      "actual-rust-http",
+      "reader-operator-separation",
+      "write405",
+      "site-anonymous401-no-upstream",
+      "site-unconfigured503-no-upstream",
+      "trusted-local-tls-fetch",
+      "responsibility-role-v2-snapshot",
+      "legacy-v1-rejected",
+      "development-aliases-rejected",
+      "quant-result",
+      "wrong-reader502",
+      "read-keeps-db-bytes-and-state",
+      "artifact-corruption502",
+      "no-capability-disclosure"
+    ],
+    "official_app_server_receipt": {
+      "tools": [
+        "check_data_admission",
+        "inspect_portfolio_orders",
+        "list_datasets",
+        "research_pit_ic",
+        "research_portfolio_replay"
+      ],
+      "frozen_binary_sha256": "703024b2ff353a1f63816d930b1a9753f9088f4880a792a171871d3b816e1e44",
+      "model_turns": 0,
+      "whole_receipt_matches_cli": true,
+      "grants": "isolated local project MCP registration with both explicit read flags"
+    },
+    "project_model_turns": 0,
+    "commands": [
+      "cargo fmt --all --check",
+      "cargo build --release --locked --offline -j 2",
+      "cargo test --locked --offline -j 2 -- --test-threads=2",
+      "python3 -I -B tests/test_order_audit.py",
+      "python3 -I -B tests/test_order_audit_mcp.py",
+      "python3 -I -B tests/test_evidence_role_config.py",
+      "node tests/site-contract.mjs <release> <local-site-checkout>",
+      "python3 -I -B tests/codex_mcp_smoke.py --order-audit"
+    ],
+    "log_dir": "/tmp/alphalab-order-audit.5invGPya",
+    "log_sha256": {
+      "receipt.json": "5f7d94a11bab5bd87cbafa170a367887cafa04c5f597ebdba0319703acd93fab",
+      "plan.json": "b7e8607ab97b04c1d96060893211a922b259d8070f8c720bf13b38114eff5f7b",
+      "build.log": "bab66dd0c1040d1e6d1daa5f0084cca9afdd923b81cac5f2c8f055ec18604e71",
+      "cargo-test.log": "cf6200d5030ddd835bfbea9a47863964a4b81241c640456d25e231183650c3f9",
+      "compat.json": "bc39ff212cb2d27716ad20b2a919a1f8493ef67a5d6937e8208fdd61e31b1730",
+      "acceptance.json": "bdfe7bc14f75fd1243771d18da002fdcf2afec9a2c79ab6d79160e1deea0f60b",
+      "acceptance.log": "5ed4dd5b8e0b5314fd7f6d81c5904137d627c16c3412ea712975f59d7f9d76c6",
+      "mcp-projection.log": "23eb8bd0d7c7dc6d1c0d34bba54a1eb9ea014c3bce07e2a1b0965c6e1e577e6a",
+      "role-regression.log": "266b2df3746b6d676afa1435a8eb18fb4d307f0a5282b9e1622a6c2f0faf54e4",
+      "local-proxy.json": "1aacd7864c846068dff2439ea7e84f0df8618e18d95c29d62fc55197844d36e3",
+      "app-server.json": "72cb70e1aa1125bde9b7c6f7d032f48e7fda3fa5eb32a343317794be8039945f"
+    }
+  },
+  "limitations": [
+    "Three fixed synthetic paths share six predeclared intentions. All reached fills require a checked Qlib ledger or prefix.",
+    "A missing quote, a measured rejection and a later unreached intention have distinct dispositions.",
+    "Replay or worker failure leaves that entire case unassessed. A timeout of the whole MCP command produces a tool error without a receipt.",
+    "Actual market suitability, data rights, validation and deployment permission require separate evidence."
+  ]
+}

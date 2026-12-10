@@ -374,8 +374,8 @@ class OrderAuditTests(unittest.IsolatedAsyncioTestCase):
         self.observations["normal_cli_mcp"] = {"receipt": original, "mcp_equal_to_cli": True,
             "independent_order_cash_after": [995, 490, 1385, 580, 1225, 2070],
             "original_cli_policy": legacy["policy_version"], "original_cli_ledger": legacy["result"]["ledger"],
-            "actual_numerical_worker_invocations": 8,
-            "execution_count_scope": "three per new CLI and MCP, one settled reference, one legacy compatibility replay",
+            "successful_reconciliation_receipts": 8,
+            "receipt_count_scope": "three per new CLI and MCP, one settled reference, one legacy compatibility replay; not an OS process counter",
             "state_unchanged": True}
 
     async def test_missing_python_keeps_all_eighteen_intents_unassessed(self):
