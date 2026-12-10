@@ -1,0 +1,210 @@
+{
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "optional component process accounting on synthetic inputs",
+  "synthetic_only": true,
+  "verified_at_utc": "2026-12-10T10:54:46.113574+00:00",
+  "implementation_commit": "10c068af888a1db3723fc34da43d264c43a67828",
+  "base_commit": "fdfbab6ba0ba6ef6b30ef27b1168243c807fa1e4",
+  "rust_release_sha256": "4fb8bdb538cc9b91212b04201b19adb3bf35d0fcc927ccc5e6876d406b34a0fd",
+  "verified_local_pins": {
+    "rdagent_commit": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+    "rdagent_qlib_pin": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+    "current_qlib_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "shared_upstream_blob": true,
+    "license": "MIT"
+  },
+  "tests": {
+    "passed": 22,
+    "suites": [
+      {
+        "command": "python3 -I -B tests/test_rdagent_baseline.py",
+        "passed": 7,
+        "file": "logs/baseline.log",
+        "sha256": "c07afabe031ae535993458425b0b06d35b9c80f5b537a5cd89926995fa8caa53"
+      },
+      {
+        "command": "python3 -I -B tests/test_component_process_usage.py",
+        "passed": 4,
+        "file": "logs/process.log",
+        "sha256": "c37bf3a63bee726b2ebc83532aa314e9c0f033ec19cd35bd2a65969ec7590d95"
+      },
+      {
+        "command": "python3 -I -B tests/test_rdagent_metering.py",
+        "passed": 3,
+        "file": "logs/meter.log",
+        "sha256": "232b2deaef72d7ff56e47703d39542f7c7d4cefec71e06395f5498bb28af1969"
+      },
+      {
+        "command": "python3 -I -B tests/test_upstream_metering_mcp.py",
+        "passed": 3,
+        "file": "logs/mcp-meter.log",
+        "sha256": "493f58305fbdb2800202f434e8310da92eca41dc880d61506107983c466a6f51"
+      },
+      {
+        "command": "ALPHALAB_BASELINE_TEST=1 python3 -I -B tests/test_research_audit_mcp.py ResearchAuditMcpTests.test_real_model_free_upstream_comparison_through_sdk",
+        "passed": 1,
+        "file": "logs/mcp-existing.log",
+        "sha256": "44a610f8f900af78d2ae5c7c72b762119a87be59e2809130edf5d5806d74613f"
+      },
+      {
+        "command": "python3 -I -B tests/test_evidence_role_config.py",
+        "passed": 4,
+        "file": "logs/evidence-role.log",
+        "sha256": "e440de02df78a5a2184b7d9734012447053bbd984c0574d4de4dd28db4feb44c"
+      }
+    ]
+  },
+  "successful_fixture": {
+    "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+    "runtime": {
+      "python": "3.12.14",
+      "numpy": "2.3.5",
+      "pandas": "2.2.3",
+      "scipy": "1.17.0"
+    },
+    "status": "matched",
+    "coverage": {
+      "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+      "rdagent_index_jaccard": 1.0,
+      "expected_rows": 6,
+      "candidate_rows": 6,
+      "expected_duplicate_rows": 0,
+      "candidate_duplicate_rows": 0,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "exact_unique_roster_match": true
+    },
+    "periods": [
+      {
+        "decision_utc_s": 1704153600,
+        "label_end_utc_s": 1704157200,
+        "sample_size": 3,
+        "pearson_ic": {
+          "baseline": 0.9607689228305228,
+          "current": 0.9607689228305228,
+          "absolute_difference": 0.0
+        },
+        "rank_ic": {
+          "baseline": 1.0,
+          "current": 1.0,
+          "absolute_difference": 0.0
+        }
+      },
+      {
+        "decision_utc_s": 1704240000,
+        "label_end_utc_s": 1704243600,
+        "sample_size": 3,
+        "pearson_ic": {
+          "baseline": -1.0,
+          "current": -1.0,
+          "absolute_difference": 0.0
+        },
+        "rank_ic": {
+          "baseline": -1.0,
+          "current": -1.0,
+          "absolute_difference": 0.0
+        }
+      }
+    ],
+    "resource_usage": {
+      "method": "linux_wait4",
+      "cpu_scope": "child_and_descendants_it_reaped",
+      "wall_scope": "monotonic_before_launch_through_observed_reap",
+      "arms": {
+        "baseline": {
+          "state": "exited",
+          "exit_code": 0,
+          "wall_ns": 998234226,
+          "user_cpu_us": 797665,
+          "system_cpu_us": 199513
+        },
+        "current": {
+          "state": "exited",
+          "exit_code": 0,
+          "wall_ns": 1159873456,
+          "user_cpu_us": 1030660,
+          "system_cpu_us": 127473
+        }
+      }
+    },
+    "costs": {
+      "model_calls": 0,
+      "paid_api_cost_usd": 0,
+      "data_downloads": 0
+    }
+  },
+  "negative_control": {
+    "operation": "Remove the final observation from the bundled six-row panel, then encode compact sorted JSON and a trailing newline.",
+    "observations": 5,
+    "cli_exit_code": 2,
+    "error": "incompatible_factor_coverage",
+    "resource_usage": {
+      "method": "linux_wait4",
+      "cpu_scope": "child_and_descendants_it_reaped",
+      "wall_scope": "monotonic_before_launch_through_observed_reap",
+      "arms": {
+        "baseline": {
+          "state": "exited",
+          "exit_code": 2,
+          "wall_ns": 332106404,
+          "user_cpu_us": 289035,
+          "system_cpu_us": 41827
+        },
+        "current": {
+          "state": "not_started",
+          "exit_code": null,
+          "wall_ns": null,
+          "user_cpu_us": null,
+          "system_cpu_us": null
+        }
+      }
+    },
+    "input_sha256": "a7618ce372c902c0ef81b2fd8b768239308e51c7becd02b4f909c34e2620d4e7",
+    "synthetic_only": true,
+    "controlled_baseline_study": "NOT_RUN",
+    "research_validated": false,
+    "deployment_permitted": false
+  },
+  "mcp_host": {
+    "command": "python3 -I -B tests/codex_mcp_smoke.py --baseline",
+    "model_turns": 0,
+    "tools": [
+      "compare_upstream_fixture",
+      "research_pit_ic",
+      "research_portfolio_replay"
+    ],
+    "component_comparison": "matched",
+    "resource_usage": {
+      "method": "linux_wait4",
+      "cpu_scope": "child_and_descendants_it_reaped",
+      "wall_scope": "monotonic_before_launch_through_observed_reap",
+      "arms": {
+        "baseline": {
+          "state": "exited",
+          "exit_code": 0,
+          "wall_ns": 1144922314,
+          "user_cpu_us": 1020356,
+          "system_cpu_us": 114396
+        },
+        "current": {
+          "state": "exited",
+          "exit_code": 0,
+          "wall_ns": 894678099,
+          "user_cpu_us": 797777,
+          "system_cpu_us": 94226
+        }
+      }
+    },
+    "default_and_measured_other_fields_equal": true
+  },
+  "full_rdagent_workflow_executed": false,
+  "controlled_baseline_study": "NOT_RUN",
+  "cost_per_validated_candidate_usd": null,
+  "research_validated": false,
+  "deployment_permitted": false,
+  "limits": [
+    "Measurements cover the fixed IC component invocations. CPU includes descendants reaped through the measured child.",
+    "Forced termination can leave unaccounted descendant CPU. Abrupt supervisor termination can prevent receipt delivery.",
+    "This increment adds no hard CPU limit and no per-attempt metering in the durable research ledger."
+  ]
+}

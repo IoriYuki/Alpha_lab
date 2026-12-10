@@ -93,8 +93,12 @@ three charged synthetic invocations with their archived attempts after restart.
 One execution failed and succeeded on an approved retry. A late input blocked
 another attempt before calculation. Resubmitting the identical request incurred
 no additional charge, and an unapproved run consumed zero units. These receipts
-can supply invocation counts for the AlphaLab fixtures. CPU use, all-in research
-cost and a cost per independently validated candidate remain unmeasured.
+can supply invocation counts for the AlphaLab fixtures. The separate
+[pinned component comparison](RDAGENT_BASELINE.md#measure-the-two-component-processes)
+can measure actual process CPU and elapsed time for its two fixed arms,
+including a baseline failure that prevents launching the second arm.
+Per-attempt CPU in the durable research ledger, resource enforcement across a
+full discovery study and cost per independently validated candidate remain open.
 
 Report factor redundancy, parameter stability and regime sensitivity as defined secondary
 analyses, with their search history. Do not infer capacity from daily turnover alone or

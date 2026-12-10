@@ -80,6 +80,40 @@ receipt records zero calls, paid API cost and dataset downloads. The pinned comp
 runtime records package versions while the full study's image and dependency lock
 remain unresolved.
 
+## Measure the two component processes
+
+On Linux, request resource measurements for the same input and pinned components.
+
+```sh
+python3 -I -B integrations/rdagent_baseline/compare.py --measure-resources < examples/research/qlib/ic.synthetic.json
+```
+
+`resource_usage.arms.baseline` covers the reference Python process, including
+the RD-Agent index check and Qlib IC. `current` covers the Rust CLI and the
+fixed Qlib computation it waits for. The kernel supplies user and system CPU
+microseconds through `wait4` for the specific launched PID. Add the two values
+for observed CPU consumption. Each wall duration uses a monotonic clock from
+just before launch through observed reaping, including startup and output
+collection. The outer comparison process does its input checks and final
+comparison outside those intervals.
+
+Each arm retains its process state and exit code. A nonzero exit can consume
+CPU. When an early failure prevents the second launch, its measurements stay
+null. Timeouts and output-limit stops retain the usage returned when the
+supervisor reaps the process. Descendant CPU is included to the extent that
+the child waited for those descendants. The Rust worker's GNU timeout may use
+its own process group. After forced termination, that group may continue
+until its internal deadline and its CPU may be missing from the receipt.
+Terminating the metering process itself can also prevent receipt delivery.
+A study-wide hard CPU budget requires supervision across the entire study.
+
+Both successful and numerically mismatched comparisons return their receipt on
+stdout. Execution errors use exit code 2 and write the measured diagnostic to
+stderr. See the [success and failure evidence](evidence/component-usage.synthetic.json)
+for one six-row fixture and a five-row negative control. Resource totals,
+runtime comparisons across full systems and cost per validated candidate
+require further evidence.
+
 ## Observed synthetic result
 
 The six fixture observations had SHA-256

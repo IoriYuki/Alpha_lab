@@ -130,7 +130,11 @@ adoption, Register or deployment permission.
 Set `ALPHALAB_BASELINE_TOOLS=1` to expose `compare_upstream_fixture` when the
 pinned comparison adapter is present. It runs the fixed bundled synthetic IC
 fixture and returns coefficient differences, source bindings and zero model and
-paid API costs. The call takes no inputs. Both calculation paths share the
+paid API costs. Pass the optional boolean `measure_resources` to include each
+component process's observed user CPU, system CPU and elapsed time. The fixed
+fixture and both executable choices remain host-owned. [Measurement scope](RDAGENT_BASELINE.md#measure-the-two-component-processes)
+
+Both calculation paths share the
 same pinned upstream Qlib implementation. The tool reports component agreement
 and an RD-Agent coverage check. A full RD-Agent workflow and a controlled
 baseline study remain unrun.
