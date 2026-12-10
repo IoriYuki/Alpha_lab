@@ -564,6 +564,10 @@ impl ResearchService {
             .and_then(|s| s.strip_prefix('/'))
             .context("not_found")?;
         match subpath {
+            "attempt-orders" => {
+                ensure!(method == "POST", "method_not_allowed");
+                return crate::archived_orders::read(&self.history, owner, body);
+            }
             "plan" => {
                 ensure!(method == "POST", "method_not_allowed");
                 return crate::research_planning::plan(&self.history, owner, body);

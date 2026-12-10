@@ -1,3 +1,4 @@
+mod archived_orders;
 pub mod asof;
 mod attempt_usage;
 pub mod baseline_plan;

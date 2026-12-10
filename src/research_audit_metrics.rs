@@ -358,6 +358,21 @@ fn frozen_sources(definition: &Value) -> Result<Vec<Source>> {
     Ok(sources)
 }
 
+/// Validate recognized portfolio originals and archived cross-bindings without
+/// reading the current executable or running the controlled-replay verifier.
+pub(crate) fn portfolio_archive_sources(definition: &Value) -> Result<Vec<(String, String)>> {
+    ensure!(
+        definition["fixture"]
+            .as_str()
+            .is_some_and(crate::research_fixtures::is_portfolio),
+        "unsupported_recipe"
+    );
+    Ok(frozen_sources(definition)?
+        .into_iter()
+        .map(|source| (source.slot.to_owned(), source.content))
+        .collect())
+}
+
 struct Audit {
     method: &'static str,
     checks: Vec<Value>,

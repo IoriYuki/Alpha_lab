@@ -335,3 +335,40 @@ node tests/research_runs_site_smoke.mjs /absolute/path/to/target/release/alpha-l
 ```
 
 The Site smoke uses the full Site checkout with its pinned Node dependencies and a production-mode local build. Set `ALPHA_BROWSER_EXECUTABLE` when using a system Chromium with its sandbox enabled. With `--codex`, a real Codex App Server submits through the restricted MCP grant, the browser approves as the fixture owner, and a second MCP session retrieves the same completed run. The test maps the Site’s fixed HTTPS service origin to the actual loopback Rust process. This verifies the application path with a synthetic login and local transport. Hosted login, production D1, deployment and scientific adoption require separate evidence. [Acceptance receipt](evidence/research-runs.synthetic.json)
+
+## Read the orders recorded for one approved portfolio attempt
+
+Use the owner's run grant with the existing local workspace. The attempt number
+starts at one. The service reads the original sealed attempt, so asking for a
+failed first attempt after a successful retry still returns the first failure.
+
+```http
+POST /v1/workspace/research/runs/attempt-orders
+Content-Type: application/json
+
+{"run_id":"<32 lowercase hexadecimal characters>","attempt":1}
+```
+
+In a project MCP session with the same grant and both
+`ALPHALAB_RESEARCH_READ_TOOLS=1` and `ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS=1`,
+`get_portfolio_order_evidence` accepts those same two fields. Supported recipes
+are `portfolio_v1`, `portfolio_study_baseline_v1` and
+`portfolio_study_candidate_v1`. Each result cites its frozen input, query,
+definition, approval, attempt manifest and stored calculator result where present.
+
+| Coverage | What the selected archive supplies |
+| --- | --- |
+| `archived_fills` | The original executions and the ledger recorded at execution time. Each row identifies its instrument, side, time, quantity, price, fee, remaining cash and execution digest. A null period marks final liquidation. |
+| `archived_block` | The recorded blocking stage and reason, with the original block digest. The archive provides no confirmed count for an unstored execution prefix. |
+| `no_archived_result` | An approved attempt ended without a calculator result. The original error and approval remain visible. |
+
+These archives have no independently recorded list of all order intentions.
+`predeclared_intent_count`, `unreached_count` and `fully_known_fill_rate` therefore
+remain null, including for successful attempts. A run awaiting its first
+approval has no terminal attempt to retrieve. HTTP 404 covers missing attempts
+and other owners' runs. Missing required archive materials produce HTTP 409.
+The reader checks archived executions and cash movements against the frozen
+inputs and ledger. A mismatch fails the read. `recomputed: false` means the
+query started no new research run or numerical worker. The
+[fixed order test](PORTFOLIO_REPLAY.md#audit-the-denominator-of-the-synthetic-order-test)
+has its own preregistered intentions and denominator.

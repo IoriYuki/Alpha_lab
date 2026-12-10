@@ -102,3 +102,9 @@ explicitly enabled session. Cite the protocol digest, each case's order counts
 and the Qlib ledger proof. Keep missing quotes separate from a known constraint
 failure. Leave the fully known fill rate null when any intention is unresolved.
 [Counting rules](../../../docs/PORTFOLIO_REPLAY.md#audit-the-denominator-of-the-synthetic-order-test)
+
+For orders from an approved synthetic portfolio run, request the exact run ID
+and terminal attempt through `get_portfolio_order_evidence`. Cite its approval,
+manifest and result digests. Keep recorded fills and liquidation distinct from
+a predeclared intention list. Missing historical orders have unknown counts.
+[Stored orders](../../../docs/RESEARCH_RUNS.md#read-the-orders-recorded-for-one-approved-portfolio-attempt)

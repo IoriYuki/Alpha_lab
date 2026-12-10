@@ -187,3 +187,11 @@ The MCP command has a 30-second overall timeout. If the transport fails or the
 whole command times out, the caller receives a tool error without order counts.
 When the Rust command returns a receipt, all 18 intentions are present, including
 any case whose numerical worker failed.
+
+With both order-test flags and an owner-bound run grant,
+`get_portfolio_order_evidence(run_id, attempt)` reads one approved terminal
+portfolio attempt. The MCP adapter also opens the same owner's archived run
+to check the selected attempt, approval, result and each projected order or
+block against the originals. The returned fields include the original digests
+and mark unavailable counts as null. Cite the attempt number when a
+run has retries. [Archived order contract](RESEARCH_RUNS.md#read-the-orders-recorded-for-one-approved-portfolio-attempt)

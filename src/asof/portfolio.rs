@@ -6,7 +6,7 @@ use super::{
     execution::{self, Side, EXACT},
     objects,
     universe::Roster,
-    valid_id, validate_numeric_encoding, Named, Panel, Snapshot, MAX_TIME,
+    valid_id, validate_numeric_encoding, Named, Panel, SelectedObservation, Snapshot, MAX_TIME,
 };
 use crate::{fixed_python::MAX_INPUT_BYTES, policy, PROVENANCE};
 use anyhow::{ensure, Context, Result};
@@ -136,6 +136,124 @@ fn incomplete(stage: &str, period: usize, tick: u64, selection: Panel) -> Value 
 fn blocked(mut receipt: Value, failure: Value) -> Value {
     receipt["block"] = failure;
     receipt
+}
+
+fn rank_targets(
+    rows: Vec<SelectedObservation>,
+    top_k: usize,
+    period: usize,
+    decision: u64,
+) -> std::result::Result<Vec<String>, Value> {
+    let mut ranked = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(value) = binary64(&row.value) else {
+            let mut failure = block("score", "unrepresentable_score", Some(period), decision);
+            failure["instrument"] = json!(row.key.instrument);
+            return Err(failure);
+        };
+        ranked.push((row.key.instrument, value));
+    }
+    if ranked.len() < top_k {
+        return Err(block(
+            "score",
+            "insufficient_members",
+            Some(period),
+            decision,
+        ));
+    }
+    ranked.sort_unstable_by(|(left_id, left_score), (right_id, right_score)| {
+        right_score
+            .partial_cmp(left_score)
+            .expect("scores are finite")
+            .then_with(|| left_id.cmp(right_id))
+    });
+    Ok(ranked.into_iter().take(top_k).map(|(id, _)| id).collect())
+}
+
+/// Pure expectations for checking an already archived fill. No worker, ledger
+/// mutation or alternative execution policy is introduced by this read helper.
+pub(crate) fn archived_fill_expectation(
+    query_bytes: &[u8],
+    quote_bytes: &[u8],
+    instrument: &str,
+    side: &str,
+    tick: u64,
+    cash: u64,
+) -> Result<(Value, Value, u64)> {
+    let Named(query): Named<Query> = serde_json::from_slice(query_bytes)?;
+    query.validate(query.periods.len())?;
+    ensure!(
+        query.settlement_sha256.is_none(),
+        "unsupported archived settlement"
+    );
+    let quotes = Snapshot::read_pinned(
+        quote_bytes,
+        &query.quote_snapshot_sha256,
+        &query.quote_source_id,
+    )?;
+    let (side, fee) = match side {
+        "buy" => (Side::Buy, query.buy_fee_bps),
+        "sell" => (Side::Sell, query.sell_fee_bps),
+        _ => anyhow::bail!("invalid archived side"),
+    };
+    let mut fill = execution::fill(
+        &quotes,
+        instrument,
+        side,
+        tick,
+        query.lot_size,
+        query.lots,
+        fee,
+        query.minimum_fee_minor,
+        cash,
+    )?
+    .map_err(|_| anyhow::anyhow!("archived fill not supported by originals"))?;
+    fill.execution["selection_sha256"] = json!(fill.selection_sha256);
+    Ok((fill.execution, fill.worker_fill, fill.cash_after))
+}
+
+/// Reuse the original selector and ranking solely to validate archived targets.
+pub(crate) fn archived_targets(
+    query_bytes: &[u8],
+    roster_bytes: &[u8],
+    score_bytes: &[u8],
+    index: usize,
+) -> Result<Vec<String>> {
+    let Named(query): Named<Query> = serde_json::from_slice(query_bytes)?;
+    query.validate(query.periods.len())?;
+    let period = query
+        .periods
+        .get(index)
+        .context("invalid archived period")?;
+    let roster = Roster::read_pinned(
+        roster_bytes,
+        &period.roster_sha256,
+        &query.roster_source_id,
+        &query.universe_id,
+    )?;
+    ensure!(
+        roster.availability(period.decision_utc_s) == "eligible",
+        "archived roster unavailable"
+    );
+    let scores = Snapshot::read_pinned(
+        score_bytes,
+        &query.score_snapshot_sha256,
+        &query.score_source_id,
+    )?;
+    let selection = column(
+        &roster.members,
+        &query.score_field,
+        period.score_period_end_utc_s,
+        period.decision_utc_s,
+        &scores,
+    )?;
+    rank_targets(
+        selection.panel.context("archived scores unavailable")?,
+        query.top_k,
+        index + 1,
+        period.decision_utc_s,
+    )
+    .map_err(|_| anyhow::anyhow!("archived targets unavailable"))
 }
 
 #[derive(Default)]
@@ -562,32 +680,10 @@ fn evaluate_impl(
                 incomplete("score", number, decision, score),
             ));
         };
-        let mut ranked = Vec::with_capacity(rows.len());
-        for row in rows {
-            let Some(value) = binary64(&row.value) else {
-                let mut failure = block("score", "unrepresentable_score", Some(number), decision);
-                failure["instrument"] = json!(row.key.instrument);
-                return Ok(blocked(receipt, failure));
-            };
-            ranked.push((row.key.instrument, value));
-        }
-        if ranked.len() < query.top_k {
-            return Ok(blocked(
-                receipt,
-                block("score", "insufficient_members", Some(number), decision),
-            ));
-        }
-        ranked.sort_unstable_by(|(left_id, left_score), (right_id, right_score)| {
-            right_score
-                .partial_cmp(left_score)
-                .expect("scores are finite")
-                .then_with(|| left_id.cmp(right_id))
-        });
-        let targets: Vec<_> = ranked
-            .into_iter()
-            .take(query.top_k)
-            .map(|(id, _)| id)
-            .collect();
+        let targets = match rank_targets(rows, query.top_k, number, decision) {
+            Ok(targets) => targets,
+            Err(failure) => return Ok(blocked(receipt, failure)),
+        };
         let target_set: BTreeSet<_> = targets.iter().map(String::as_str).collect();
         let exits: Vec<_> = portfolio
             .positions

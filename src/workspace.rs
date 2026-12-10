@@ -670,6 +670,7 @@ fn dispatch_scoped(
                 | "campaign_usage_unavailable"
                 | "campaign_budget_exhausted"
                 | "campaign_evidence_mismatch"
+                | "archived_evidence_unavailable"
                 | "version_conflict" => 409,
                 "invalid_input" | "invalid_role" | "unsupported_recipe" => 400,
                 "execution_disabled" => 503,

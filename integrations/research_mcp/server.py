@@ -1409,11 +1409,16 @@ class ResearchServer(FastMCP):
         grid_tool = self.grid_enabled and name in ("get_factor_grid", "get_factor_grid_outcomes")
         component_tool = self.component_study_enabled and name == "get_component_comparison"
         order_audit_tool = self.order_audit_enabled and name == "inspect_portfolio_orders"
+        attempt_order_tool = self.order_audit_enabled and self.runs_enabled and name == "get_portfolio_order_evidence"
         campaign_tool = self.component_study_enabled and name == "get_component_campaign"
         baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"
         if order_audit_tool:
             if arguments:
                 return tool_error("The fixed portfolio order audit takes no arguments.")
+        elif attempt_order_tool:
+            if (arguments.keys() != {"run_id", "attempt"} or type(arguments.get("run_id")) is not str
+                    or type(arguments.get("attempt")) is not int):
+                return tool_error("Supply exactly a run ID and an integer attempt.")
         elif baseline_plan_tool:
             if arguments.keys() - {"plan"} or ("plan" in arguments and not isinstance(arguments["plan"],dict)):
                 return tool_error("Supply only the optional baseline plan object.")
@@ -1484,6 +1489,8 @@ class ResearchServer(FastMCP):
                     return tool_error("Invalid cancellation arguments. Check the tool schema.")
                 if read_fields is not None:
                     return tool_error("Invalid research read arguments. Check the tool schema.")
+                if attempt_order_tool:
+                    return tool_error("Invalid portfolio order evidence arguments. Check the tool schema.")
                 if audit_fields is not None:
                     return tool_error("Invalid research audit arguments. Check the tool schema.")
                 if run_fields is not None:
@@ -1799,6 +1806,28 @@ class SyntheticRuns(LoopbackService):
                                   structuredContent=projection)
         except LoopbackError as exc:
             return tool_error(str(exc))
+
+    async def attempt_orders(self, run_id: str, attempt: int) -> CallToolResult:
+        try:
+            _, value = await self.receive(
+                "POST", RUNS_PATH + "/attempt-orders", "Portfolio order evidence", {
+                    **RUN_HTTP_ERRORS, 409: "Required archived portfolio order evidence is unavailable.",
+                },
+                submission={"run_id": run_id, "attempt": attempt}, success_status=200,
+            )
+            _, archive = await self.receive(
+                "GET", f"{RUNS_PATH}/{run_id}", "Portfolio order archive", RUN_HTTP_ERRORS,
+            )
+            project_run_receipt(archive, None, run_id)
+            projection = load_local_adapter("attempt_orders").project_receipt(value, run_id, attempt, archive)
+            return CallToolResult(
+                content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
+                structuredContent=projection,
+            )
+        except LoopbackError as error:
+            return tool_error(str(error))
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            return tool_error("Portfolio order evidence returned an invalid or unbound response.")
 
     async def read_history(
         self, operation: Literal["search", "compare", "factor-history"], request: dict[str, Any],
@@ -2221,7 +2250,8 @@ def matches_run_manifest(
 
 
 def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan",
-                                     "component_study", "component_campaign", "panel_clocks", "order_audit"]) -> Any:
+                                     "component_study", "component_campaign", "panel_clocks", "order_audit",
+                                     "attempt_orders"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -3419,6 +3449,12 @@ def build_server(
             async def get_backtest_results(run_id: RunId, attempt: ReadAttempt) -> CallToolResult:
                 """Read one explicit stored synthetic attempt, including its failure; never rerun or substitute the newest result."""
                 return await runs.backtest_result(run_id, attempt)
+
+            if order_audit_enabled:
+                @server.tool(annotations=READ_ONLY)
+                async def get_portfolio_order_evidence(run_id: RunId, attempt: ReadAttempt) -> CallToolResult:
+                    """Read persisted order evidence for one owned synthetic portfolio attempt."""
+                    return await runs.attempt_orders(run_id, attempt)
 
     if baseline_plan_enabled:
         @server.tool(annotations=READ_ONLY)

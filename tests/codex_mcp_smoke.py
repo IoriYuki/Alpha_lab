@@ -31,7 +31,7 @@ async def verify(profile, project, options):
     use_history = bool(history_fixture or options.study_pair)
     use_components = bool(options.component_study or options.component_campaign)
     use_grid = bool(options.factor_grid or options.factor_grid_outcomes)
-    use_runs = bool(run_key or use_history or reads_fixture or options.plan or use_grid or use_components)
+    use_runs = bool(run_key or use_history or reads_fixture or options.plan or use_grid or use_components or options.archived_orders)
     env = {"CODEX_HOME": str(profile), "PATH": os.environ["PATH"]}
     if options.evidence_read:
         env.update({name: os.environ[name] for name in EVIDENCE_ENV})
@@ -54,9 +54,9 @@ async def verify(profile, project, options):
         env["ALPHALAB_RESEARCH_GRID_TOOLS"] = "1"
     if use_components:
         env["ALPHALAB_COMPONENT_STUDY_TOOLS"] = "1"
-    if reads_fixture or options.source_admission or options.order_audit:
+    if reads_fixture or options.source_admission or options.order_audit or options.archived_orders:
         env["ALPHALAB_RESEARCH_READ_TOOLS"] = "1"
-    if options.order_audit:
+    if options.order_audit or options.archived_orders:
         env["ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS"] = "1"
     if options.plan:
         env["ALPHALAB_RESEARCH_PLANNING_TOOLS"] = "1"
@@ -89,7 +89,7 @@ async def verify(profile, project, options):
                     continue
                 if frame.get("id") == request_id:
                     if "error" in frame:
-                        if options.evidence_read or use_components or use_grid:
+                        if options.evidence_read or use_components or use_grid or options.archived_orders:
                             raise RuntimeError(f"App Server rejected {method}")
                         raise RuntimeError(f"{method}: {frame['error']}")
                     return frame["result"]
@@ -119,12 +119,14 @@ async def verify(profile, project, options):
             expected.add("plan_research")
         if options.cancel_draft:
             expected.add("cancel_run")
-        if reads_fixture or options.source_admission or options.order_audit:
+        if reads_fixture or options.source_admission or options.order_audit or options.archived_orders:
             expected |= {"list_datasets", "check_data_admission"}
             if use_runs:
                 expected.add("get_backtest_results")
-        if options.order_audit:
+        if options.order_audit or options.archived_orders:
             expected.add("inspect_portfolio_orders")
+            if use_runs:
+                expected.add("get_portfolio_order_evidence")
         if use_history:
             expected |= {"search_research", "compare_factors", "search_factor_history"}
         if audit_fixture:
@@ -138,7 +140,7 @@ async def verify(profile, project, options):
             tool, argument = EVIDENCE_TOOLS[role]
             expected = {tool}
         if len(servers) != 1 or set(servers[0]["tools"]) != expected:
-            if options.evidence_read or use_components or use_grid:
+            if options.evidence_read or use_components or use_grid or options.archived_orders:
                 raise RuntimeError("Unexpected owner or evidence role tool inventory")
             raise RuntimeError(f"Unexpected AlphaLab inventory: {[(s['name'], list(s['tools']), s.get('toolsError')) for s in servers]}")
 
@@ -205,6 +207,30 @@ async def verify(profile, project, options):
             print(json.dumps({"tools": sorted(expected), "order_audit": receipt, "binary_sha256": binary_sha,
                               "opt_in_flags": ["ALPHALAB_RESEARCH_READ_TOOLS", "ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS"],
                               "model_turns": 0, "credentials_forwarded": False}))
+            return
+
+        if options.archived_orders:
+            run_id, attempt = options.archived_orders
+            receipt = await call("get_portfolio_order_evidence", {"run_id": run_id, "attempt": attempt})
+            assert receipt["scope"] == "synthetic_archived_portfolio_orders"
+            assert receipt["run_id"] == run_id and receipt["attempt"] == attempt
+            assert receipt["fixture"] == "portfolio_v1" and receipt["attempt_status"] == "succeeded"
+            assert receipt["coverage"] == "archived_fills" and receipt["synthetic_only"] is True
+            for name in ("recomputed", "research_validated", "deployment_permitted"):
+                assert receipt[name] is False
+            for name in ("predeclared_intent_count", "unreached_count", "fully_known_fill_rate", "block", "error"):
+                assert receipt[name] is None
+            for name in ("definition_sha256", "approval_sha256", "manifest_sha256", "result_sha256", "inputs_sha256", "query_sha256"):
+                assert re.fullmatch(r"[0-9a-f]{64}", receipt[name])
+            orders = receipt["orders"]
+            assert len(orders) == receipt["archived_fill_count"] == receipt["ledger"]["fill_count"] == 6
+            assert [row["ordinal"] for row in orders] == list(range(1, 7))
+            closing = [row for row in orders if row["period"] is None]
+            assert len(closing) == 2 and all(row["side"] == "sell" and row["tick_utc_s"] == 600 for row in closing)
+            assert orders[-1]["cash_after_minor"] == 2070
+            print(json.dumps({"tools": sorted(expected), "archived_orders": receipt,
+                              "opt_in_flags": ["ALPHALAB_RESEARCH_READ_TOOLS", "ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS"],
+                              "model_turns": 0, "credential_scope": "owner_run_grant_only"}))
             return
 
         if options.baseline_plan:
@@ -520,6 +546,8 @@ def main():
                         help="Check in-window and expired use evidence through the local MCP host")
     parser.add_argument("--order-audit", action="store_true",
                         help="Inspect the fixed synthetic order denominator without credentials; ALPHALAB_TEST_BINARY selects the executable")
+    parser.add_argument("--archived-orders", nargs=2, metavar=("RUN_ID", "ATTEMPT"),
+                        help="Read one successful archived portfolio_v1 attempt using only its owner's run grant")
     parser.add_argument("--factor-grid", metavar="STUDY_KEY",
                         help="Read the three declared weight settings from one owner's grid")
     parser.add_argument("--factor-grid-outcomes", metavar="STUDY_KEY",
@@ -536,6 +564,18 @@ def main():
     parser.add_argument("--evidence-read", nargs=2, metavar=("ROLE", "ID"),
                         help="Read archived evidence with the researcher run grant or reviewer review grant")
     args = parser.parse_args()
+    if args.archived_orders:
+        if any((args.order_audit, args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid,
+                args.factor_grid_outcomes, args.component_study, args.component_campaign, args.catalog_fixture,
+                args.run_fixture, args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture,
+                args.plan, args.cancel_draft, args.evidence_read)):
+            parser.error("Run --archived-orders in a separate owner-scoped session")
+        run_id, attempt = args.archived_orders
+        if not re.fullmatch(r"[0-9a-f]{32}", run_id) or not re.fullmatch(r"[1-9]|[12][0-9]|30", attempt):
+            parser.error("--archived-orders requires a lowercase 32-digit hexadecimal run ID and attempt 1..30")
+        args.archived_orders = (run_id, int(attempt))
+        if any(not os.environ.get(name) for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN")):
+            parser.error("--archived-orders requires SYNTHETIC_RUN_URL and SYNTHETIC_RUN_TOKEN")
     if args.order_audit and any((args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid,
             args.factor_grid_outcomes, args.component_study, args.component_campaign, args.catalog_fixture,
             args.run_fixture, args.audit_fixture, args.baseline, args.history_fixture, args.reads_fixture,
@@ -574,7 +614,7 @@ def main():
         if any(not os.environ.get(name) for name in ("SYNTHETIC_RUN_URL", "SYNTHETIC_RUN_TOKEN")):
             parser.error("Component reads require SYNTHETIC_RUN_URL and SYNTHETIC_RUN_TOKEN")
     registration = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"]["alphalab"]
-    if args.order_audit:
+    if args.order_audit or args.archived_orders:
         args.order_audit_binary = Path(os.environ.get("ALPHALAB_TEST_BINARY", str(ROOT / "target/release/alpha-lab")))
         if not args.order_audit_binary.is_absolute() or not args.order_audit_binary.is_file():
             parser.error("ALPHALAB_TEST_BINARY must name an existing absolute executable")
