@@ -12,8 +12,10 @@ import asyncio
 import copy
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -122,7 +124,7 @@ class ResearchMcpTests(unittest.IsolatedAsyncioTestCase):
             raise RuntimeError("The research MCP stdio server has not been installed in this checkout")
 
     @asynccontextmanager
-    async def connected(self):
+    async def connected(self, binary=None):
         before_runtime = runtime_metadata()
         before_examples = {
             "pit-ic": file_hashes(EXAMPLES / "pit-ic"),
@@ -136,7 +138,7 @@ class ResearchMcpTests(unittest.IsolatedAsyncioTestCase):
             before_files = file_hashes(working)
             parameters = StdioServerParameters(
                 command=sys.executable,
-                args=["-I", "-B", str(SERVER), "--binary", str(self.binary)],
+                args=["-I", "-B", str(SERVER), "--binary", str(binary or self.binary)],
                 cwd=working,
                 env={"PATH": os.environ.get("PATH", os.defpath), "PYTHONDONTWRITEBYTECODE": "1"},
             )
@@ -159,12 +161,14 @@ class ResearchMcpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(file_hashes(EXAMPLES / "pit-ic"), before_examples["pit-ic"])
         self.assertEqual(file_hashes(EXAMPLES / "portfolio"), before_examples["portfolio"])
 
-    def direct_cli(self, tool, supplied):
+    def direct_cli(self, tool, supplied, qlib_risk=False):
         with tempfile.TemporaryDirectory(prefix="alphalab-mcp-cli-reference-") as temporary:
             working = Path(temporary)
             state = working / "state-must-not-open"
             state.write_bytes(b"SYNTHETIC CLI reference preservation sentinel")
             command = [str(self.binary), "--state", str(state), tool.replace("_", "-")]
+            if qlib_risk:
+                command.append("--qlib-risk")
             rosters = [supplied["roster_json"]] if tool == "research_pit_ic" else supplied["rosters_json"]
             for i, text in enumerate(rosters):
                 path = working / f"roster{i}.json"
@@ -234,6 +238,67 @@ class ResearchMcpTests(unittest.IsolatedAsyncioTestCase):
                     actual = self.unwrap(await session.call_tool(tool))
                     self.assertEqual(actual, expected)
                     self.assertEqual(actual["status"], "computed")
+                    self.assertNotIn("qlib_risk", actual)
+
+    async def test_qlib_risk_on_post_fee_marks_including_initial_peak_and_liquidation(self):
+        async with self.connected() as (session, _):
+            source = fixture(TOOLS[1])
+            expected = await asyncio.to_thread(self.direct_cli, TOOLS[1], source, True)
+            actual = self.unwrap(await session.call_tool(TOOLS[1], {"qlib_risk": True}))
+            self.assertEqual(actual, expected)
+            risk = actual["qlib_risk"]
+            nav = [2000, 1990, 1790, 1980, 2070]
+            self.assertEqual(risk["nav_minor"], nav)
+            self.assertEqual(risk["input_sha256"], digest(encode(nav)))
+            self.assertEqual(risk["query_sha256"], digest(source["query_json"]))
+            self.assertEqual(risk["interval_count"], 4)
+            self.assertEqual(risk["status"], "computed")
+            self.assertIsNone(risk["annualized_metrics"])
+            self.assertIsNone(risk["out_of_sample_metrics"])
+            self.assertIs(risk["research_validated"], False)
+            self.assertIs(risk["deployment_permitted"], False)
+            metrics = risk["metrics"]
+            self.assertAlmostEqual(metrics["max_drawdown"], 0.105, places=12)
+            self.assertAlmostEqual(metrics["geometric_mean_per_interval"], 1.035**0.25 - 1, places=12)
+            returns = [math.log(b / a) for a, b in zip(nav, nav[1:])]
+            self.assertAlmostEqual(metrics["sample_log_return_std"], statistics.stdev(returns), places=12)
+
+    async def test_qlib_risk_blocked_replay_and_strict_flag(self):
+        async with self.connected() as (session, _):
+            for invalid in ("true", 1, None, {}, []):
+                await self.assert_rejected_and_alive(session, TOOLS[1], {"qlib_risk": invalid})
+            await self.assert_rejected_and_alive(session, TOOLS[0], {"qlib_risk": True})
+            args = {"input": blocked_fixture(TOOLS[1]), "qlib_risk": True}
+            blocked = self.unwrap(await session.call_tool(TOOLS[1], args))
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertEqual(blocked["qlib_risk"]["reason"], "portfolio_blocked")
+            self.assertIsNone(blocked["qlib_risk"]["metrics"])
+            self.assertNotIn("worker_sha256", blocked["qlib_risk"])
+
+    async def test_risk_receipt_rejects_mismatched_engine_query_nav_and_permissions(self):
+        original = await asyncio.to_thread(self.direct_cli, TOOLS[1], fixture(TOOLS[1]), True)
+        with tempfile.TemporaryDirectory(prefix="alphalab-risk-receipt-") as directory:
+            response = Path(directory) / "reply.json"
+            executable = Path(directory) / "fixture"
+            executable.write_text(f"#!{sys.executable}\nfrom pathlib import Path\n"
+                                  f"print(Path({str(response)!r}).read_text())\n")
+            executable.chmod(0o700)
+            async with self.connected(binary=executable) as (session, _):
+                flags = {"qlib_risk": True}
+                for field, replacement in (
+                    ("worker_sha256", "0" * 64), ("engine_commit", "0" * 40),
+                    ("query_sha256", "0" * 64), ("input_sha256", "0" * 64),
+                    ("nav_minor", [2000, 1990, 1790, 1980, 2069]), ("interval_count", 5),
+                    ("deployment_permitted", True), ("out_of_sample_metrics", {}),
+                    ("metrics", dict(original["qlib_risk"]["metrics"], max_drawdown=0.0)),
+                ):
+                    altered = copy.deepcopy(original)
+                    altered["qlib_risk"][field] = replacement
+                    response.write_text(encode(altered))
+                    await self.assert_rejected_and_alive(session, TOOLS[1], flags)
+                response.write_text(encode(original))
+                await self.assert_rejected_and_alive(session, TOOLS[1], {})
+                self.assertEqual(self.unwrap(await session.call_tool(TOOLS[1], flags)), original)
 
     async def test_explicit_complete_inputs_and_repeated_calls_are_identical(self):
         async with self.connected() as (session, _):

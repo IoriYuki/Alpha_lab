@@ -1,0 +1,772 @@
+{
+  "schema_version": 1,
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "synthetic_portfolio_optimizer_acceptance",
+  "synthetic_only": true,
+  "observed_utc": "2026-12-15",
+  "source_base": "f4051392af6a54bc9cfb6e1c195895dfcd2f9323",
+  "binary_sha256": "e941df30f93d4e5f537ace132ae36dcf701862746507bdcea397ee21325f04c5",
+  "prior_binary_sha256": "e8b2be1cafc5a61bc3f71349b5ddf0a195187d8dd34b91ab3e43c3c76f1af52c",
+  "source_sha256": {
+    ".codex/config.toml": "0638720786c7572e3cb0e9cf27049389dd6424cfeb9dfdc0baccea470600ec15",
+    "examples/research/portfolio-optimizer/protocol.synthetic.json": "82e7007c8eb570693342d237617f90132dc7d09eb92ed55fdf01346da57df287",
+    "integrations/research_mcp/component_study.py": "412612aa2a845fed8b4ab271f7014c94fd2634294091ad196212195950b34a8d",
+    "integrations/research_mcp/order_cases.py": "4ccb6a202032caa9cf879bbbfe074a1223e3f270fd56a97203dba882ee033f73",
+    "integrations/research_mcp/planning.py": "037c9b9284778aea9f3d2131f5a19fc732cb7491c76ee8a3fa6a9f5f63d73548",
+    "integrations/research_mcp/portfolio_optimizer.py": "8b5976d3e2aa28c21b7355ae343fe22bfe956f78fc9a28edebd62972e66e7805",
+    "integrations/research_mcp/server.py": "63543dce663176cf2a1cdca2e965dcbd60700cfcfee6ee9ae73aa3265b1071ce",
+    "src/asof/execution.rs": "99a4b8771b3656da8b1ca987019dce237321d0cc1387a02d188b1c2a063980ae",
+    "src/asof/portfolio.rs": "4a2ae7c700d60482a289de3defa76a59af470aa4db99cab20c3a4899ff4510c0",
+    "src/asof/portfolio/optimizer.rs": "693fc456a04b135c436a4ef50721481bacc650f3672dceb11935992c17413d79",
+    "src/asof/portfolio/optimizer/sizing.rs": "f4cebc95fe1ef861aabb1b0071bd8550c536ca73661990d5d28dd3788ad5e881",
+    "src/main.rs": "e3d7bcc8836a785f8798d1924697bced6d4f31c310e8b4410d73ce1b8b7046a6",
+    "src/order_audit.rs": "82ab50a78880a74c31c2f6c3078d435bb1f180948761d960f10152425463ac9c",
+    "src/research_audit.rs": "40b3f51fb0c311e6e02778452f9f2cd2578efde880f590e4f345e25231a4f618",
+    "src/research_audit_metrics.rs": "38d699367b0de82af75ca852979cb341fab5005a00547116130ccc96e2bcaab3",
+    "src/research_compare.rs": "ca6cb14dda27fb5f909fc535f2baddedb2947c0d3254877030ab92765090161e",
+    "src/research_compare/optimizer.rs": "971e7d32b47a422707dd5924c2a91251412a576f9d6c95c020b38a145d7c9bb3",
+    "src/research_fixtures.rs": "8ad8b1a39f23e181c0f33ca98b3aee33c9fe3ba919d8dfdc0b71b28350fe78f3",
+    "src/research_runs.rs": "414856d7f1269ee518e1a4fcb34f08d5d664daee1b0f997bb28e0e17b86d5e9e",
+    "src/research_service/directions.rs": "5c424e0005bce4bd8fcc33d27563c1f73f45d11ba31236da7949ec12ea1111ec",
+    "tests/codex_mcp_smoke.py": "8e495686b307b8b4db40f9dcaa21ac242ffb24020e235826534500b450c60dc0",
+    "tests/research_directions_http.py": "f6cf1de6fa7a4c515995374ee903ae0a021f889fd4ce79a37c61a6d4dc753348",
+    "tests/test_durable_optimizer.py": "1641df2662d4730fb2639c8bce30f09759c3f2f72c2a0a5b447d8f919a63123c",
+    "tests/test_evidence_role_config.py": "ae3ea62cde189755b5052887dfc9f419622d7e95e049228e69c36ab43f8fbf1d",
+    "tests/test_portfolio_optimizer_mcp.py": "c93361ee81c0fb899ed27e52d6a1ec28b8ee9579078211bf1ebd7ad45f4bca40",
+    "tests/test_qlib_optimizer.py": "60f400e683152e99a9cb2c44497b41d45e12b1939ddb2ec6b2c600bf4badd55a",
+    "third_party/pyportfolioopt/LICENSE": "0e401d63a7b31bde363ca577a2537af1c345fccbf532edc55cb589f568b2a883",
+    "third_party/pyportfolioopt/pypfopt/discrete_allocation.py": "7b8204525ed2283dee7dd988f3912328b2ccd294e331652f0b28e08e4f81913f",
+    "third_party/qlib/qlib/contrib/strategy/optimizer/base.py": "c299274d1343c3551306a71e1269ae2ee9c958f44d91c318262fe8dc35baa26c",
+    "third_party/qlib/qlib/contrib/strategy/optimizer/optimizer.py": "283cb365211731a7a92487b80a0938c5229926dac6034033838fb0759c81edb5",
+    "workers/pyportfolioopt/adapter.py": "b192afa91d4dd1f06da89882314de1bb703fc1493b3d1b169c6dc4f44080fb05",
+    "workers/qlib_optimizer/adapter.py": "df93762cd0cf7a56c05f7b83f680641b0179f2fb8f1235677e6f1ec75d97fdd1"
+  },
+  "protocol_sha256": "82e7007c8eb570693342d237617f90132dc7d09eb92ed55fdf01346da57df287",
+  "common_base_sha256": "c299274d1343c3551306a71e1269ae2ee9c958f44d91c318262fe8dc35baa26c",
+  "qlib": {
+    "engine": "qlib.contrib.strategy.optimizer.PortfolioOptimizer",
+    "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "source_sha256": "283cb365211731a7a92487b80a0938c5229926dac6034033838fb0759c81edb5",
+    "worker_sha256": "13201d386fd6f5feecf79cf7633da7ae4077ca08859d67febeb06b2731b0a502",
+    "runtime": {
+      "numpy": "2.3.5",
+      "pandas": "2.2.3",
+      "python": "3.12.14",
+      "scipy": "1.17.0"
+    }
+  },
+  "ledger": {
+    "engine": "qlib.backtest.position.Position.update_order",
+    "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+  },
+  "app_server": {
+    "tools": [
+      "research_pit_ic",
+      "research_portfolio_optimize",
+      "research_portfolio_replay"
+    ],
+    "model_turns": 0,
+    "all_eight_match_cli": true,
+    "comparison": {
+      "old_and_new_order_audit_identical": true,
+      "order_audit_sha256": "5f7d94a11bab5bd87cbafa170a367887cafa04c5f597ebdba0319703acd93fab",
+      "order_audit_bytes": 11932,
+      "old_and_new_default_receipts_identical": true,
+      "bytes": 9980,
+      "sha256": "eaaebcd9b93d6b130c104542d9688c97751e7685ec257b93c14f26524832c8f6",
+      "optional_report_only_adds_qlib_risk": true,
+      "matches_app_server": true,
+      "state_files_created": 0
+    }
+  },
+  "results": {
+    "computed": 2,
+    "blocked": 6,
+    "matched_reviews": 8
+  },
+  "review": {
+    "version": "research-audit-metrics-v4",
+    "method": "controlled_recomputation_same_engine",
+    "same_algorithm": true,
+    "independent_identity": true,
+    "isolated_ephemeral_state": true,
+    "independent_market_validation": false
+  },
+  "cases": [
+    {
+      "case": "gmv",
+      "fixture": "optimizer_gmv_v1",
+      "status": "computed",
+      "reason": null,
+      "allocation_available": true,
+      "diagnostics_only": false,
+      "proposal": {
+        "stock_weight_change": 0.7058017367884016,
+        "weights": [
+          0.27272727230931676,
+          0.36363636384534154,
+          0.3636363638453417
+        ],
+        "whole_lots": [
+          0,
+          1,
+          1
+        ]
+      },
+      "post_fee": {
+        "cash_minor": 880,
+        "cumulative_fees_minor": 20,
+        "gross_turnover": 0.8040201005025126,
+        "marks_minor": [
+          100,
+          50,
+          60
+        ],
+        "nav_minor": 1980,
+        "positions_minor": [
+          0,
+          500,
+          600
+        ],
+        "rebalance_fees_minor": 10,
+        "rebalance_notional_minor": 1600,
+        "stock_weight_change": 0.8068118369625907,
+        "weights": [
+          0.0,
+          0.25252525252525254,
+          0.30303030303030304
+        ]
+      },
+      "verified_fill_count": 4,
+      "cli_file_sha256": "beaa5740ded1b51fb2134cdd7368734dd1cfe3738e000b7b3a207474e0b18ebd",
+      "durable": {
+        "definition_sha256": "c6679038ca029106ebebbe2e8f8617daa3e737aaef15f99e14d4a83b3b56cc03",
+        "manifest_sha256": "c5a025feb66db670a9c694901e433e594054f5b33422fbf85eb6cd45b04b18a2",
+        "run_id": "10cb95ec6c9944cf8d6e6c741cf9caec",
+        "status": "succeeded",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "8e76f8736ab8449b8c12d8a3b1fc9068",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "42bcf68160a991ccd6b374f491b0916d54b448c136d2549907e3f91242ecb960"
+        }
+      }
+    },
+    {
+      "case": "mvo",
+      "fixture": "optimizer_mvo_v1",
+      "status": "computed",
+      "reason": null,
+      "allocation_available": true,
+      "diagnostics_only": false,
+      "proposal": {
+        "stock_weight_change": 0.24623115577889462,
+        "weights": [
+          0.5454545430105805,
+          0.3939393957364412,
+          0.060606061252978384
+        ],
+        "whole_lots": [
+          1,
+          1,
+          0
+        ]
+      },
+      "post_fee": {
+        "cash_minor": 490,
+        "cumulative_fees_minor": 10,
+        "gross_turnover": 0.0,
+        "marks_minor": [
+          100,
+          50,
+          60
+        ],
+        "nav_minor": 1990,
+        "positions_minor": [
+          1000,
+          500,
+          0
+        ],
+        "rebalance_fees_minor": 0,
+        "rebalance_notional_minor": 0,
+        "stock_weight_change": 0.0,
+        "weights": [
+          0.5025125628140703,
+          0.25125628140703515,
+          0.0
+        ]
+      },
+      "verified_fill_count": 2,
+      "cli_file_sha256": "91e78ca5a0e797fdfa6abb63aad3224bd5f98fa49d707abf4bd6b0660fa9fca2",
+      "durable": {
+        "definition_sha256": "49d2927cffe480ad413a0cee2ab99ae8e4f37d999424e271795cacf719a8add4",
+        "manifest_sha256": "400b42b82499808e1b2c8b64cf7ef05445e908998cdbaac9b9028e0b85a31ff4",
+        "run_id": "54c6839f36474905977025608fcedc1f",
+        "status": "succeeded",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "15e24d81a30542d29d6de83a7901fd2b",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "53aec0762248f26b727c13534dce935b807f5c37495a3d674d081325656ee0d3"
+        }
+      }
+    },
+    {
+      "case": "tight_turnover",
+      "fixture": "optimizer_tight_turnover_v1",
+      "status": "blocked",
+      "reason": "executed_turnover",
+      "allocation_available": false,
+      "diagnostics_only": true,
+      "proposal": {
+        "stock_weight_change": 0.7058017391026379,
+        "weights": [
+          0.2727272711521986,
+          0.3636363644239011,
+          0.36363636442390024
+        ],
+        "whole_lots": [
+          0,
+          1,
+          1
+        ]
+      },
+      "post_fee": {
+        "cash_minor": 880,
+        "cumulative_fees_minor": 20,
+        "gross_turnover": 0.8040201005025126,
+        "marks_minor": [
+          100,
+          50,
+          60
+        ],
+        "nav_minor": 1980,
+        "positions_minor": [
+          0,
+          500,
+          600
+        ],
+        "rebalance_fees_minor": 10,
+        "rebalance_notional_minor": 1600,
+        "stock_weight_change": 0.8068118369625907,
+        "weights": [
+          0.0,
+          0.25252525252525254,
+          0.30303030303030304
+        ]
+      },
+      "verified_fill_count": 4,
+      "cli_file_sha256": "0d9c8ef99598398abf48eff1bc9f640c67614f816d91cbbffb73816f1b9945e4",
+      "durable": {
+        "definition_sha256": "34b26995054d1846979606588cbc6a8242dec155285d8d69b3fbae9d630aa65a",
+        "manifest_sha256": "7ec11d9706b7051f442e33feb60b6b795591b8398da75bd3cda2668233b0f85e",
+        "run_id": "056f2205c45642efbc534ce584a2b63b",
+        "status": "blocked",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "13040f0b92704a43b9d02ddbe1c577b0",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "cde9dc5973f63a0dec16c95f399117fba1f2829ae2ccdf1ad0a030bef3171f2c"
+        }
+      }
+    },
+    {
+      "case": "tight_concentration",
+      "fixture": "optimizer_tight_concentration_v1",
+      "status": "blocked",
+      "reason": "post_fee_concentration",
+      "allocation_available": false,
+      "diagnostics_only": true,
+      "proposal": {
+        "stock_weight_change": 0.7058017367884016,
+        "weights": [
+          0.27272727230931676,
+          0.36363636384534154,
+          0.3636363638453417
+        ],
+        "whole_lots": [
+          0,
+          1,
+          1
+        ]
+      },
+      "post_fee": {
+        "cash_minor": 750,
+        "cumulative_fees_minor": 20,
+        "gross_turnover": 0.8693467336683417,
+        "marks_minor": [
+          100,
+          50,
+          73
+        ],
+        "nav_minor": 1980,
+        "positions_minor": [
+          0,
+          500,
+          730
+        ],
+        "rebalance_fees_minor": 10,
+        "rebalance_notional_minor": 1730,
+        "stock_weight_change": 0.8724684026191565,
+        "weights": [
+          0.0,
+          0.25252525252525254,
+          0.3686868686868687
+        ]
+      },
+      "verified_fill_count": 4,
+      "cli_file_sha256": "5867f01bc71fbb01b3dc23118fcf42209b61200a6ce57f4c6f83f7c56f6ff891",
+      "durable": {
+        "definition_sha256": "bdef074b2b076fe79484fadb3a7319918fd6fe615a26781c1a24b01937ddb43d",
+        "manifest_sha256": "609fc7f1f16c700d76fd942844ba26c753c78c9765e74ac8b052d5400fba5d43",
+        "run_id": "818e11e349fc4ae1b1a7e0fba5c742e6",
+        "status": "blocked",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "0c8952dbfd8d474489840bce54b6b210",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "c466e71565f9cf0db8d0b4495b4b7e5d41145943443379902354c276a97c4154"
+        }
+      }
+    },
+    {
+      "case": "fee_shortfall",
+      "fixture": "optimizer_fee_shortfall_v1",
+      "status": "blocked",
+      "reason": "insufficient_cash",
+      "allocation_available": false,
+      "diagnostics_only": true,
+      "proposal": {
+        "stock_weight_change": 0.7058017367884016,
+        "weights": [
+          0.27272727230931676,
+          0.36363636384534154,
+          0.3636363638453417
+        ],
+        "whole_lots": [
+          0,
+          1,
+          1
+        ]
+      },
+      "post_fee": null,
+      "verified_fill_count": 3,
+      "cli_file_sha256": "0551fca411106d49382570834a3a15fb9b2024058c33dfa3975ef63b12c6951a",
+      "durable": {
+        "definition_sha256": "cd57080070463cfaec16452448f7fe118264b9ed3669262bdad3d24d5c4012f1",
+        "manifest_sha256": "69abd1d5732279d981888cf2f220993c07d4f0b090b46b06ebe1614a922069a0",
+        "run_id": "c82e7290e4d24b6a85d80d5f315747f3",
+        "status": "blocked",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "fc68220e3d3c439da65531dda29fcdf0",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "4ccac86eef1197287de665e1af56665335bd50fef676b3967c565d748220d2ee"
+        }
+      }
+    },
+    {
+      "case": "zero_capacity",
+      "fixture": "optimizer_zero_capacity_v1",
+      "status": "blocked",
+      "reason": "insufficient_liquidity",
+      "allocation_available": false,
+      "diagnostics_only": true,
+      "proposal": {
+        "stock_weight_change": 0.7058017367884016,
+        "weights": [
+          0.27272727230931676,
+          0.36363636384534154,
+          0.3636363638453417
+        ],
+        "whole_lots": [
+          0,
+          1,
+          1
+        ]
+      },
+      "post_fee": null,
+      "verified_fill_count": 3,
+      "cli_file_sha256": "ba017123811fb0aa11cb5ec92fc539e90d46ea830e9dfad027c6383700f9deaa",
+      "durable": {
+        "definition_sha256": "752240204d3eba13f25477d28464c96ff09afe33df99abf9fbe904d622fadb0b",
+        "manifest_sha256": "a846ec9b18553321696c051656b00f88dabfdb7711b37deb683b451dd1a050c0",
+        "run_id": "95d102a947a24a76a1889c4f0051dbb6",
+        "status": "blocked",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "1fc79a16cbe241a78dffb5b444fc8568",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "b19fb7ff9589bce39b4de5e3dd6b786104356cf52eeff2fd8a52c05c8c668fa9"
+        }
+      }
+    },
+    {
+      "case": "late_quote",
+      "fixture": "optimizer_late_quote_v1",
+      "status": "blocked",
+      "reason": "incomplete_panel",
+      "allocation_available": false,
+      "diagnostics_only": true,
+      "proposal": {
+        "stock_weight_change": 0.7058017367884016,
+        "weights": [
+          0.27272727230931676,
+          0.36363636384534154,
+          0.3636363638453417
+        ],
+        "whole_lots": [
+          0,
+          1,
+          1
+        ]
+      },
+      "post_fee": null,
+      "verified_fill_count": 3,
+      "cli_file_sha256": "c8c61e8b82216d5a7da9ff29e62e1c0e46d90152fcbc1aff9356f3229f0bb6f9",
+      "durable": {
+        "definition_sha256": "062135d9abecdd15fd7fbef79acb217f61b53423c4d9c4128806cf4e02c2fe0c",
+        "manifest_sha256": "dd596e6d868c850aec5efb20f82d18634bd81f652ace0120ea520a577fa1fce2",
+        "run_id": "f6a1634b8471420ca7c8b916eb740d82",
+        "status": "blocked",
+        "subprocesses": 2,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "f7b7e7b40d524362abe1d5ea71f9abdf",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "87ba40d2fa09bf36af6ec0d794568c0acf66a12844e7bb5aec76798abc51740f"
+        }
+      }
+    },
+    {
+      "case": "infeasible",
+      "fixture": "optimizer_infeasible_v1",
+      "status": "blocked",
+      "reason": "turnover_infeasible",
+      "allocation_available": false,
+      "diagnostics_only": true,
+      "proposal": null,
+      "post_fee": null,
+      "verified_fill_count": 2,
+      "cli_file_sha256": "21a9a17572ec80d339c8389f5dc4c5b99d4b45bd5bedbdac0746bbb149bf3a2f",
+      "durable": {
+        "definition_sha256": "9bd1123837e611cfd477d369046e744eb18a7c3df570f04b5502e6219b42b21a",
+        "manifest_sha256": "7faad26bbd05617b4398c2c578a88de4f2456a97766901350f7f2765af9fa3e5",
+        "run_id": "eba20d1b7173441a95a4128a84772386",
+        "status": "blocked",
+        "subprocesses": 1,
+        "result_matches_cli": true,
+        "review": {
+          "attempt": 1,
+          "review_id": "84cfb7e34d7f48028436781fcb2f2ecf",
+          "status": "reviewed",
+          "verdict": "matched",
+          "verification_sha256": "f5c8209b119c04a0a3735268452e1e31c4002d9f3b19db6b66b4fb1d54e21db4"
+        }
+      }
+    }
+  ],
+  "mvo_minus_gmv": {
+    "cash_minor": -390,
+    "nav_minor": 10,
+    "rebalance_fees_minor": -10,
+    "rebalance_notional_minor": -1600
+  },
+  "capital_preview": {
+    "scope": "synthetic_cash_only_sizing",
+    "engine": "PyPortfolioOpt.DiscreteAllocation.greedy_portfolio",
+    "engine_commit": "a6638d2e06dae6f444fd022cfd4b3c528902a85b",
+    "source_sha256": "7b8204525ed2283dee7dd988f3912328b2ccd294e331652f0b28e08e4f81913f",
+    "worker_sha256": "19d74803a9b2ed41178e8809523187e3087417dd9ce174abe4b1a1e4c238227b",
+    "runtime": {
+      "numpy": "2.3.5",
+      "pandas": "2.2.3",
+      "python": "3.12.14"
+    },
+    "lot_prices_minor": [
+      1000,
+      500,
+      600
+    ],
+    "lot_size": 10,
+    "execution_checked": false,
+    "capacity_checked": false,
+    "turnover_checked": false,
+    "approved_attempt": false,
+    "cases": [
+      {
+        "case": "gmv",
+        "cli_matches_base": true,
+        "app_server_mcp_checked": true,
+        "capital_minor": 10000,
+        "fee_reserve_minor": 25,
+        "status": "estimated",
+        "reason": null,
+        "proposed_lots": [
+          2,
+          7,
+          6
+        ],
+        "estimate": {
+          "cash_minor": 885,
+          "fees_minor": [
+            5,
+            5,
+            5
+          ],
+          "instruments": [
+            "SYNTHETIC_A",
+            "SYNTHETIC_B",
+            "SYNTHETIC_C"
+          ],
+          "nav_minor": 9985,
+          "notional_minor": 9100,
+          "positions_minor": [
+            2000,
+            3500,
+            3600
+          ],
+          "quantities": [
+            20,
+            70,
+            60
+          ],
+          "total_fees_minor": 15,
+          "whole_lots": [
+            2,
+            7,
+            6
+          ]
+        },
+        "worker_input_sha256": "b3192a3c8bc5f08d0657c48fa128cda3b029a5a3a55df3bdbb8bccb52812b328"
+      },
+      {
+        "case": "gmv",
+        "cli_matches_base": true,
+        "app_server_mcp_checked": false,
+        "capital_minor": 2000,
+        "fee_reserve_minor": 17,
+        "status": "estimated",
+        "reason": null,
+        "proposed_lots": [
+          0,
+          1,
+          1
+        ],
+        "estimate": {
+          "cash_minor": 890,
+          "fees_minor": [
+            0,
+            5,
+            5
+          ],
+          "instruments": [
+            "SYNTHETIC_A",
+            "SYNTHETIC_B",
+            "SYNTHETIC_C"
+          ],
+          "nav_minor": 1990,
+          "notional_minor": 1100,
+          "positions_minor": [
+            0,
+            500,
+            600
+          ],
+          "quantities": [
+            0,
+            10,
+            10
+          ],
+          "total_fees_minor": 10,
+          "whole_lots": [
+            0,
+            1,
+            1
+          ]
+        },
+        "worker_input_sha256": "93a332ab1f9c58b6c274bf9233cfe0a1f7c227ac65955ee214bb18a4f8a993bf"
+      },
+      {
+        "case": "gmv",
+        "cli_matches_base": true,
+        "app_server_mcp_checked": false,
+        "capital_minor": 900,
+        "fee_reserve_minor": 16,
+        "status": "blocked",
+        "reason": "no_initial_whole_lot",
+        "proposed_lots": null,
+        "estimate": null,
+        "worker_input_sha256": "98f0f52a579070c1105f8e41ac106efbab63d844ac8b8f083c01bd3e991edb57"
+      },
+      {
+        "case": "mvo",
+        "cli_matches_base": true,
+        "app_server_mcp_checked": true,
+        "capital_minor": 10000,
+        "fee_reserve_minor": 25,
+        "status": "estimated",
+        "reason": null,
+        "proposed_lots": [
+          5,
+          8,
+          1
+        ],
+        "estimate": {
+          "cash_minor": 385,
+          "fees_minor": [
+            5,
+            5,
+            5
+          ],
+          "instruments": [
+            "SYNTHETIC_A",
+            "SYNTHETIC_B",
+            "SYNTHETIC_C"
+          ],
+          "nav_minor": 9985,
+          "notional_minor": 9600,
+          "positions_minor": [
+            5000,
+            4000,
+            600
+          ],
+          "quantities": [
+            50,
+            80,
+            10
+          ],
+          "total_fees_minor": 15,
+          "whole_lots": [
+            5,
+            8,
+            1
+          ]
+        },
+        "worker_input_sha256": "6f3abc3bb4d65f37ab2500f679ee77bbb2f9515b3ee525fb21d8bf09d0b5f86a"
+      },
+      {
+        "case": "mvo",
+        "cli_matches_base": true,
+        "app_server_mcp_checked": false,
+        "capital_minor": 1000000000,
+        "fee_reserve_minor": 1000015,
+        "status": "estimated",
+        "reason": null,
+        "proposed_lots": [
+          544909,
+          787091,
+          100909
+        ],
+        "estimate": {
+          "cash_minor": 1100,
+          "fees_minor": [
+            544909,
+            393546,
+            60545
+          ],
+          "instruments": [
+            "SYNTHETIC_A",
+            "SYNTHETIC_B",
+            "SYNTHETIC_C"
+          ],
+          "nav_minor": 999001000,
+          "notional_minor": 998999900,
+          "positions_minor": [
+            544909000,
+            393545500,
+            60545400
+          ],
+          "quantities": [
+            5449090,
+            7870910,
+            1009090
+          ],
+          "total_fees_minor": 999000,
+          "whole_lots": [
+            544909,
+            787091,
+            100909
+          ]
+        },
+        "worker_input_sha256": "f84cd6826e0e111f23249e696de95c0c03d4bd475fde24364460fe8147fd910c"
+      },
+      {
+        "case": "mvo",
+        "cli_matches_base": true,
+        "app_server_mcp_checked": false,
+        "capital_minor": 2000,
+        "fee_reserve_minor": 17,
+        "status": "estimated",
+        "reason": null,
+        "proposed_lots": [
+          1,
+          1,
+          0
+        ],
+        "estimate": {
+          "cash_minor": 490,
+          "fees_minor": [
+            5,
+            5,
+            0
+          ],
+          "instruments": [
+            "SYNTHETIC_A",
+            "SYNTHETIC_B",
+            "SYNTHETIC_C"
+          ],
+          "nav_minor": 1990,
+          "notional_minor": 1500,
+          "positions_minor": [
+            1000,
+            500,
+            0
+          ],
+          "quantities": [
+            10,
+            10,
+            0
+          ],
+          "total_fees_minor": 10,
+          "whole_lots": [
+            1,
+            1,
+            0
+          ]
+        },
+        "worker_input_sha256": "d39e7b4bfdfe7d8a4696c9d9355ca3a85e58415302bf226e737eb212c5d17a94"
+      }
+    ]
+  },
+  "scope_limits": [
+    "The run and review identifiers belong to disposable synthetic state. Hashes are references, not an archive or access grant.",
+    "No native Lab model turn was dispatched. Direction choices were exercised with a test double.",
+    "An all-cash allocation at decision marks is an estimate. It is outside the approved one-lot replay.",
+    "The eight cases are deterministic controls, not observations of market success or discovery efficiency."
+  ],
+  "order_submission_permitted": false,
+  "research_validated": false,
+  "deployment_permitted": false,
+  "out_of_sample_metrics": null
+}

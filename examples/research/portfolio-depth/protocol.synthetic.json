@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_portfolio_depth",
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "policy_version": "cash-entry-2-level-ioc-v1",
+  "synthetic_only": true,
+  "decision_utc_s": 400,
+  "execution_utc_s": 410,
+  "universe_id": "SYNTHETIC_PORTFOLIO_UNIVERSE",
+  "rights": {
+    "scope": "synthetic_fixture_only",
+    "snapshot": {
+      "source_id": "SYNTHETIC_DEPTH_LAB",
+      "sha256": "955f36c427db89079356f593676a7e2780e2abb99a8183f04a1d9b447f5f5bfa"
+    },
+    "roster": {
+      "source_id": "SYNTHETIC_PORTFOLIO_ROSTER_SOURCE",
+      "sha256": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de"
+    },
+    "valid_from_utc_s": 350,
+    "valid_until_utc_s": 450
+  },
+  "optimizer_protocol_sha256": "82e7007c8eb570693342d237617f90132dc7d09eb92ed55fdf01346da57df287",
+  "worker_versions": {
+    "nautilus_trader": "1.231.0",
+    "openbb_core": "2.0.1"
+  },
+  "objectives": [
+    "gmv",
+    "mvo"
+  ],
+  "default_capital_minor": 10000,
+  "limit_above_reference_minor": 1,
+  "fee_basis": "per_filled_level",
+  "cancel_unfilled": true,
+  "intervention_instrument": "SYNTHETIC_B",
+  "scenarios": {
+    "reference": {},
+    "thin": {
+      "second_ask_lots": 1
+    },
+    "price_limit": {
+      "limit_above_reference_minor": 0
+    },
+    "late_quote": {
+      "quote_received_at_utc_s": 411
+    },
+    "missing_clock": {
+      "second_received_at_utc_s": null
+    },
+    "expired": {
+      "use_at_utc_s": 450
+    }
+  }
+}

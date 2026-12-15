@@ -16,6 +16,28 @@ target/release/alpha-lab research-portfolio-replay \
 Use the same Linux/Python installation as the [cost replay](COST_REPLAY.md). The command
 runs locally with synthetic files and returns its receipt on stdout.
 
+## Optional Qlib risk analysis
+
+Add `--qlib-risk` to the command above, or pass `{"qlib_risk":true}` to
+`research_portfolio_replay` over MCP. The host first runs the original
+ledger checks. Only a complete positive after-fee NAV path can reach the
+fixed [Qlib worker](../third_party/qlib/PROVENANCE.md#portfolio-risk-analysis).
+It receives initial capital, one mark per execution, then final liquidation
+cash. There is no second fee deduction. The optional report binds the
+original query, NAV sequence, worker, upstream revision and runtime versions.
+
+For the bundled synthetic example the inputs are `[2000,1990,1790,1980,2070]`.
+Qlib product mode gives a geometric mean of 0.8637% per valuation interval
+and a sample standard deviation of log returns of 0.087752. The four intervals
+can span different durations. Neither number is annualized. A zero-return
+anchor preserves the starting peak for drawdown only. The positive drawdown
+magnitude must match the Rust ledger's 10.5% within 1e-12.
+
+Missing prices or other blocked inputs keep the original block. Zero NAV
+blocks log-return statistics. A worker failure or disagreement fails the
+requested calculation. No result confers out-of-sample, trading or deployment
+approval. This optional fresh calculation leaves archived attempts unchanged.
+
 ## Rebalancing
 
 In the [query](../examples/research/portfolio/query.synthetic.json), specify 1–8 ordered
@@ -168,3 +190,75 @@ counts. The aggregate counts an intention once per scenario; the paths share
 orders and inputs. The sample measures these synthetic constraints. Actual
 market feasibility requires dated rules, representative orders and authorized
 market data. [Recorded acceptance](evidence/order-audit.synthetic.json)
+
+## Check one optimized rebalance
+
+The [frozen protocol](../examples/research/portfolio-optimizer/protocol.synthetic.json)
+uses three fictional names in the same order throughout. The original roster,
+scores and opening fills give one ten-share lot each of A and B at tick 310.
+After two fees of 5, cash is 490 and NAV is 1,990 minor units. At tick 400
+the second eligible roster, visible scores and marks of 100, 50 and 60 enter
+the decision. The model was available at 360. Only subsequent execution and
+valuation see the altered quotes at 410. The clock, quote derivation,
+sources and inputs are bound by the protocol and receipt digests.
+
+[Qlib PortfolioOptimizer](../third_party/qlib/PROVENANCE.md#portfolio-optimization)
+solves either minimum variance (`gmv`) or mean–variance (`mvo`, penalty 0.5)
+with a diagonal synthetic covariance of 4, 3, 3. The MVO scores of 3, 2, 1
+are unitless test inputs. They have no forecast interpretation. Continuous
+weights must be long-only and sum to one. The turnover limit bounds the sum
+of absolute stock weight changes, without halving. A full-investment target
+requires a change at least as large as the opening cash fraction. There is no
+retry with a larger allowance.
+
+Rust floors each target value to whole lots at the decision marks. This
+fixture supports zero or one lot per name and retains residual cash. It sells
+first and checks sellability, capacity, visible prices, fees and cash through
+the existing replay. Qlib Position reconciles every completed fill including
+the prefix of a failed path. The final limits use integer cross-products for
+each marked position over post-fee NAV, total absolute rebalance notional over
+pre-trade NAV, and the sum of absolute changes in marked stock weights.
+
+| Case | Outcome | Diagnostic |
+| --- | --- | --- |
+| `gmv` | Computed | Sell A, keep B and buy C. Rebalance fees 10, cash 880, NAV 1,980. |
+| `mvo` | Computed | Retain A and B. No new fees. Cash 490, NAV 1,990. |
+| `tight_turnover` | `executed_turnover` | Continuous change 70.58% passes 75%. Gross turnover 1,600 / 1,990 exceeds it. |
+| `tight_concentration` | `post_fee_concentration` | C rises from 730 / 1,990 before rebalance fees to 730 / 1,980 after them, crossing 36.75%. |
+| `fee_shortfall` | `insufficient_cash` | Cash after selling A is 1,485. Buying C requires 1,495 including the fee. |
+| `zero_capacity` | `insufficient_liquidity` | No lot is offered for C. |
+| `late_quote` | `incomplete_panel` | C's ask first arrives at 411. The execution cutoff is 410. |
+| `infeasible` | `turnover_infeasible` | The cash fraction 490 / 1,990 already exceeds 20%. Only the opening ledger runs. |
+
+Blocked cases have a null `result`. Any `post_fee` on a blocked path is a
+diagnostic of the simulated fills. Direct CLI and MCP diagnostics leave the
+research ledger untouched. [Approved attempts](RESEARCH_RUNS.md#select-and-compare-portfolio-optimizers)
+keep both computed and blocked results, with separate reviewer assignments.
+No out-of-sample metric, engine superiority or market feasibility follows
+from these cases. See the [tool contract](RESEARCH_TOOLS.md#check-a-synthetic-portfolio-proposal)
+and [recorded results](evidence/portfolio-optimizer.synthetic.json).
+
+### Cash-only lot estimates
+
+A `gmv` or `mvo` call can also request `capital_preview`. This is a fresh
+all-cash account at the decision marks. The fixed rebalance above still uses
+its original holdings and 2,000 units. The preview accepts an integer from
+1 to 1,000,000,000 in synthetic minor units. Read its own `status` and `reason`
+even when the fixed rebalance was `computed`.
+
+[PyPortfolioOpt](../third_party/pyportfolioopt/PROVENANCE.md) applies its greedy
+integer allocation to Qlib's continuous target using one lot as the unit.
+Reserve at most the supplied capital, allowing three minimum charges of 5
+plus the ceiling of 10 basis points of capital. Charge each positive purchase
+at the existing rounded rate with the same minimum. Unused reserve stays in
+cash. A first pass with zero whole lots or a position above 55% of post-fee
+NAV blocks the estimate. An empty first pass can occur even when one lot
+would be affordable on its own.
+
+| Capital | Objective | Lots A / B / C | Purchase amount | Fees | Cash | NAV |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 10,000 | `gmv` | 2 / 7 / 6 | 9,100 | 15 | 885 | 9,985 |
+| 10,000 | `mvo` | 5 / 8 / 1 | 9,600 | 15 | 385 | 9,985 |
+
+These estimates have no execution, liquidity, turnover or capacity check.
+Do not substitute them for the portfolio of an approved run.

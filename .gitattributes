@@ -3,3 +3,8 @@ third_party/rdagent/qlib.Dockerfile -text whitespace=-blank-at-eol
 third_party/rdagent/eva_utils.py -text
 third_party/qlib/LICENSE -text
 third_party/qlib/qlib/contrib/eva/alpha.py -text
+third_party/qlib/qlib/contrib/evaluate.py -text
+third_party/qlib/qlib/contrib/strategy/optimizer/base.py -text
+third_party/qlib/qlib/contrib/strategy/optimizer/optimizer.py -text
+third_party/pyportfolioopt/LICENSE -text
+third_party/pyportfolioopt/pypfopt/discrete_allocation.py -text

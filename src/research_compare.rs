@@ -1,5 +1,6 @@
 //! Read-only comparison of two immutable, owner-scoped historical attempts.
 //! Comparability covers named synthetic software outputs, never investment performance.
+pub(crate) mod optimizer;
 mod paired;
 
 use crate::{policy, research_factor_identity, research_fixtures, research_runs};
@@ -109,7 +110,8 @@ fn load(db: &Connection, owner: &str, reference: &AttemptRef) -> Result<Attempt>
         .as_str()
         .context("integrity_failed")?;
     ensure!(
-        research_fixtures::FIXTURES.contains(&fixture),
+        research_fixtures::FIXTURES.contains(&fixture)
+            || crate::asof::portfolio::optimizer::case_id(fixture).is_some(),
         "unsupported_recipe"
     );
     let selected = run["attempts"]
@@ -595,7 +597,14 @@ pub(crate) fn compare(db: &Connection, owner: &str, body: &[u8]) -> Result<Value
     let transaction = db.unchecked_transaction()?;
     let left = load(&transaction, owner, &request.left)?;
     let right = load(&transaction, owner, &request.right)?;
-    let result = if paired::is_arm(left.fixture()) || paired::is_arm(right.fixture()) {
+    let result = if optimizer::is_case(&left) || optimizer::is_case(&right) {
+        ensure!(
+            optimizer::is_case(&left) && optimizer::is_case(&right),
+            "unsupported_recipe"
+        );
+        ensure!(request.left.run_id != request.right.run_id, "invalid_input");
+        optimizer::compare(&left, &right)?
+    } else if paired::is_arm(left.fixture()) || paired::is_arm(right.fixture()) {
         paired::project(left, right)
     } else {
         project(left, right)

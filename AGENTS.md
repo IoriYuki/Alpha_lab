@@ -62,6 +62,14 @@ model calls, paid APIs, data acquisition, formal Register writes or deployment.
 - In a trusted project MCP session, researcher and quant may call the two local synthetic
   diagnostics described in [the tool contract](docs/RESEARCH_TOOLS.md). For a blocked
   receipt, report the missing evidence. The Site workspace text runner has its own policy.
+- For the opt-in [Qlib optimizer check](docs/RESEARCH_TOOLS.md#check-a-synthetic-portfolio-proposal),
+  use only the assigned frozen case. Keep the continuous proposal, rounded lots and
+  post-fee checks separate. Report any block with its reason. If `capital_preview` is
+  present, check its own status and describe it as a separate all-cash sizing estimate.
+  Never treat it as a replay, an approved attempt, a capacity check or a tradable order.
+  Retain blocked optimizer attempts and keep same-engine reviews distinct from
+  research validation. Never use simulated fills to infer permission to place an
+  order or to claim research validation.
 - In a catalog-enabled project session, the researcher may read the explicitly granted
   synthetic catalog. Keep the factor reference and source scope with the returned
   evidence. A stored replay with missing returns cannot yield a performance claim.
@@ -85,6 +93,21 @@ model calls, paid APIs, data acquisition, formal Register writes or deployment.
 The opt-in P0-C service executes only the embedded Rust/Qlib recipes after a digest-bound owner approval. Keep its workspace and research directories separate from existing state. A project MCP grant permits submitting and reading its owner's runs. A claimed, interrupted attempt consumes its original invocation unit and requires an explicit new approval before retry. Preserve its manifest and the scientific preflight outcome. [Run contract](docs/RESEARCH_RUNS.md)
 
 ### Independent checks and upstream components
+
+For every coding task, check the existing implementation and the relevant
+upstream GitHub repository before writing new logic. This includes the
+quantitative backend itself, from PIT data handling, factor calculations and
+backtesting to cost models, optimization, risk and statistical tests. Prefer
+the upstream implementation behind the existing worker, SDK or MCP tool.
+Record the source revision, license, behavior, data flow and execution costs.
+Never relax data admission, trading constraints or evidence rules for reuse.
+Document the uncovered requirement before adding a custom implementation.
+Keep independent cross-checks when the research protocol requires them.
+
+For development work the user has enabled, prefer a lower-cost available
+subagent for bounded, independently checkable tasks when the usage budget can
+be verified. The main agent owns integration, approvals and final checks. Keep
+model selection separate from the Lab's six responsibility names.
 
 Use distinct author and reviewer principals for P0-D. Release only explicitly allowed
 synthetic originals. Bind reviews to one immutable run attempt and its input,

@@ -1,0 +1,935 @@
+{
+  "schema_version": 1,
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "synthetic_portfolio_depth_acceptance",
+  "date_utc": "2026-12-15",
+  "local_date_shanghai": "2026-12-16",
+  "synthetic_only": true,
+  "binary_sha256": "880e4754c2ef59fc01f8441d79e7ad3fd2ee2d30aa6281d3867b997885cb4825",
+  "protocol_sha256": "3100fe6e546947aa1fcf8b7d2f9c4def74be0fd0cc36ef6d76cec8542a13366a",
+  "source_sha256": {
+    ".codex/config.toml": "d0763ddd8e472d2bf019a719c4f4f66434dcbafad11307c27af118a5f760a3a1",
+    "examples/research/portfolio-depth/market.synthetic.json": "955f36c427db89079356f593676a7e2780e2abb99a8183f04a1d9b447f5f5bfa",
+    "examples/research/portfolio-depth/protocol.synthetic.json": "3100fe6e546947aa1fcf8b7d2f9c4def74be0fd0cc36ef6d76cec8542a13366a",
+    "integrations/research_mcp/portfolio_depth.py": "25346e47863e92f103d9f58cdf9286fd4a07992a6f96438d0d590c217806e997",
+    "integrations/research_mcp/server.py": "3efd7e3ea5b54add4f06f417ef4ebe7204bdac3d40fb40ee530b326954e15222",
+    "src/asof/portfolio/optimizer.rs": "82563335db1bb96ac26e54af15dbe577ec7b898bb51c9c8ad4867f9d2d8b6d6a",
+    "src/asof/portfolio/optimizer/depth.rs": "b0f36da995f7b1909dd99e3dbdf78afd3536246fd9a82a788d19a1124590406b",
+    "src/asof/source_admission.rs": "6889554aab34530b5d6cd9f90edce62a129af4ae95b84b78d222a5db183b2f21",
+    "src/fixed_python.rs": "df9d27e7570c7239cd563a82d57e0d53176f83ec47be0bddf0ae43f6cf7218ee",
+    "src/main.rs": "7b9e5656a9990cea967f13257d55d623b2387954bd6cb4aec8de030e6577e0e2",
+    "tests/codex_mcp_smoke.py": "74306e6cb50ed5227b03ffba1b1a477ab7088fb246385e8bfe36ef33d170fe1c",
+    "tests/test_evidence_role_config.py": "13d9f26d5ad9d51d85007b8a097f53c2b720902d6f8ca6a77ef99c3e7aede4a6",
+    "tests/test_portfolio_depth.py": "4ce7675e0605b6a6b8e64cff6fc47abe73a39d1b08d72b19b74d3784ea27f4e0",
+    "workers/portfolio_depth/adapter.py": "40113b8ec550b8708ae0504abcad71394a349b3079dec36b87da58348ff53c52",
+    "workers/portfolio_depth/requirements.txt": "37377761eeb29b6856f2dc530b46074d18d0138822fd6fc1c5f6cf42bfdc6a72"
+  },
+  "upstream": {
+    "nautilus_trader": {
+      "repo": "nautechsystems/nautilus_trader",
+      "tag": "v1.231.0",
+      "sha": "27a8e54e7ac3c57d6cbf8891f0283dfbaee97317",
+      "files": {
+        "crates/model/src/python/orderbook/book.rs": "4adcdaa2ed2165a22892d498a097dcbd0c0d2fa6",
+        "crates/model/src/orderbook/book.rs": "907f1bd391527fbda1f68a3a44aa02a76ed532ac",
+        "crates/model/src/orderbook/ladder.rs": "c947f440e8cc152c7139676b44562f00d9e79fa5",
+        "LICENSE": "5550e2db15f239ea8d3cf54bfa3b035eab8d3174"
+      },
+      "wheel": "nautilus-trader==1.231.0 --hash=sha256:8c438e95c275a13df0c0ddb7012c462708b5e99ff3612e36a1b7bd49ab39c216"
+    },
+    "openbb_core": {
+      "repo": "openbq-org/OpenBB",
+      "tag": "openbb-core-v2.0.1",
+      "sha": "24f12bf133eb8fa97a192fd60ec57afdab06dc8a",
+      "files": {
+        "openbb_platform/core/openbb_core/provider/standard_models/equity_nbbo.py": "baabe024e3f5f12547aa558ebef07a2ae3824f7a",
+        "openbb_platform/core/openbb_core/provider/abstract/fetcher.py": "c876c2dbfc690387bd16ef31f9a451be782cc262",
+        "LICENSE": "8e8cca33304520693be306cad3b55cba0c358676"
+      },
+      "wheel": "openbb-core==2.0.1 --hash=sha256:4f5aa21ba00cbf194423f154a58f60ee413599531cf1c4abfe5ef3275a516f64"
+    }
+  },
+  "installed_nautilus_pyo3_sha256": "97f3dc4920dd7714275217a23dc88c99b1831dab357b365cface4630501c321e",
+  "optional_environment": {
+    "installed_wheels": 49,
+    "requires_hashes": true,
+    "uv_pip_check": "passed",
+    "python": "3.12.14",
+    "platform": "Linux x86_64"
+  },
+  "summary": {
+    "cli_cases": 20,
+    "outcomes": {
+      "use_outside_licensed_window": 1,
+      "incomplete_panel": 2,
+      "price_limit": 2,
+      "no_initial_whole_lot": 2,
+      "executed_turnover": 3,
+      "computed": 5,
+      "insufficient_cash": 2,
+      "insufficient_liquidity": 3
+    },
+    "codex_app_server_matches": 9,
+    "model_turns": 0,
+    "public_market_requests": 0,
+    "formal_register_writes": 0
+  },
+  "synthetic_cases": [
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "gmv",
+        "scenario": "expired"
+      },
+      "file": "gmv-expired-10000.json",
+      "sha256": "b4465742caa3ff1b8ab8887654612cce2c192ce8b26512f26383afaf0146c312",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "use_outside_licensed_window",
+      "admission": "blocked",
+      "capital_preview_status": null,
+      "model_calls": 0
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "gmv",
+        "scenario": "late_quote"
+      },
+      "file": "gmv-late_quote-10000.json",
+      "sha256": "ee02b512f66f80de0654d73519b646f2728ed58ed947564da4d9fee74fa11b80",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "incomplete_panel",
+      "admission": "blocked",
+      "capital_preview_status": null,
+      "model_calls": 0
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "gmv",
+        "scenario": "missing_clock"
+      },
+      "file": "gmv-missing_clock-10000.json",
+      "sha256": "5bcd36d846122a32a0655a54c3741c6b9b0db28d2a27bbfa6678c3bde7292750",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "incomplete_panel",
+      "admission": "blocked",
+      "capital_preview_status": null,
+      "model_calls": 0
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "gmv",
+        "scenario": "price_limit"
+      },
+      "file": "gmv-price_limit-10000.json",
+      "sha256": "09c861cd3efe5e8bb7af71e9b55fa6d7ec71be177dbba8a38e4dd50d584b7332",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "price_limit",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        2,
+        7,
+        6
+      ],
+      "filled_lots": [
+        2,
+        4,
+        6
+      ],
+      "cancelled_lots": [
+        0,
+        3,
+        0
+      ],
+      "blocks": [
+        "price_limit"
+      ],
+      "qlib_fills_verified": 4,
+      "ledger_input_sha256": "74bd5dbda5217cdb57ede84fa93d41b417bff619a0cec22ad0b7d1baf53129a1",
+      "post_fee": {
+        "cash_minor": 2340,
+        "fees_minor": 20,
+        "marked_positions_minor": [
+          2000,
+          2000,
+          3600
+        ],
+        "nav_minor": 9940,
+        "notional_minor": 7640,
+        "slippage_minor": 40
+      },
+      "versus_preview": {
+        "cash_change_minor": 1455,
+        "fee_change_minor": 5,
+        "unfilled_at_marks_minor": 1500
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 1,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-1.json",
+      "sha256": "11fe923e01bb6bfc5947e02e353df693e4dfc6d9b28d789c4a607940c3535b21",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "no_initial_whole_lot",
+      "admission": "eligible",
+      "capital_preview_status": "blocked",
+      "model_calls": 0
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-10000.json",
+      "sha256": "1659a94f99939910281ef9e8ce772214a3c9b889a29f11f97fee47d1d66085d0",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "executed_turnover",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        2,
+        7,
+        6
+      ],
+      "filled_lots": [
+        2,
+        7,
+        6
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [
+        "executed_turnover"
+      ],
+      "qlib_fills_verified": 5,
+      "ledger_input_sha256": "41d3060370df4c074a4f3cfb31ba23ddc3b233a8fb133746d6cfd168d713d293",
+      "post_fee": {
+        "cash_minor": 805,
+        "fees_minor": 25,
+        "marked_positions_minor": [
+          2000,
+          3500,
+          3600
+        ],
+        "nav_minor": 9905,
+        "notional_minor": 9170,
+        "slippage_minor": 70
+      },
+      "versus_preview": {
+        "cash_change_minor": -80,
+        "fee_change_minor": 10,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 2000,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-2000.json",
+      "sha256": "b90bc04e870088e837c768dece511480bd39d06330cb19122c65f9484727c5b5",
+      "host_checked": false,
+      "status": "computed",
+      "reason": null,
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        0,
+        1,
+        1
+      ],
+      "filled_lots": [
+        0,
+        1,
+        1
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [],
+      "qlib_fills_verified": 2,
+      "ledger_input_sha256": "d49d6c665adead003acec060b96b85fc1f5714c821b87c4c30be536be76df0da",
+      "post_fee": {
+        "cash_minor": 890,
+        "fees_minor": 10,
+        "marked_positions_minor": [
+          0,
+          500,
+          600
+        ],
+        "nav_minor": 1990,
+        "notional_minor": 1100,
+        "slippage_minor": 0
+      },
+      "versus_preview": {
+        "cash_change_minor": 0,
+        "fee_change_minor": 0,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 4320,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-4320.json",
+      "sha256": "abc9c2a4c5a9b6cf904cea892d06fd7bc9f1602d7ce2c864335cc35fd357e38b",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "insufficient_cash",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        1,
+        3,
+        3
+      ],
+      "filled_lots": [
+        1,
+        3,
+        2
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        1
+      ],
+      "blocks": [
+        "insufficient_cash"
+      ],
+      "qlib_fills_verified": 3,
+      "ledger_input_sha256": "6686f2251ca325d5817b1930893943ea602c7169d6317eb22840ae9d4ca44c9e",
+      "post_fee": {
+        "cash_minor": 605,
+        "fees_minor": 15,
+        "marked_positions_minor": [
+          1000,
+          1500,
+          1200
+        ],
+        "nav_minor": 4305,
+        "notional_minor": 3700,
+        "slippage_minor": 0
+      },
+      "versus_preview": {
+        "cash_change_minor": 600,
+        "fee_change_minor": 0,
+        "unfilled_at_marks_minor": 600
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 4810,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-4810.json",
+      "sha256": "fc3b4991f2c2c9879b4daf569408072d49ea2ccc4333bfdadc26fd3c51f68bde",
+      "host_checked": true,
+      "status": "computed",
+      "reason": null,
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        1,
+        3,
+        3
+      ],
+      "filled_lots": [
+        1,
+        3,
+        3
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [],
+      "qlib_fills_verified": 4,
+      "ledger_input_sha256": "8f402ae24f36da4fc0cc806c458264386e470bb800d944edb7ce81cdee96368f",
+      "post_fee": {
+        "cash_minor": 480,
+        "fees_minor": 20,
+        "marked_positions_minor": [
+          1000,
+          1500,
+          1800
+        ],
+        "nav_minor": 4780,
+        "notional_minor": 4310,
+        "slippage_minor": 10
+      },
+      "versus_preview": {
+        "cash_change_minor": -15,
+        "fee_change_minor": 5,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 5500,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-5500.json",
+      "sha256": "f7572b9cca4afcab029a7b380550dafd7ee4756c5ca487359d4d720ac677623e",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "executed_turnover",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        2,
+        3,
+        3
+      ],
+      "filled_lots": [
+        2,
+        3,
+        3
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [
+        "executed_turnover"
+      ],
+      "qlib_fills_verified": 4,
+      "ledger_input_sha256": "94f494a8c23e83e88e6feb82882a09bc06c5b8576e0ac615ffae1a828fde8640",
+      "post_fee": {
+        "cash_minor": 170,
+        "fees_minor": 20,
+        "marked_positions_minor": [
+          2000,
+          1500,
+          1800
+        ],
+        "nav_minor": 5470,
+        "notional_minor": 5310,
+        "slippage_minor": 10
+      },
+      "versus_preview": {
+        "cash_change_minor": -15,
+        "fee_change_minor": 5,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 900,
+        "case": "gmv",
+        "scenario": "reference"
+      },
+      "file": "gmv-reference-900.json",
+      "sha256": "f39250f869afc8c55c817449ceaaf7e68d9c289cca754fc481f395ce8eefb39e",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "no_initial_whole_lot",
+      "admission": "eligible",
+      "capital_preview_status": "blocked",
+      "model_calls": 0
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "gmv",
+        "scenario": "thin"
+      },
+      "file": "gmv-thin-10000.json",
+      "sha256": "c1964288a09dbf1f0353ba2532d6821c13cf12148dc65b6964d9aa461ab0cb6d",
+      "host_checked": true,
+      "status": "blocked",
+      "reason": "insufficient_liquidity",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        2,
+        7,
+        6
+      ],
+      "filled_lots": [
+        2,
+        5,
+        6
+      ],
+      "cancelled_lots": [
+        0,
+        2,
+        0
+      ],
+      "blocks": [
+        "insufficient_liquidity"
+      ],
+      "qlib_fills_verified": 5,
+      "ledger_input_sha256": "195f476d866012f3b7a8d23d25b2946157d208eada1de2dc4c93da8d35c61ab7",
+      "post_fee": {
+        "cash_minor": 1825,
+        "fees_minor": 25,
+        "marked_positions_minor": [
+          2000,
+          2500,
+          3600
+        ],
+        "nav_minor": 9925,
+        "notional_minor": 8150,
+        "slippage_minor": 50
+      },
+      "versus_preview": {
+        "cash_change_minor": 940,
+        "fee_change_minor": 10,
+        "unfilled_at_marks_minor": 1000
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "mvo",
+        "scenario": "price_limit"
+      },
+      "file": "mvo-price_limit-10000.json",
+      "sha256": "f6a04b3d0233c8182e7e9032f07007f3f6d3be1003f2ddcb8625809767b3a563",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "price_limit",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        5,
+        8,
+        1
+      ],
+      "filled_lots": [
+        5,
+        4,
+        1
+      ],
+      "cancelled_lots": [
+        0,
+        4,
+        0
+      ],
+      "blocks": [
+        "price_limit"
+      ],
+      "qlib_fills_verified": 4,
+      "ledger_input_sha256": "2b8606b8eb2ff74885423fd6bbca69c1afb9220e8f33c301aeacc28c01efab2a",
+      "post_fee": {
+        "cash_minor": 2350,
+        "fees_minor": 20,
+        "marked_positions_minor": [
+          5000,
+          2000,
+          600
+        ],
+        "nav_minor": 9950,
+        "notional_minor": 7630,
+        "slippage_minor": 30
+      },
+      "versus_preview": {
+        "cash_change_minor": 1965,
+        "fee_change_minor": 5,
+        "unfilled_at_marks_minor": 2000
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "mvo",
+        "scenario": "reference"
+      },
+      "file": "mvo-reference-10000.json",
+      "sha256": "16a0e7de585b5d8903b320859524f9c08e04274903b58704be634750e318f743",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "executed_turnover",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        5,
+        8,
+        1
+      ],
+      "filled_lots": [
+        5,
+        8,
+        1
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [
+        "executed_turnover"
+      ],
+      "qlib_fills_verified": 5,
+      "ledger_input_sha256": "1c33e6fcba8922467a7368bf786e7a7643fa8499e5440d29fb4d5361b93f49fd",
+      "post_fee": {
+        "cash_minor": 305,
+        "fees_minor": 25,
+        "marked_positions_minor": [
+          5000,
+          4000,
+          600
+        ],
+        "nav_minor": 9905,
+        "notional_minor": 9670,
+        "slippage_minor": 70
+      },
+      "versus_preview": {
+        "cash_change_minor": -80,
+        "fee_change_minor": 10,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 1000000000,
+        "case": "mvo",
+        "scenario": "reference"
+      },
+      "file": "mvo-reference-1000000000.json",
+      "sha256": "7fb37283191ee284610039ed207a9c5fa3f58f30d2d713cf4b267ad53fd4ecc7",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "insufficient_liquidity",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        544909,
+        787091,
+        100909
+      ],
+      "filled_lots": [
+        6,
+        9,
+        7
+      ],
+      "cancelled_lots": [
+        544903,
+        787082,
+        100902
+      ],
+      "blocks": [
+        "insufficient_liquidity"
+      ],
+      "qlib_fills_verified": 6,
+      "ledger_input_sha256": "a777b12d995adbb257ee1585f1a3247f393643e97fe14ecad81107ea7eda071d",
+      "post_fee": {
+        "cash_minor": 999985130,
+        "fees_minor": 30,
+        "marked_positions_minor": [
+          6000,
+          4500,
+          4200
+        ],
+        "nav_minor": 999999830,
+        "notional_minor": 14840,
+        "slippage_minor": 140
+      },
+      "versus_preview": {
+        "cash_change_minor": 999984030,
+        "fee_change_minor": -998970,
+        "unfilled_at_marks_minor": 998985200
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 2000,
+        "case": "mvo",
+        "scenario": "reference"
+      },
+      "file": "mvo-reference-2000.json",
+      "sha256": "35804d2629ba260451b28f4773ce8e83e3f31513adc37ac83f88eafca339f5c5",
+      "host_checked": false,
+      "status": "computed",
+      "reason": null,
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        1,
+        1,
+        0
+      ],
+      "filled_lots": [
+        1,
+        1,
+        0
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [],
+      "qlib_fills_verified": 2,
+      "ledger_input_sha256": "eb1357c41339dae8ba0caf7c4d54563826052d5fdcf163e60250c5c87318b57a",
+      "post_fee": {
+        "cash_minor": 490,
+        "fees_minor": 10,
+        "marked_positions_minor": [
+          1000,
+          500,
+          0
+        ],
+        "nav_minor": 1990,
+        "notional_minor": 1500,
+        "slippage_minor": 0
+      },
+      "versus_preview": {
+        "cash_change_minor": 0,
+        "fee_change_minor": 0,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 5500,
+        "case": "mvo",
+        "scenario": "reference"
+      },
+      "file": "mvo-reference-5500.json",
+      "sha256": "7afbc6845efd6fbd50fddc6f59b48e35009d3409ab060204162ad85f13b04c51",
+      "host_checked": false,
+      "status": "computed",
+      "reason": null,
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        2,
+        4,
+        1
+      ],
+      "filled_lots": [
+        2,
+        4,
+        1
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [],
+      "qlib_fills_verified": 3,
+      "ledger_input_sha256": "b7e694337f552d44f2d4c686edf5e86fd2a37391df8b5685b061d35e0a522189",
+      "post_fee": {
+        "cash_minor": 885,
+        "fees_minor": 15,
+        "marked_positions_minor": [
+          2000,
+          2000,
+          600
+        ],
+        "nav_minor": 5485,
+        "notional_minor": 4600,
+        "slippage_minor": 0
+      },
+      "versus_preview": {
+        "cash_change_minor": 0,
+        "fee_change_minor": 0,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 5625,
+        "case": "mvo",
+        "scenario": "reference"
+      },
+      "file": "mvo-reference-5625.json",
+      "sha256": "3cdbe0ed813c27897d2b8f2cdfc3c3b4cc0911ed8e955162dbcb423d37800c11",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "insufficient_cash",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        3,
+        4,
+        1
+      ],
+      "filled_lots": [
+        3,
+        4,
+        0
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        1
+      ],
+      "blocks": [
+        "insufficient_cash"
+      ],
+      "qlib_fills_verified": 3,
+      "ledger_input_sha256": "e0b047321994b10a854a086611207eb4c4b4df0008d363be633d76d4e5dfb95a",
+      "post_fee": {
+        "cash_minor": 600,
+        "fees_minor": 15,
+        "marked_positions_minor": [
+          3000,
+          2000,
+          0
+        ],
+        "nav_minor": 5600,
+        "notional_minor": 5010,
+        "slippage_minor": 10
+      },
+      "versus_preview": {
+        "cash_change_minor": 590,
+        "fee_change_minor": 0,
+        "unfilled_at_marks_minor": 600
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 6825,
+        "case": "mvo",
+        "scenario": "reference"
+      },
+      "file": "mvo-reference-6825.json",
+      "sha256": "2855680a2c46bd31d45b58f47637b6050fe4f76d3d670d0515fb6e6261334345",
+      "host_checked": true,
+      "status": "computed",
+      "reason": null,
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        3,
+        5,
+        1
+      ],
+      "filled_lots": [
+        3,
+        5,
+        1
+      ],
+      "cancelled_lots": [
+        0,
+        0,
+        0
+      ],
+      "blocks": [],
+      "qlib_fills_verified": 5,
+      "ledger_input_sha256": "ba1e5994a5685df61ebedbe5d39e91e510a1b37e7610c744f23a271cba24fd08",
+      "post_fee": {
+        "cash_minor": 680,
+        "fees_minor": 25,
+        "marked_positions_minor": [
+          3000,
+          2500,
+          600
+        ],
+        "nav_minor": 6780,
+        "notional_minor": 6120,
+        "slippage_minor": 20
+      },
+      "versus_preview": {
+        "cash_change_minor": -30,
+        "fee_change_minor": 10,
+        "unfilled_at_marks_minor": 0
+      }
+    },
+    {
+      "request": {
+        "capital_minor": 10000,
+        "case": "mvo",
+        "scenario": "thin"
+      },
+      "file": "mvo-thin-10000.json",
+      "sha256": "b8b8a82d9bb518e4c85115fb0b9a9977a3ba4a03dd653eb344183e039afb6a9b",
+      "host_checked": false,
+      "status": "blocked",
+      "reason": "insufficient_liquidity",
+      "admission": "eligible",
+      "capital_preview_status": "estimated",
+      "model_calls": 0,
+      "requested_lots": [
+        5,
+        8,
+        1
+      ],
+      "filled_lots": [
+        5,
+        5,
+        1
+      ],
+      "cancelled_lots": [
+        0,
+        3,
+        0
+      ],
+      "blocks": [
+        "insufficient_liquidity"
+      ],
+      "qlib_fills_verified": 5,
+      "ledger_input_sha256": "466d10ad682b3638632762a1d189ad65508a6e13573ee91584a5beffe7cd4eb4",
+      "post_fee": {
+        "cash_minor": 1835,
+        "fees_minor": 25,
+        "marked_positions_minor": [
+          5000,
+          2500,
+          600
+        ],
+        "nav_minor": 9935,
+        "notional_minor": 8140,
+        "slippage_minor": 40
+      },
+      "versus_preview": {
+        "cash_change_minor": 1450,
+        "fee_change_minor": 10,
+        "unfilled_at_marks_minor": 1500
+      }
+    }
+  ],
+  "limitations": [
+    "One all-cash entry, three synthetic instruments, two ask levels, one buy per instrument.",
+    "OpenBB is an in-memory provider. Its NBBO schema does not supply the second level.",
+    "No holdings in the underlying one-lot optimizer simulation enter this account. No live market, queue simulation, research approval or paper or live orders.",
+    "Diagnostic fills survive an admission block at the execution stage. Only the outer result is usable for this engineering check.",
+    "Wheel hashes, reviewed source blobs and the installed extension digest do not attest to a reproducible upstream native build."
+  ],
+  "research_validated": false,
+  "order_submission_permitted": false,
+  "deployment_permitted": false,
+  "out_of_sample_metrics": null
+}

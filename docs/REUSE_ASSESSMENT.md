@@ -6,6 +6,10 @@ At the time of the survey no upstream project was installed or run, no benchmark
 market data or model service was invoked. Costs are qualitative engineering estimates, not
 schedule, API-price or investment-return commitments.
 
+The [2026-12-15 backend survey](audit/p0-a/github-backends.md) adds a dated
+GitHub snapshot, source checks and license decisions. The [integrated result](evidence/portfolio-optimizer.synthetic.json)
+uses pinned Qlib and PyPortfolioOpt on synthetic inputs.
+
 ## Version and license ledger
 
 | Canonical repository and reviewed ref | Exact commit and recorded commit date (UTC) | License evidence / integration status |
@@ -104,6 +108,17 @@ check the extracted function against that module. The runtime requires pandas, N
 SciPy; the other Qlib modules are outside this worker. RD-Agent + Qlib remains a separate
 baseline with RD-Agent's own dependency pin. See the [runnable example](QLIB_IC.md) and
 [provenance](../third_party/qlib/PROVENANCE.md).
+
+## Quantitative backend increment on 2026-12-15
+
+| Component | Engineering decision and evidence |
+| --- | --- |
+| Factor statistics and position ledger | Reuse the existing fixed Qlib [IC](QLIB_IC.md) and [Position](COST_REPLAY.md) calls. Keep the independent Rust cash, quantity, admission and execution checks. |
+| Cost-adjusted risk | Reuse [Qlib risk_analysis](../third_party/qlib/PROVENANCE.md#portfolio-risk-analysis) at the same commit. The existing portfolio CLI and MCP tool accept an optional risk report. No new dependency or model invocation is required. |
+| Discovery baseline | Keep the [fixed RD-Agent and Qlib component comparison](RDAGENT_BASELINE.md) distinct from a full discovery workflow. Generated code execution and live research stay outside the synthetic boundary. |
+| Portfolio optimization | Reuse [Qlib PortfolioOptimizer](../third_party/qlib/PROVENANCE.md#portfolio-optimization) for minimum variance and mean–variance with the installed SciPy stack. Its warning path returns the last iterate. Reject warnings and recheck the simulated holdings after fees and lot rounding. [Eight fixed cases](PORTFOLIO_REPLAY.md#check-one-optimized-rebalance) |
+| Whole-lot allocation | Reuse [PyPortfolioOpt's greedy allocator](../third_party/pyportfolioopt/PROVENANCE.md) for a separate cash-only preview. Preserve the MIT notice and original code. Reuse the existing integer fee calculation and check the final cash, NAV and concentration. No LP package or extra solver is required. |
+| Benchmark-relative optimization | Defer [Qlib EnhancedIndexingOptimizer](https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/strategy/optimizer/enhanced_indexing.py#L176-L178). Its CVXPY and ECOS stack is absent here and its retry can drop the turnover limit. Require a benchmark, justified exposures and a checked no-relaxation path before enabling it. |
 
 ## Agent-callable interfaces reviewed on 2026-12-10
 

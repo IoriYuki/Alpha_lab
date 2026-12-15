@@ -1,0 +1,497 @@
+{
+  "schema_version": 1,
+  "provenance": "RECONSTRUCTED_FROM_CHAT",
+  "scope": "synthetic_preregistered_order_cases_acceptance",
+  "synthetic_only": true,
+  "recorded_utc": "2026-12-15T10:43:25+00:00",
+  "base_commit": "f4051392af6a54bc9cfb6e1c195895dfcd2f9323",
+  "implementation_commit": null,
+  "worktree": "Includes the pre-existing uncommitted direction workflow. No Site files in this increment.",
+  "release_sha256": "7f7292ea3fdee420ad480b8ffa485e3a808c1302e4b24601d4e63c8fac843eb8",
+  "prior_binary_sha256": "e294572b308b9a3b429686e68e497a03062ba1a62f505a0986b8aa2d838f9866",
+  "source_sha256": {
+    "AGENTS.md": "4d6068d5ba2ef1e70176581c4bfb59510d1ba6ca55d4cd7f608553947e761b7a",
+    "integrations/research_mcp/order_cases.py": "ef2bfbaddad25dd87f220df8f44bc25b37b69fbdacfb0dc0ef4dbfd33daedb97",
+    "integrations/research_mcp/planning.py": "4fb9977884426375bba53292827e4fb8e2aaf4772eda9fb9ef69307e5c6a303b",
+    "integrations/research_mcp/server.py": "dcae99f9c4cb52a597cedd08c7d93f2ed525f97ae9545f7f94e71c9e2a6ab465",
+    "src/codex_usage.rs": "db33dc09bfa02be3f4d61dc893c2b43bd8ac6436629512ca56d202df7d8d2581",
+    "src/lib.rs": "f9c5e93394805b0a02415f74194898180ee22f7ed886c462e47ba930566d4620",
+    "src/main.rs": "fdbb589ae742f335270ed544a045ca32114a9bffaec06919465089ddebf5fbdf",
+    "src/native.rs": "46e3aa5ce655b35f1de4959b62ae9d793a667d5d263eef5e2a2f5df6dcd7b637",
+    "src/order_audit.rs": "08e4941b4e71927ae3b39645c174314b8e642b67eb04ac298f1bfcc6602a50d7",
+    "src/research_audit.rs": "22f8b6365e7fd6f505e2dc332b4dcf298a0dd54b2d879168a9f9f05b3dbff876",
+    "src/research_audit_metrics.rs": "a48a01d8580bd5fa5d67431e8e3017dfa684f4f61493474ec51c79af3fc4fa94",
+    "src/research_fixtures.rs": "786cc707dfa2dc65598428ec143e311b37c8b56e09139f519430b8058705517f",
+    "src/research_planning.rs": "51666d715b5e1f6cc9f1a4a1f7693e3317c264674ba11206809bea443aee62d7",
+    "src/research_runs.rs": "183addd8a0bd930bdc094ce59786e695aad051cf68c7659a9032c6736fb6002b",
+    "src/research_service.rs": "841ad5ec87e2b235797743035de8527a1dc3b398a6c8d733f37f31b3ce0214d4",
+    "src/research_service/directions.rs": "a781b4d1863f2b9be7514025f351e562db02942f50961b572b8ece71b6aa6b90",
+    "src/workspace.rs": "076d15d8d6cdc8a6b83c6af9a3dad3d90fe43b1d00dc41fcae8822bcac7f0fb0",
+    "tests/research_directions_http.py": "37a61e903b6e1a18f35c5ff394693eb7c6e208a6165c43a89e72f4ed21be12cc",
+    "tests/test_durable_order_cases.py": "0f47f22ee0ed7269ffd1687955020b4e181434867dc159ee2e2c66aef221e940",
+    "tests/test_research_audit_mcp.py": "db426411264bca04324768e34fc6d77cf60ce4d1bf75a498d50b0a8179ae3e07"
+  },
+  "upstream": {
+    "repository": "https://github.com/microsoft/qlib",
+    "commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "path": "qlib/backtest/position.py",
+    "sha256": "b91246317db2eb6fefccc307441850ce919d93d3d69961120211b076d8485c26",
+    "license": "MIT",
+    "license_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+    "scope": "Reconcile actual synthetic fills using the pinned Position worker.",
+    "github_files_read_at_fixed_commit": [
+      {
+        "repository_full_name": "microsoft/RD-Agent",
+        "ref": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+        "path": "LICENSE",
+        "local": "third_party/qlib/LICENSE",
+        "sha": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+        "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/RD-Agent",
+        "ref": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+        "path": "rdagent/components/coder/factor_coder/eva_utils.py",
+        "local": "third_party/rdagent/eva_utils.py",
+        "sha": "c204f48e581c2bde1a9a054203ba45b93ca4c0e0",
+        "sha256": "8a8eaa7329c54e1dd89784bca3f94b8d34a96870b54241ab82377791246b5982",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/RD-Agent",
+        "ref": "484776c211e4fbbeef03e0ec00d6bbee7362a4f4",
+        "path": "rdagent/scenarios/qlib/docker/Dockerfile",
+        "local": "third_party/rdagent/qlib.Dockerfile",
+        "sha": "3b5b206b24fea09a2d64359db0a1de868f4848ad",
+        "sha256": "bbfc738c531baa86ee85924b5a6c6e403e0efc7fe416b835a96fca2aa5e3f54f",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/qlib",
+        "ref": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+        "path": "LICENSE",
+        "local": "third_party/qlib/LICENSE",
+        "sha": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+        "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/qlib",
+        "ref": "2fb9380b342556ddb50a4b24e4fe8655d548b2b8",
+        "path": "qlib/contrib/eva/alpha.py",
+        "local": "third_party/qlib/qlib/contrib/eva/alpha.py",
+        "sha": "2c2f9ea7e182dcd89ecd3c99a3b9635131397a59",
+        "sha256": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/qlib",
+        "ref": "8a165037314818e6d6b93dc165841e5582063a74",
+        "path": "LICENSE",
+        "local": "third_party/qlib/LICENSE",
+        "sha": "9e841e7a26e4eb057b24511e7b92d42b257a80e5",
+        "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/qlib",
+        "ref": "8a165037314818e6d6b93dc165841e5582063a74",
+        "path": "qlib/backtest/position.py",
+        "local": "third_party/qlib/qlib/backtest/position.py",
+        "sha": "e6f46279f3bf524fc3de64e6ec1f18bd657f1aac",
+        "sha256": "b91246317db2eb6fefccc307441850ce919d93d3d69961120211b076d8485c26",
+        "git_blob_matches": true,
+        "bytes_match": true
+      },
+      {
+        "repository_full_name": "microsoft/qlib",
+        "ref": "8a165037314818e6d6b93dc165841e5582063a74",
+        "path": "qlib/contrib/eva/alpha.py",
+        "local": "third_party/qlib/qlib/contrib/eva/alpha.py",
+        "sha": "2c2f9ea7e182dcd89ecd3c99a3b9635131397a59",
+        "sha256": "f8e6eb2a4647cb7b2f6ce316fec36f875dcf9125d21515790a145435f5d26229",
+        "git_blob_matches": true,
+        "bytes_match": true
+      }
+    ],
+    "rdagent_baseline": {
+      "scope": "synthetic_rdagent_pinned_qlib_ic_comparison",
+      "status": "matched",
+      "coverage": {
+        "component": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+        "rdagent_index_jaccard": 1.0,
+        "expected_rows": 6,
+        "candidate_rows": 6,
+        "expected_duplicate_rows": 0,
+        "candidate_duplicate_rows": 0,
+        "missing_keys": 0,
+        "extra_keys": 0,
+        "exact_unique_roster_match": true
+      },
+      "executed": {
+        "baseline": "direct extracted upstream qlib.contrib.eva.alpha.calc_ic",
+        "coverage": "rdagent.components.coder.factor_coder.eva_utils.FactorIndexEvaluator",
+        "current": "AlphaLab Rust research-ic fixed Qlib worker"
+      },
+      "periods": [
+        {
+          "decision_utc_s": 1704153600,
+          "label_end_utc_s": 1704157200,
+          "sample_size": 3,
+          "pearson_ic": {
+            "baseline": 0.9607689228305228,
+            "current": 0.9607689228305228,
+            "absolute_difference": 0.0
+          },
+          "rank_ic": {
+            "baseline": 1.0,
+            "current": 1.0,
+            "absolute_difference": 0.0
+          }
+        },
+        {
+          "decision_utc_s": 1704240000,
+          "label_end_utc_s": 1704243600,
+          "sample_size": 3,
+          "pearson_ic": {
+            "baseline": -1.0,
+            "current": -1.0,
+            "absolute_difference": 0.0
+          },
+          "rank_ic": {
+            "baseline": -1.0,
+            "current": -1.0,
+            "absolute_difference": 0.0
+          }
+        }
+      ],
+      "input_sha256": "04b81fe375e48a6daf9cf2dced2f8dd132026e3f6dff98e7c96e890e63bb18e7",
+      "runtime": {
+        "python": "3.12.14",
+        "numpy": "2.3.5",
+        "pandas": "2.2.3",
+        "scipy": "1.17.0"
+      },
+      "costs": {
+        "model_calls": 0,
+        "paid_api_cost_usd": 0,
+        "data_downloads": 0
+      },
+      "full_rdagent_workflow_executed": false,
+      "controlled_baseline_study": "NOT_RUN"
+    },
+    "no_new_runtime_dependency": true
+  },
+  "acceptance": {
+    "cargo_fmt_check": true,
+    "build": "cargo build --release --locked (offline)",
+    "rust_command": "cargo test --locked -- --test-threads=2 (offline)",
+    "rust_passed": 383,
+    "rust_failed": 0,
+    "rust_ignored": 0,
+    "initial_failure": "fixed_python::tests::component_kernel_guards_survive_delayed_supervisor_polling failed once at src/fixed_python.rs:775. Unchanged test and thresholds, exact rerun and subsequent suites passed. Root cause unconfirmed.",
+    "clippy_existing_unique_warnings": 5,
+    "clippy_new_warnings": 0,
+    "mcp_sdk": "1.29.0",
+    "python_passed": 106,
+    "python_suites": {
+      "tests/research_directions_http.py": 8,
+      "tests/test_durable_order_cases.py": 4,
+      "tests/test_archived_orders.py": 3,
+      "tests/test_research_plan_mcp.py": 5,
+      "tests/research_runs_http.py": 9,
+      "tests/test_order_audit.py": 5,
+      "tests/test_order_audit_mcp.py": 2,
+      "tests/test_research_run_tools.py": 2,
+      "tests/test_attempt_orders_mcp.py": 2,
+      "tests/test_archived_order_transitions.py": 1,
+      "tests/test_evidence_role_config.py": 4,
+      "tests/test_research_cancel_mcp.py": 6,
+      "tests/test_qlib_cost.py": 11,
+      "tests/test_qlib_ic.py": 16,
+      "tests/test_rdagent_baseline.py": 8,
+      "tests/research_audit_http.py": 11,
+      "tests/test_research_audit_mcp.py": 9
+    },
+    "app_server_enabled_in_tests": [
+      "ALPHALAB_DIRECTIONS_APP_SERVER",
+      "ALPHALAB_ORDER_APP_SERVER",
+      "ALPHALAB_EVIDENCE_APP_SERVER"
+    ],
+    "role_transport": {
+      "fixture": "pit_ic_late_v1",
+      "allowed_tools": {
+        "researcher": [
+          "get_run_status"
+        ],
+        "reviewer": [
+          "get_audit_evidence"
+        ]
+      },
+      "denied_mcp_calls": 4,
+      "denied_http_calls": 9,
+      "files_unchanged_during_reads": true
+    },
+    "order_transport": "The real Codex App Server read the sealed missing_ask case through the researcher grant and its assigned review with the reviewer grant. Both hosts used zero model turns. Direction texts came from a local deterministic substitute.",
+    "draft_http_checks": {
+      "execution_enabled": false,
+      "synthetic_only": true,
+      "status": "awaiting_approval",
+      "role": "researcher",
+      "available_fixtures": [
+        "order_reference_v1",
+        "order_zero_capacity_v1",
+        "order_missing_ask_v1"
+      ],
+      "history_run_count": 0,
+      "idempotent": true,
+      "different_owner": 404,
+      "research_grant_only": 403,
+      "anonymous": 401,
+      "directions": null,
+      "measured_executable_sha256": "db287d41d8619ec71e203c6540eedcf7c66f650981adaa99df26ffb0d5e686f8",
+      "same_draft_on_restart": true
+    },
+    "legacy_binary_control": {
+      "older_executable_sha256": "db287d41d8619ec71e203c6540eedcf7c66f650981adaa99df26ffb0d5e686f8",
+      "original_run_id": "45a5e65980804fe3a82588c73fe6c261",
+      "original_manifest_preserved": true,
+      "review_id": "06b04187a6c44ccd9ab58a71315d9d55",
+      "verification_sha256": "d27799488106b28cdaba7c69506bf3a2433754117feeaec736c99bbcf6010364",
+      "verdict": "blocked",
+      "reason": "same_engine_identity"
+    },
+    "additional_test_flags": [
+      "ALPHALAB_REAL_AUDIT_TEST=1",
+      "ALPHALAB_BASELINE_TEST=1"
+    ],
+    "python_skipped_on_final_runs": 0,
+    "prior_binary_tests": "ALPHALAB_PRIOR_RUN_BINARY points at the pre-change executable shown above.",
+    "review_cost_scope": "The first verification of a replayable assigned order does one extra Qlib replay. Original attempt counters exclude that separate verification. Repeat requests reuse the review.",
+    "additional_boundaries": "No Site edits, live market data, paid APIs, formal registry writes, publication or model behavior evaluation."
+  },
+  "cases": [
+    {
+      "review": {
+        "review_id": "856c47f0d8e04d2f98286842f43d412d",
+        "assignment_sha256": "0efaa019b7d4ac4c1e58d7c14d292b2947954768530b42b3041d977c7f095d88",
+        "verification_sha256": "71aa352f57649777b037c8496ccb06b3245012906d58fa7781ecb95f5fa53d99",
+        "status": "reviewed",
+        "verdict": "matched",
+        "verifier_version": "research-audit-metrics-v3",
+        "method": "controlled_recomputation_same_engine",
+        "verified_metrics": [
+          "orders",
+          "status_counts",
+          "ledger_proof",
+          "confirmed_fill_fraction",
+          "fully_known_fill_rate"
+        ],
+        "distinct_principals": true
+      },
+      "fixture": "order_reference_v1",
+      "run_id": "a2f5c37ad8fc4755863c932a3b697471",
+      "status": "succeeded",
+      "definition_sha256": "433f120a79f8815e72ed7a66fb3014c132446e0e3947a5eaaff4b2af2728e762",
+      "manifest_sha256": "449af362e368fdedfabb8ed395cbf8144cda779707af23024759fc84a016bfe1",
+      "approval_sha256": "ea6b10b96ba95c5e6ebc716b5f182fdc47f3724403ae2d2320a58629c0a7dd1f",
+      "result_sha256": "1b330086d8b76ae4f7f01c5c12710c4ab84f06cf08624bbc8a4cd564091b1d2b",
+      "intents_sha256": "d0d6097d25eeec39f6b6eed24f137ea9c3adaf768a097b551ba6abf0451aba3e",
+      "protocol_sha256": "2b92c774249e6ed289cd78b48146a6caab5702720885394af858e046e4efdc58",
+      "status_counts": {
+        "filled": 6,
+        "rejected": 0,
+        "unknown": 0,
+        "unreached": 0,
+        "unassessed": 0
+      },
+      "order_statuses": [
+        "filled",
+        "filled",
+        "filled",
+        "filled",
+        "filled",
+        "filled"
+      ],
+      "fully_known_fill_rate": {
+        "numerator": 6,
+        "denominator": 6
+      },
+      "ledger_proof": {
+        "status": "verified",
+        "fill_count": 6,
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "input_sha256": "b8ef8b0b27f216fc575cc33165b8465d11b5aef4bf11b12a95c0b0810f0bf795",
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "charged_units": 1,
+      "paid_api_cost_usd": 0,
+      "worker": {
+        "sequence": 1,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030",
+        "state": "exited",
+        "exit_code": 0,
+        "wall_ns": 419093336,
+        "user_cpu_us": 353024,
+        "system_cpu_us": 52897,
+        "reason": null
+      }
+    },
+    {
+      "review": {
+        "review_id": "222c7a9091ef41f3a82892daa96df890",
+        "assignment_sha256": "c1bab75ba159e83a8aa2f0fb0370c33ee3e42cb1933dabdcd88fe8bf3babb6d3",
+        "verification_sha256": "e4b9e70103965f7baa934d72a6bd0fc81a4d95ab1c8f5ed37b96e2438c38e09d",
+        "status": "reviewed",
+        "verdict": "matched",
+        "verifier_version": "research-audit-metrics-v3",
+        "method": "controlled_recomputation_same_engine",
+        "verified_metrics": [
+          "orders",
+          "status_counts",
+          "ledger_proof",
+          "confirmed_fill_fraction"
+        ],
+        "distinct_principals": true
+      },
+      "fixture": "order_zero_capacity_v1",
+      "run_id": "509b7ca976db4598ba860b0318c430a0",
+      "status": "blocked",
+      "definition_sha256": "e0cc15670757a8c58dda637772762c4febb5d4497d660fe8b0a0c4d5ed2c2881",
+      "manifest_sha256": "fdf805d15c7fe21af19b66388b658a9c6f35ae06d476dbca2b47e78751b20147",
+      "approval_sha256": "43ce155881d2ca49ee5c2054ee6ad7ebea77a9b6af1b86144f97ba77e7ef14c3",
+      "result_sha256": "43b2981912a114c216e9e47932def9e0ed950bccaf0384c66502de42f637c589",
+      "intents_sha256": "d0d6097d25eeec39f6b6eed24f137ea9c3adaf768a097b551ba6abf0451aba3e",
+      "protocol_sha256": "2b92c774249e6ed289cd78b48146a6caab5702720885394af858e046e4efdc58",
+      "status_counts": {
+        "filled": 3,
+        "rejected": 1,
+        "unknown": 0,
+        "unreached": 2,
+        "unassessed": 0
+      },
+      "order_statuses": [
+        "filled",
+        "filled",
+        "filled",
+        "rejected",
+        "unreached",
+        "unreached"
+      ],
+      "fully_known_fill_rate": null,
+      "ledger_proof": {
+        "status": "verified",
+        "fill_count": 3,
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "input_sha256": "4ab6c606e9ba85a31b1e06fbe061c06640c6d877cf3a0f81cd747cf57bcbb585",
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "charged_units": 1,
+      "paid_api_cost_usd": 0,
+      "worker": {
+        "sequence": 1,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030",
+        "state": "exited",
+        "exit_code": 0,
+        "wall_ns": 349642837,
+        "user_cpu_us": 287269,
+        "system_cpu_us": 57496,
+        "reason": null
+      }
+    },
+    {
+      "review": {
+        "review_id": "01b4eaad3fb24c98b2804ad3767a0467",
+        "assignment_sha256": "1db918af090d0ea026794f23a75c9633be14a4dfd3ff8347f60f91b5bb9cde78",
+        "verification_sha256": "a60c09f4eeb7ed3ac6472066b6e209e946789d76eaf5dd80f24e7cc49c4dacdf",
+        "status": "reviewed",
+        "verdict": "matched",
+        "verifier_version": "research-audit-metrics-v3",
+        "method": "controlled_recomputation_same_engine",
+        "verified_metrics": [
+          "orders",
+          "status_counts",
+          "ledger_proof",
+          "confirmed_fill_fraction"
+        ],
+        "distinct_principals": true
+      },
+      "fixture": "order_missing_ask_v1",
+      "run_id": "7450156823c04f54ac83b4502df960c2",
+      "status": "blocked",
+      "definition_sha256": "a7e238fef642fbbcb58a2edc03b98c83d75ab7dd46b6b61d5986e45eeef22e8d",
+      "manifest_sha256": "4e527e9601366f5d43a04ad98e991327515a2d991716554bba9bb34601736016",
+      "approval_sha256": "75238d6e91f930019983377579f0616c7a66adc3b925e1c33574c14643d3db31",
+      "result_sha256": "09618fd20fd885fb7313a40c379b2a45a4922d86b35c5174dc83c9542806c50b",
+      "intents_sha256": "d0d6097d25eeec39f6b6eed24f137ea9c3adaf768a097b551ba6abf0451aba3e",
+      "protocol_sha256": "2b92c774249e6ed289cd78b48146a6caab5702720885394af858e046e4efdc58",
+      "status_counts": {
+        "filled": 3,
+        "rejected": 0,
+        "unknown": 1,
+        "unreached": 2,
+        "unassessed": 0
+      },
+      "order_statuses": [
+        "filled",
+        "filled",
+        "filled",
+        "unknown",
+        "unreached",
+        "unreached"
+      ],
+      "fully_known_fill_rate": null,
+      "ledger_proof": {
+        "status": "verified",
+        "fill_count": 3,
+        "engine": "qlib.backtest.position.Position.update_order",
+        "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+        "input_sha256": "4ab6c606e9ba85a31b1e06fbe061c06640c6d877cf3a0f81cd747cf57bcbb585",
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030"
+      },
+      "charged_units": 1,
+      "paid_api_cost_usd": 0,
+      "worker": {
+        "sequence": 1,
+        "worker_sha256": "95b18a74b3537fed15dcd7c9f9ef994a640a3cfc1b692180d83603c9c35d8030",
+        "state": "exited",
+        "exit_code": 0,
+        "wall_ns": 404145010,
+        "user_cpu_us": 355714,
+        "system_cpu_us": 28179,
+        "reason": null
+      }
+    }
+  ],
+  "quota_read": {
+    "method": "account/rateLimits/read",
+    "authentication_error_http": 401,
+    "result": {
+      "can_start": false,
+      "cap_percent": 20,
+      "checked_at": 1797331371,
+      "reason": "weekly_usage_unavailable",
+      "resets_at": null,
+      "scope": "codex_weekly_usage",
+      "weekly_used_percent": null
+    },
+    "covers": "synthetic_directions_v1 researcher and quant pre-dispatch only",
+    "chat_quota_measured": false
+  },
+  "model_turns_in_tests": 0,
+  "model_behavior_evaluated": false,
+  "separate_reviewer_principal": true,
+  "methodologically_independent_order_engine": false,
+  "real_market_validated": false,
+  "research_validated": false,
+  "deployment_permitted": false
+}

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Any, BinaryIO, Literal, Self
+from typing import Annotated, Any, BinaryIO, Literal, Self, get_args
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -182,7 +182,14 @@ RunFixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_di
                      "portfolio_study_baseline_v1", "portfolio_study_candidate_v1",
                      "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"]
 ComponentFixture = Literal["component_baseline_v1", "component_current_v1"]
-SyntheticRunFixture = RunFixture | ComponentFixture
+OrderFixture = Literal["order_reference_v1", "order_zero_capacity_v1", "order_missing_ask_v1"]
+ORDER_FIXTURES = {"order_reference_v1", "order_zero_capacity_v1", "order_missing_ask_v1"}
+OptimizerFixture = Literal["optimizer_gmv_v1", "optimizer_mvo_v1", "optimizer_tight_turnover_v1",
+                           "optimizer_tight_concentration_v1", "optimizer_fee_shortfall_v1",
+                           "optimizer_zero_capacity_v1", "optimizer_late_quote_v1", "optimizer_infeasible_v1"]
+OPTIMIZER_FIXTURES = frozenset(get_args(OptimizerFixture))
+PORTFOLIO_CASES = ORDER_FIXTURES | OPTIMIZER_FIXTURES
+SyntheticRunFixture = RunFixture | ComponentFixture | OrderFixture | OptimizerFixture
 COMPONENT_SUFFIX = {"component_baseline_v1": ".ic_baseline", "component_current_v1": ".ic_current"}
 COMPONENT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,108}")
 ComponentCampaignKey = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,100}$")]
@@ -1217,7 +1224,7 @@ class AuditOriginals(CatalogProjection):
 
 class AuditDefinition(ResearchDefinition):
     question: Annotated[str, Field(min_length=1, max_length=2000)]
-    fixture: RunFixture
+    fixture: RunFixture | OrderFixture | OptimizerFixture
 
 
 class AuditApproval(CatalogProjection):
@@ -1294,7 +1301,8 @@ class AuditTolerance(CatalogProjection):
 class AuditMetrics(CatalogProjection):
     schema_version: Literal[1]
     scope: Literal["synthetic_metric_audit"]
-    verifier_version: Literal["research-audit-metrics-v1", "research-audit-metrics-v2"]
+    verifier_version: Literal["research-audit-metrics-v1", "research-audit-metrics-v2", "research-audit-metrics-v3",
+                              "research-audit-metrics-v4"]
     method: Literal["none", "independent_pit_oracle", "controlled_recomputation_same_engine", "independent_weighted_difference_pit_oracle"]
     verdict: AuditVerdict
     checks: Annotated[list[AuditMetricCheck], Field(min_length=1, max_length=64)]
@@ -1342,17 +1350,27 @@ def tool_error(message: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=message)], isError=True)
 
 
+OptimizationCase = Literal["gmv", "mvo", "tight_turnover", "tight_concentration", "fee_shortfall",
+                           "zero_capacity", "late_quote", "infeasible"]
+DepthScenario = Literal["reference", "thin", "price_limit", "late_quote", "missing_clock", "expired"]
+
+
 class ResearchServer(FastMCP):
     def __init__(
         self, catalog_enabled: bool = False, runs_enabled: bool = False, audit_enabled: bool = False,
         baseline_enabled: bool = False, history_enabled: bool = False, read_tools_enabled: bool = False,
         cancel_enabled: bool = False, planning_enabled: bool = False, grid_enabled: bool = False,
         baseline_plan_enabled: bool = False, component_study_enabled: bool = False,
-        order_audit_enabled: bool = False,
+        order_audit_enabled: bool = False, optimizer_enabled: bool = False,
+        depth_enabled: bool = False,
     ) -> None:
         # Resolve the SDK's lifespan annotation before pydantic-settings reads settings.
         Settings.model_rebuild()
         instructions = "Run fixed AlphaLab synthetic replays. Omit input to run the bundled fixture."
+        if optimizer_enabled:
+            instructions += " Compare fixed synthetic Qlib sizing cases. Blocked results confer no executable allocation."
+        if depth_enabled:
+            instructions += " Inspect two-level simulated fills. Only the outer depth status describes the cash entry."
         if catalog_enabled:
             instructions += " Read definitions and stored replay evidence from the configured factor catalog."
         if runs_enabled:
@@ -1391,6 +1409,8 @@ class ResearchServer(FastMCP):
         self.baseline_plan_enabled = baseline_plan_enabled
         self.component_study_enabled = component_study_enabled
         self.order_audit_enabled = order_audit_enabled
+        self.optimizer_enabled = optimizer_enabled
+        self.depth_enabled = depth_enabled
 
     async def list_tools(self) -> list[Tool]:
         tools = await super().list_tools()
@@ -1412,7 +1432,23 @@ class ResearchServer(FastMCP):
         attempt_order_tool = self.order_audit_enabled and self.runs_enabled and name == "get_portfolio_order_evidence"
         campaign_tool = self.component_study_enabled and name == "get_component_campaign"
         baseline_plan_tool = self.baseline_plan_enabled and name == "check_baseline_plan"
-        if order_audit_tool:
+        if self.depth_enabled and name == "research_portfolio_depth":
+            if (not arguments.keys() <= {"case", "scenario", "capital_minor"}
+                    or arguments.get("case") not in ("gmv", "mvo")
+                    or arguments.get("scenario", "reference") not in get_args(DepthScenario)
+                    or type(arguments.get("capital_minor", 10000)) is not int
+                    or not 1 <= arguments.get("capital_minor", 10000) <= 1_000_000_000):
+                return tool_error("Supply gmv or mvo, an optional fixed scenario and an integer cash budget.")
+        elif self.optimizer_enabled and name == "research_portfolio_optimize":
+            if (arguments.keys() not in ({"case"}, {"case", "capital_minor"})
+                    or type(arguments["case"]) is not str):
+                return tool_error("Supply one fixed case and optionally an integer cash budget.")
+            if "capital_minor" in arguments and (
+                arguments["case"] not in ("gmv", "mvo") or type(arguments["capital_minor"]) is not int
+                or not 1 <= arguments["capital_minor"] <= 1_000_000_000
+            ):
+                return tool_error("Capital previews need gmv or mvo and 1 to 1000000000 minor units.")
+        elif order_audit_tool:
             if arguments:
                 return tool_error("The fixed portfolio order audit takes no arguments.")
         elif attempt_order_tool:
@@ -1464,6 +1500,11 @@ class ResearchServer(FastMCP):
         elif catalog_fields is not None:
             if arguments.keys() - catalog_fields:
                 return tool_error("Supply only the declared factor catalog arguments.")
+        elif name == "research_portfolio_replay":
+            data = arguments.get("input")
+            if (arguments.keys() - {"input", "qlib_risk"} or type(arguments.get("qlib_risk", False)) is not bool
+                    or (data is not None and not isinstance(data, dict))):
+                return tool_error("Supply an optional portfolio input and boolean qlib_risk flag only.")
         else:
             data = arguments.get("input")
             if arguments.keys() - {"input"} or (data is not None and not isinstance(data, dict)):
@@ -1778,6 +1819,10 @@ class SyntheticRuns(LoopbackService):
             run = project_run_receipt(receipt, None, run_id)
             if run["definition"]["fixture"] in COMPONENT_SUFFIX:
                 raise LoopbackError("This is a component attempt. Use get_run_status or get_component_comparison.")
+            if run["definition"]["fixture"] in ORDER_FIXTURES:
+                raise LoopbackError("This is an order constraint check. Use get_run_status for its intent evidence.")
+            if run["definition"]["fixture"] in OPTIMIZER_FIXTURES:
+                raise LoopbackError("This is a sizing check. Use get_run_status for its optimizer evidence.")
             selected = next((item for item in run["attempts"] if item["attempt"] == attempt), None)
             if selected is None:
                 raise LoopbackError("Synthetic research attempt not_found; select an existing terminal attempt.")
@@ -1837,7 +1882,24 @@ class SyntheticRuns(LoopbackService):
                 "POST", f"{RUNS_PATH}/{operation}", "Synthetic research history", RUN_HTTP_ERRORS,
                 submission=request, success_status=200,
             )
-            projection = project_history_receipt(operation, request, receipt)
+            if (operation == "compare" and isinstance(receipt, dict)
+                    and receipt.get("scope") == "synthetic_optimizer_comparison"):
+                originals = []
+                for key in ("left", "right"):
+                    ref = request[key]
+                    _, raw = await self.receive(
+                        "GET", f"{RUNS_PATH}/{ref['run_id']}", "Synthetic research service", RUN_HTTP_ERRORS,
+                    )
+                    run = project_run_receipt(raw, None, ref["run_id"])
+                    if run["definition"]["fixture"] not in OPTIMIZER_FIXTURES or ref["attempt"] != 1:
+                        raise history_schema_error()
+                    originals.append(raw)
+                try:
+                    projection = load_local_adapter("portfolio_optimizer").compare(receipt, *originals)
+                except (ValueError, TypeError, KeyError, ArithmeticError, IndexError):
+                    raise history_schema_error() from None
+            else:
+                projection = project_history_receipt(operation, request, receipt)
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
                 structuredContent=projection,
@@ -2106,6 +2168,14 @@ def project_run_calculation(value: Any, fixture: SyntheticRunFixture, status: st
             return load_local_adapter("component_study").project_result(value, transformation)
         except (ValidationError, ValueError, KeyError, TypeError):
             raise run_schema_error() from None
+    if fixture in PORTFOLIO_CASES:
+        if status not in ("succeeded", "blocked") or definition is None:
+            raise run_schema_error()
+        try:
+            return load_local_adapter("order_cases").project_result(
+                value, definition, status, *case_adapters(fixture))
+        except (ValidationError, ValueError, KeyError, TypeError, UnicodeError, IndexError, ArithmeticError):
+            raise run_schema_error() from None
     scope = "synthetic_portfolio_replay" if fixture in PORTFOLIO_FIXTURES else "synthetic_pit_ic"
     expected_status = "computed" if status == "succeeded" else "blocked"
     result = result_fields(
@@ -2211,6 +2281,12 @@ def project_run_definition(definition: ResearchDefinition) -> dict[str, Any]:
             output.update(load_local_adapter("component_study").project_definition(definition))
         except (ValidationError, UnicodeError, ValueError, KeyError, TypeError):
             raise run_schema_error() from None
+    elif definition.fixture in PORTFOLIO_CASES:
+        try:
+            output.update(load_local_adapter("order_cases").project_definition(
+                definition, *case_adapters(definition.fixture)))
+        except (ValidationError, UnicodeError, ValueError, KeyError, TypeError):
+            raise run_schema_error() from None
     elif definition.fixture in GENERATED_FACTOR_FIXTURES:
         documents, formula, bindings = weighted_inputs(definition)
         output["formula"] = formula
@@ -2251,7 +2327,7 @@ def matches_run_manifest(
 
 def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseline_plan",
                                      "component_study", "component_campaign", "panel_clocks", "order_audit",
-                                     "attempt_orders"]) -> Any:
+                                     "attempt_orders", "order_cases", "portfolio_optimizer", "portfolio_depth"]) -> Any:
     module_name = "alphalab_research_mcp_" + name
     if module_name in sys.modules:
         return sys.modules[module_name]
@@ -2264,6 +2340,11 @@ def load_local_adapter(name: Literal["cancellation", "planning", "grid", "baseli
     return module
 
 
+def case_adapters(fixture: str) -> tuple[Any, Any]:
+    optimizer = load_local_adapter("portfolio_optimizer") if fixture in OPTIMIZER_FIXTURES else None
+    return load_local_adapter("order_audit"), optimizer
+
+
 def project_run_receipt(
     value: Any, submission: dict[str, str | int] | None, run_id: str | None,
 ) -> dict[str, Any]:
@@ -2272,6 +2353,7 @@ def project_run_receipt(
     except ValidationError:
         raise run_schema_error() from None
     definition = run.definition
+    single_use = definition.fixture in COMPONENT_SUFFIX or definition.fixture in PORTFOLIO_CASES
     if (
         (run_id is not None and run.run_id != run_id)
         or (submission is not None and (
@@ -2285,13 +2367,18 @@ def project_run_receipt(
         or run.attempt_number != len(run.attempts) + (run.active_attempt is not None)
     ):
         raise run_schema_error()
-    if definition.fixture in COMPONENT_SUFFIX and (
+    if single_use and (
         run.attempt_number > 1 or run.budget.limit_units != 1
         or canonical_metadata_sha256(value["definition"]) != run.definition_sha256
     ):
         raise run_schema_error()
     if definition.fixture not in COMPONENT_SUFFIX and "component_campaign" in definition.execution_admission:
         raise run_schema_error()
+    if definition.fixture in PORTFOLIO_CASES:
+        try:
+            load_local_adapter("order_cases").check_attempt(run, *case_adapters(definition.fixture))
+        except (TypeError, ValueError, KeyError):
+            raise run_schema_error() from None
     if run.attempts:
         latest = run.attempts[-1]
         if (
@@ -2299,7 +2386,7 @@ def project_run_receipt(
             or run.error != latest.manifest.error or run.result != latest.result
         ):
             raise run_schema_error()
-        if (latest.manifest.resource_usage is not None or definition.fixture in COMPONENT_SUFFIX) and (
+        if (latest.manifest.resource_usage is not None or single_use) and (
             canonical_metadata_sha256(value["manifest"]) != run.manifest_sha256
         ):
             raise run_schema_error()
@@ -2351,7 +2438,7 @@ def project_run_receipt(
             raise run_schema_error()
         rendered = attempt.model_dump(exclude={"result", "manifest"})
         manifest = attempt.manifest.project()
-        if definition.fixture in COMPONENT_SUFFIX and (
+        if single_use and (
             canonical_metadata_sha256(original["manifest"]) != attempt.manifest_sha256
             or (canonical_metadata_sha256(attempt.result) if attempt.result is not None else None)
             != attempt.manifest.result_sha256
@@ -2365,6 +2452,12 @@ def project_run_receipt(
         if definition.fixture in COMPONENT_SUFFIX:
             try:
                 load_local_adapter("component_study").check_attempt_evidence(definition, manifest)
+            except (TypeError, ValueError, KeyError):
+                raise run_schema_error() from None
+        elif definition.fixture in OPTIMIZER_FIXTURES:
+            try:
+                load_local_adapter("portfolio_optimizer").check_limits(
+                    definition.fixture, attempt.manifest, load_local_adapter("component_study"))
             except (TypeError, ValueError, KeyError):
                 raise run_schema_error() from None
         elif attempt.manifest.error in ("component_cpu_limit", "component_wall_limit", "campaign_evidence_mismatch"):
@@ -2694,6 +2787,10 @@ def check_audit_archives(evidence: AuditEvidence, wire: dict[str, Any]) -> None:
 
 
 def project_audit_documents(definition: AuditDefinition) -> list[dict[str, Any]]:
+    if definition.fixture in PORTFOLIO_CASES:
+        load_local_adapter("order_cases").frozen(definition, *case_adapters(definition.fixture))
+        return [{key: item for key, item in doc.items() if key != "source"}
+                for doc in definition.inputs["documents"]]
     if definition.fixture in PORTFOLIO_STUDY_ARMS:
         documents, _, _ = study_inputs(definition)
         return [{key: item for key, item in doc.items() if key != "source"} for doc in documents]
@@ -2782,10 +2879,28 @@ def project_audit_receipt(
             raise audit_schema_error()
         check_audit_archives(evidence, value["evidence"])
         documents = project_audit_documents(definition)
+        if definition.fixture in PORTFOLIO_CASES:
+            if receipt.attempt != 1 or approval.retry_of is not None:
+                raise audit_schema_error()
+            if manifest.status in ("succeeded", "blocked"):
+                load_local_adapter("order_cases").check_worker(
+                    manifest, definition.fixture, *case_adapters(definition.fixture))
+            if definition.fixture in OPTIMIZER_FIXTURES:
+                load_local_adapter("portfolio_optimizer").check_limits(
+                    definition.fixture, manifest, load_local_adapter("component_study"))
         output = receipt.model_dump(exclude={"evidence", "verification"})
         if receipt.verification is not None:
             checked = receipt.verification
             metrics = checked.metrics
+            version = "research-audit-metrics-v1"
+            if definition.fixture in PORTFOLIO_CASES:
+                audit, optimizer = case_adapters(definition.fixture)
+                version = "research-audit-metrics-v4" if optimizer else "research-audit-metrics-v3"
+                if audit.canonical_sha(value["verification"]) != receipt.verification_sha256:
+                    raise audit_schema_error()
+                load_local_adapter("order_cases").check_review(metrics, evidence, audit, optimizer)
+            elif definition.fixture in GENERATED_FACTOR_FIXTURES:
+                version = "research-audit-metrics-v2"
             if (
                 not audit_wire_flags(value["verification"]) or not audit_wire_flags(value["verification"]["metrics"])
                 or audit_binding(checked) != audit_binding(receipt)
@@ -2796,8 +2911,7 @@ def project_audit_receipt(
                 or metrics.verdict != receipt.verdict
                 or metrics.definition_sha256 != evidence.definition_sha256
                 or metrics.result_sha256 != (evidence.result_sha256 or utf8_sha256(b"null"))
-                or metrics.verifier_version != ("research-audit-metrics-v2" if definition.fixture in GENERATED_FACTOR_FIXTURES
-                                                else "research-audit-metrics-v1")
+                or metrics.verifier_version != version
                 or (definition.fixture in GENERATED_FACTOR_FIXTURES
                     and metrics.method not in ("none", "independent_weighted_difference_pit_oracle"))
                 or (definition.fixture in PORTFOLIO_STUDY_ARMS
@@ -2824,7 +2938,7 @@ def project_audit_receipt(
             "documents": documents,
         }
         return output
-    except (ValidationError, UnicodeError, ValueError, RecursionError, KeyError, LoopbackError):
+    except (ValidationError, UnicodeError, ValueError, RecursionError, TypeError, KeyError, LoopbackError):
         raise audit_schema_error() from None
 
 
@@ -3062,28 +3176,44 @@ async def check_panel_clock_admission(binary: Path, supplied: dict[str, Any]) ->
         return tool_error("The synthetic panel clock input or receipt is invalid.")
 
 
-async def inspect_fixed_portfolio_orders(binary: Path) -> CallToolResult:
+async def fixed_portfolio_study(binary: Path, case: OptimizationCase | None = None,
+                                capital_minor: int | None = None, scenario: DepthScenario | None = None) -> CallToolResult:
+    label = "portfolio order audit" if case is None else "portfolio optimization"
+    command = "research-order-audit" if case is None else "research-portfolio-optimize"
+    arguments = [] if case is None else ["--case", case]
+    if capital_minor is not None:
+        arguments.extend(["--capital-minor", str(capital_minor)])
+    if scenario is not None:
+        label, command = "portfolio depth replay", "research-portfolio-depth"
+        arguments.extend(["--scenario", scenario])
     try:
-        adapter = load_local_adapter("order_audit")
-        with TemporaryDirectory(prefix="alphalab-order-audit-mcp-") as directory:
+        with TemporaryDirectory(prefix="alphalab-portfolio-mcp-") as directory:
             work = Path(directory)
             with open(os.devnull, "rb") as stdin:
-                code, stdout, stderr = await run_process([str(binary), "research-order-audit"], work, stdin)
+                code, stdout, stderr = await run_process([str(binary), command, *arguments], work, stdin)
             if any(work.iterdir()):
-                raise ReplayError("Portfolio order audit unexpectedly created runtime files.")
+                raise ReplayError(f"{label.capitalize()} unexpectedly created runtime files.")
         if code != 0:
-            if b"unrecognized subcommand" in stderr and b"research-order-audit" in stderr:
-                raise ReplayError("Portfolio order audit is unavailable in the configured Rust executable.")
-            raise ReplayError("The Rust order audit could not evaluate the fixed synthetic study.")
+            if b"unrecognized subcommand" in stderr and command.encode() in stderr:
+                raise ReplayError(f"{label.capitalize()} is unavailable in the configured Rust executable.")
+            raise ReplayError(f"The Rust {label} could not evaluate the fixed synthetic study.")
         if len(stdout) > MAX_QUERY_BYTES:
-            raise ReplayError("The portfolio order audit receipt exceeded its bound.")
-        projection = adapter.project_receipt(archive_json(stdout.decode("utf-8")), read_registered_source)
+            raise ReplayError(f"The {label} receipt exceeded its bound.")
+        raw = archive_json(stdout.decode("utf-8"))
+        if scenario is not None:
+            projection = load_local_adapter("portfolio_depth").project_receipt(
+                raw, read_registered_source, load_local_adapter("portfolio_optimizer"), case, scenario, capital_minor)
+        elif case is None:
+            projection = load_local_adapter("order_audit").project_receipt(raw, read_registered_source)
+        else:
+            projection = load_local_adapter("portfolio_optimizer").project_receipt(
+                raw, read_registered_source, case, capital_minor)
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(projection, ensure_ascii=False))],
                               structuredContent=projection)
     except ReplayError as error:
         return tool_error(str(error))
-    except (OSError, UnicodeError, ValueError, RecursionError, KeyError, TypeError):
-        return tool_error("The synthetic portfolio order audit receipt is invalid.")
+    except (OSError, UnicodeError, ValueError, RecursionError, KeyError, TypeError, ArithmeticError, IndexError):
+        return tool_error(f"The synthetic {label} receipt is invalid.")
 
 
 async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> CallToolResult:
@@ -3143,6 +3273,58 @@ async def check_admission(binary: Path, supplied: dict[str, Any] | None) -> Call
         return tool_error("The synthetic admission input or receipt is invalid; no data access was granted.")
 
 
+def check_qlib_risk(receipt: dict[str, Any], query_hash: str) -> None:
+    """Bind the optional Qlib measurements to this replay's actual ledger."""
+    invalid = ReplayError("Unbound or malformed Qlib risk report.")
+    risk = receipt.get("qlib_risk")
+    commit = "8a165037314818e6d6b93dc165841e5582063a74"
+    common = {
+        "schema_version": 1, "scope": "synthetic_qlib_portfolio_risk", "provenance": "RECONSTRUCTED_FROM_CHAT",
+        "engine": "qlib.contrib.evaluate.risk_analysis", "engine_commit": commit, "mode": "product",
+        "source_sha256": "f4440ebaab095d7f239f5ea53fc8d9f686a304262a10223afb07d93b9d1da636",
+        "function_sha256": "858ff3db9498c8fd70e40f720525267374432ae8cde2af90da4595032e1ee909",
+        "query_sha256": query_hash, "annualized_metrics": None, "out_of_sample_metrics": None,
+        "synthetic_only": True, "research_validated": False, "deployment_permitted": False,
+    }
+    if (not isinstance(risk, dict) or not audit_wire_flags(risk)
+            or receipt.get("query_sha256") != query_hash or receipt.get("provenance") != common["provenance"]):
+        raise invalid
+    try:
+        result = receipt["result"]
+        if receipt["status"] == "blocked":
+            if result is not None or risk != dict(common, status="blocked", reason="portfolio_blocked", metrics=None):
+                raise invalid
+            return
+        bindings, periods = receipt["bindings"], result["periods"]
+        if (result["ledger_verified"] is not True or result["engine_commit"] != commit
+                or not 1 <= len(periods) <= 8 or len(periods) != len(bindings["periods"])
+                or any(row["execution_utc_s"] != point["execution_utc_s"]
+                       for row, point in zip(periods, bindings["periods"]))):
+            raise invalid
+        nav = [bindings["initial_cash_minor"], *(row["nav_minor"] for row in periods), result["ending_cash_minor"]]
+        if any(type(n) is not int or not 0 <= n < 2**53 for n in nav):
+            raise invalid
+        if 0 in nav:
+            if risk != dict(common, status="blocked", reason="nonpositive_nav", metrics=None):
+                raise invalid
+            return
+        metrics, runtime = risk["metrics"], risk["runtime"]
+        if (risk != dict(common, status="computed", reason=None, metrics=metrics, runtime=runtime,
+                         interval_count=len(nav) - 1, nav_minor=nav, input_sha256=canonical_metadata_sha256(nav),
+                         valuation_basis="initial_capital_then_execution_marks_then_liquidation_after_fees",
+                         worker_sha256="7c6d4726510a97495d1987323c725fbf14655456dec74d2b885eaf68f8763042")
+                or not all(type(n) is int for n in risk["nav_minor"])
+                or set(runtime) != {"numpy", "pandas"} or not all(type(v) is str and v for v in runtime.values())
+                or set(metrics) != {"max_drawdown", "geometric_mean_per_interval", "sample_log_return_std"}
+                or not all(type(v) in (float, int) and math.isfinite(v) for v in metrics.values())
+                or not 0 <= metrics["max_drawdown"] <= 1 or metrics["sample_log_return_std"] < 0
+                or metrics["geometric_mean_per_interval"] < -1
+                or not math.isclose(metrics["max_drawdown"], result["max_drawdown"], rel_tol=0, abs_tol=1e-12)):
+            raise invalid
+    except (KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise invalid from error
+
+
 async def replay(
     binary: Path,
     name: str,
@@ -3150,12 +3332,15 @@ async def replay(
     fixture_files: tuple[str, ...],
     supplied: tuple[str, ...] | None,
     observations: str,
+    qlib_risk: bool = False,
 ) -> CallToolResult:
     try:
         query, *rosters, scores, snapshot = load_documents(supplied, fixture, fixture_files)
         with TemporaryDirectory(prefix="alphalab-research-mcp-") as directory:
             work = Path(directory)
             args = [str(binary), "--state", str(work / "unused-state"), name]
+            if qlib_risk:
+                args.append("--qlib-risk")
             query_path = work / "query.json"
             write_document(query_path, query)
             for index, roster in enumerate(rosters, 1):
@@ -3172,7 +3357,7 @@ async def replay(
             raise rust_error(code, stderr)
         try:
             receipt_text = stdout.decode("utf-8")
-            receipt = json.loads(receipt_text, parse_float=finite_number, parse_constant=finite_number)
+            receipt = archive_json(receipt_text)
         except (UnicodeError, ValueError, RecursionError) as exc:
             raise ReplayError("Rust command returned an invalid JSON receipt.") from exc
         if (
@@ -3184,6 +3369,10 @@ async def replay(
             or receipt.get("deployment_permitted") is not False
         ):
             raise ReplayError("Rust command returned an unexpected synthetic receipt.")
+        if qlib_risk:
+            check_qlib_risk(receipt, utf8_sha256(query))
+        elif "qlib_risk" in receipt:
+            raise ReplayError("Unrequested risk report.")
         return CallToolResult(
             content=[TextContent(type="text", text=receipt_text.strip())],
             structuredContent=receipt,
@@ -3380,7 +3569,8 @@ def build_server(
     cancellation: LoopbackService | None = None,
     planning_enabled: bool = False, grid_enabled: bool = False, baseline_plan_enabled: bool = False,
     component_study_enabled: bool = False,
-    order_audit_enabled: bool = False,
+    order_audit_enabled: bool = False, optimizer_enabled: bool = False,
+    depth_enabled: bool = False,
 ) -> ResearchServer:
     server = ResearchServer(
         catalog_enabled=catalog is not None, runs_enabled=runs is not None, audit_enabled=audit is not None,
@@ -3391,6 +3581,8 @@ def build_server(
         baseline_plan_enabled=baseline_plan_enabled,
         component_study_enabled=component_study_enabled and runs is not None,
         order_audit_enabled=read_tools_enabled and order_audit_enabled,
+        optimizer_enabled=optimizer_enabled,
+        depth_enabled=depth_enabled,
     )
 
     @server.tool(annotations=READ_ONLY)
@@ -3407,8 +3599,8 @@ def build_server(
         )
 
     @server.tool(annotations=READ_ONLY)
-    async def research_portfolio_replay(input: PortfolioInput | None = None) -> CallToolResult:
-        """Replay a fixed-lot synthetic portfolio using dated rosters, scores and quotes."""
+    async def research_portfolio_replay(input: PortfolioInput | None = None, qlib_risk: bool = False) -> CallToolResult:
+        """Replay a synthetic portfolio. Set qlib_risk to run Qlib on after-fee NAV intervals without annualization."""
         supplied = (
             (input.query_json, *input.rosters_json, input.scores_json, input.quotes_json)
             if input is not None else None
@@ -3419,15 +3611,32 @@ def build_server(
                 "query.synthetic.json", "roster1.synthetic.json", "roster2.synthetic.json",
                 "roster3.synthetic.json", "scores.synthetic.json", "quotes.synthetic.json",
             ),
-            supplied, "quotes",
+            supplied, "quotes", qlib_risk=qlib_risk,
         )
+
+    if optimizer_enabled:
+        @server.tool(annotations=READ_ONLY)
+        async def research_portfolio_optimize(
+            case: OptimizationCase, capital_minor: Annotated[int, Strict(), Field(ge=1, le=1_000_000_000)] | None = None,
+        ) -> CallToolResult:
+            """Check a fixed Qlib case. Optional cash sizes a separate PyPortfolioOpt estimate for gmv or mvo."""
+            return await fixed_portfolio_study(binary, case, capital_minor)
+
+    if depth_enabled:
+        @server.tool(annotations=READ_ONLY)
+        async def research_portfolio_depth(
+            case: Literal["gmv", "mvo"], scenario: DepthScenario = "reference",
+            capital_minor: Annotated[int, Strict(), Field(ge=1, le=1_000_000_000)] = 10000,
+        ) -> CallToolResult:
+            """Simulate an all-cash entry with frozen OpenBB quotes and NautilusTrader depth. Report blocks and unfilled lots."""
+            return await fixed_portfolio_study(binary, case, capital_minor, scenario)
 
     if read_tools_enabled:
         if order_audit_enabled:
             @server.tool(annotations=READ_ONLY)
             async def inspect_portfolio_orders() -> CallToolResult:
                 """Read the fixed synthetic portfolio order audit."""
-                return await inspect_fixed_portfolio_orders(binary)
+                return await fixed_portfolio_study(binary)
 
         @server.tool(annotations=READ_ONLY)
         async def check_data_admission(input: dict[str, Any] | None = None) -> CallToolResult:
@@ -3521,6 +3730,10 @@ def build_server(
                 if (budget_units != 1 or not idempotency_key.endswith(suffix)
                         or not COMPONENT_KEY.fullmatch(idempotency_key.removesuffix(suffix))):
                     return tool_error("A component run requires its fixed key suffix and exactly one budget unit.")
+            if fixture in ORDER_FIXTURES and budget_units != 1:
+                return tool_error("A fixed order case requires exactly one budget unit.")
+            if fixture in OPTIMIZER_FIXTURES and budget_units != 1:
+                return tool_error("A fixed optimizer case requires exactly one budget unit.")
             if component_campaign is not None and (
                 fixture not in COMPONENT_SUFFIX or idempotency_key not in {
                     f"{component_campaign}.r{repetition}{COMPONENT_SUFFIX[fixture]}" for repetition in (1, 2, 3)
@@ -3676,6 +3889,8 @@ def main() -> None:
     history_enabled = os.environ.get("ALPHALAB_RESEARCH_HISTORY_TOOLS") == "1"
     read_tools_enabled = os.environ.get("ALPHALAB_RESEARCH_READ_TOOLS") == "1"
     order_audit_enabled = os.environ.get("ALPHALAB_RESEARCH_ORDER_AUDIT_TOOLS") == "1"
+    optimizer_enabled = os.environ.get("ALPHALAB_PORTFOLIO_OPTIMIZER_TOOLS") == "1"
+    depth_enabled = os.environ.get("ALPHALAB_PORTFOLIO_DEPTH_TOOLS") == "1"
     cancellation = None
     if os.environ.get("ALPHALAB_RESEARCH_CANCEL_TOOLS") == "1":
         try:
@@ -3690,7 +3905,7 @@ def main() -> None:
     component_study_enabled = os.environ.get("ALPHALAB_COMPONENT_STUDY_TOOLS") == "1"
     build_server(binary, catalog, runs, audit, baseline_enabled, history_enabled, read_tools_enabled,
                  cancellation, planning_enabled, grid_enabled, baseline_plan_enabled,
-                 component_study_enabled, order_audit_enabled).run(transport="stdio")
+                 component_study_enabled, order_audit_enabled, optimizer_enabled, depth_enabled).run(transport="stdio")
 
 
 if __name__ == "__main__":

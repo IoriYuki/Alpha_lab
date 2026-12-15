@@ -289,20 +289,25 @@ def check_attempt_evidence(definition: Any, manifest: dict[str, Any]) -> None:
     if (not isinstance(workers, list) or len(workers) != 1
             or usage["method"] != "linux_rusage_thread_wait4"):
         raise ValueError("component resource evidence lacks a sole reaped worker")
-    worker = workers[0]
     role = "baseline" if definition.fixture == "component_baseline_v1" else "current"
-    if (worker["worker_sha256"] != plan["arms"][role]["worker_sha256"] or worker["sequence"] != 1
+    cpu_limit, wall_limit = CPU_LIMIT_US, WALL_LIMIT_NS
+    if "component_campaign" in definition.execution_admission:
+        binding = check_allocation(definition.execution_admission, definition.fixture)
+        cpu_limit, wall_limit = binding.allocated_cpu_us, binding.allocated_wall_ns
+    check_worker_limits(workers[0], plan["arms"][role]["worker_sha256"], error, cpu_limit, wall_limit)
+
+
+def check_worker_limits(worker: dict, pin: str, error: str | None,
+                        cpu_limit: int = CPU_LIMIT_US, wall_limit: int = WALL_LIMIT_NS) -> None:
+    """Check one supervised numerical process. Ledger work has a separate limit."""
+    if (worker["worker_sha256"] != pin or worker["sequence"] != 1
             or worker["state"] != "exited" or type(worker["exit_code"]) is not int):
         raise ValueError("component resource evidence does not bind the approved worker")
     user, system = worker["user_cpu_us"], worker["system_cpu_us"]
     cpu_us = user + system if user is not None and system is not None else None
     wall_ns = worker["wall_ns"]
-    cpu_limit, wall_limit = CPU_LIMIT_US, WALL_LIMIT_NS
-    if "component_campaign" in definition.execution_admission:
-        binding = check_allocation(definition.execution_admission, definition.fixture)
-        cpu_limit, wall_limit = binding.allocated_cpu_us, binding.allocated_wall_ns
-    if succeeded and (worker["exit_code"] != 0 or cpu_us is None or cpu_us >= cpu_limit
-                      or wall_ns is None or wall_ns >= wall_limit):
+    if error not in LIMIT_ERRORS and (worker["exit_code"] != 0 or cpu_us is None or cpu_us >= cpu_limit
+                                      or wall_ns is None or wall_ns >= wall_limit):
         raise ValueError("component success lacks worker measurements under the approved limits")
     if ((error == "component_cpu_limit" and (cpu_us is None or cpu_us < cpu_limit))
             or (error == "component_wall_limit" and (wall_ns is None or wall_ns < wall_limit))):

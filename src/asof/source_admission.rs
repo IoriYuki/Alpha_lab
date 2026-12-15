@@ -23,7 +23,7 @@ fn evidence(bytes: &str, digest: &str) -> Result<Value> {
     serde_json::from_str(bytes).context("invalid fixed evidence")
 }
 
-fn rights_reason(
+pub(super) fn rights_reason(
     rights: &Value,
     slot: &str,
     source: &Value,

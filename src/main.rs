@@ -21,11 +21,38 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Read the signed-in host's Codex weekly window without starting a model turn.
+    CodexUsage,
     /// Check one synthetic research draft from stdin; never opens a state database.
     ResearchEvaluate,
     /// Count all frozen synthetic order intents across a reference and two quote interventions.
     ResearchOrderAudit {
         /// Inspect the pinned order protocol without running a numerical worker.
+        #[arg(long)]
+        plan_only: bool,
+    },
+    /// Inspect the frozen Qlib sizing protocol, or simulate exactly one synthetic rebalance.
+    ResearchPortfolioOptimize {
+        #[arg(
+            long,
+            required_unless_present = "plan_only",
+            conflicts_with = "plan_only"
+        )]
+        case: Option<String>,
+        /// Also size a hypothetical cash-only account at synthetic reference marks.
+        #[arg(long, requires = "case", conflicts_with = "plan_only")]
+        capital_minor: Option<u64>,
+        #[arg(long)]
+        plan_only: bool,
+    },
+    /// Simulate one synthetic cash entry against two levels of frozen liquidity.
+    ResearchPortfolioDepth {
+        #[arg(long, required_unless_present = "plan_only", conflicts_with = "plan_only", value_parser = ["gmv", "mvo"])]
+        case: Option<String>,
+        #[arg(long, requires = "case")]
+        scenario: Option<String>,
+        #[arg(long, requires = "case")]
+        capital_minor: Option<u64>,
         #[arg(long)]
         plan_only: bool,
     },
@@ -57,6 +84,9 @@ enum Action {
         /// Optional synthetic calendar and sellability rules bound by the query digest.
         #[arg(long)]
         settlement: Option<PathBuf>,
+        /// Use pinned Qlib risk_analysis on the completed after-fee NAV path.
+        #[arg(long)]
+        qlib_risk: bool,
     },
     /// Reconcile a synthetic, fee-adjusted round trip against Qlib's position ledger.
     ResearchCostReplay {
@@ -198,6 +228,39 @@ fn stdin_json() -> Result<Value> {
 }
 fn execute(cli: Cli) -> Result<Option<Value>> {
     match cli.command {
+        Action::CodexUsage => {
+            return Ok(Some(alpha_lab::codex_usage::check(
+                &std::env::current_dir()?
+            )));
+        }
+        Action::ResearchPortfolioOptimize {
+            ref case,
+            capital_minor,
+            ..
+        } => {
+            if let (Some(id), Some(capital)) = (case.as_deref(), capital_minor) {
+                return Ok(Some(alpha_lab::asof::portfolio::optimizer::with_capital(
+                    id, capital,
+                )?));
+            }
+            return Ok(Some(alpha_lab::asof::portfolio::optimizer::evaluate(
+                case.as_deref(),
+            )?));
+        }
+        Action::ResearchPortfolioDepth {
+            ref case,
+            ref scenario,
+            capital_minor,
+            ..
+        } => {
+            return Ok(Some(
+                alpha_lab::asof::portfolio::optimizer::depth::evaluate(
+                    case.as_deref(),
+                    scenario.as_deref(),
+                    capital_minor,
+                )?,
+            ));
+        }
         Action::ResearchOrderAudit { plan_only } => {
             return Ok(Some(alpha_lab::order_audit::evaluate(plan_only)?));
         }
@@ -216,6 +279,7 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
             ref scores,
             ref quotes,
             ref settlement,
+            qlib_risk,
         } => {
             ensure!(roster.len() <= 8, "expected at most eight decision rosters");
             let query = stdin_bytes()?;
@@ -224,7 +288,12 @@ fn execute(cli: Cli) -> Result<Option<Value>> {
                 .map(|path| secure_read(path))
                 .collect::<Result<Vec<_>>>()?;
             let settlement_bytes = settlement.as_deref().map(secure_read).transpose()?;
-            return Ok(Some(alpha_lab::asof::portfolio::evaluate_with_settlement(
+            let evaluate = if qlib_risk {
+                alpha_lab::qlib_risk::evaluate
+            } else {
+                alpha_lab::asof::portfolio::evaluate_with_settlement
+            };
+            return Ok(Some(evaluate(
                 &query,
                 &rosters,
                 &secure_read(scores)?,

@@ -12,6 +12,7 @@ The research workspace links to `/research-runs`. Choose a question, a built-in 
 | `portfolio_study_baseline_v1` | Replay the fixed baseline scores on the synthetic holdout. |
 | `portfolio_study_candidate_v1` | Replay the baseline plus a fixed overlay on the same holdout with the same capital, lots and fees. |
 | `component_baseline_v1`, `component_current_v1` | Run the pinned RD-Agent/Qlib reference component or the AlphaLab Qlib route on the same six-row IC panel. Each arm has its own approval and attempt. |
+| `order_reference_v1`, `order_zero_capacity_v1`, `order_missing_ask_v1` | Freeze six order intentions per scenario and reconcile observed fills with Qlib Position. Each scenario requires one separate approval and allows one attempt. |
 
 The question records the purpose of the attempt. The named recipe determines the calculation. The definition binds the input bytes, compiled executable, dependency declaration, research question, policy, preflight and budget. Scientific admission remains blocked on missing evidence. Human economic judgment, live market research, independent validation and deployment belong to later stages.
 
@@ -298,6 +299,173 @@ review a definition for the new release.
 On first use of a **fresh research directory**, add `--research-cancel-owner synthetic-researcher` to the workspace command. This opts into the v2 ledger and issues a dedicated owner-bound file, `research-cancel-grant.json`. Existing v1 directories continue to use their original format. To resume cancellation on v2, configure the same owner and store. For a project MCP session, set `ALPHALAB_RESEARCH_CANCEL_TOOLS=1`, `SYNTHETIC_CANCEL_URL` and `SYNTHETIC_CANCEL_TOKEN` from the dedicated grant through the host environment.
 
 Use `cancel_run` with `run_id`, `definition_sha256` and `expected_attempt`. Use zero for a draft and the active approval number for a queued attempt. A matching repeat returns the original cancellation receipt. Queue cancellation releases the reserved work unit and preserves the approval and attempt manifest. A running worker or a previously finished run returns a conflict. A successful receipt records `execution_state=never_started`. Ordinary submit/read credentials and gateway credentials cannot issue this operation.
+
+## Ask the researcher for directions and select a calculation
+
+This workflow lives under `/v1/workspace` on the loopback Rust service with
+`--research-state`. Use the owner gateway credential and the server-supplied
+`X-Alpha-User-Id`. Keep the credential out of agent prompts, MCP and clients.
+The ordinary run grant can inspect its own numerical runs. It cannot select
+directions, read private text tasks or approve any step.
+
+| Owner request under `/v1/workspace` | Result |
+| --- | --- |
+| `POST /research/directions` with `{"focus":"排序与交易费用","budget_units":2,"idempotency_key":"example-1"}` | An unapproved `researcher` task with a frozen catalog and an owner history and budget snapshot. Replay the same request to recover it. |
+| `GET /tasks/{task_id}` | Check the exact task definition, status, verified output and artifact digest. |
+| `POST /tasks/{task_id}/approve` with `{"definition_sha256":"…"}` | Authorize one text task. Native text work requires explicit host opt-in with `--enable-execution` and a ChatGPT login. The default service returns 503 for this approval. |
+| `GET /research/directions/{researcher_id}` | Read the task, validated suggestions, current eligibility, linked run IDs and remaining selection units. A pending task has `directions: null`. A researcher may return an empty list. |
+| `POST /research/directions/{researcher_id}/select` with `{"artifact_sha256":"…","candidate_ids":["rank-signal","fixed-lot"]}` | Recheck the recipe identities, owner history and budget. Create all selected drafts atomically. A retry returns the same IDs. |
+| `GET /research/runs/{run_id}`, then `POST /research/runs/{run_id}/approve` with its `{"definition_sha256":"…"}` | Inspect and approve each one-unit run separately. Poll the same GET for the sealed attempt. |
+| `POST /research/directions/{researcher_id}/analysis` with `{"run_id":"…","manifest_sha256":"…"}` | Create a pending `quant` task from that selection's verified completed or blocked receipt. Inspect and approve it through the text task endpoints. |
+
+The default synthetic options are `rank-signal` (PIT rank IC), `fixed-lot`
+(portfolio replay with fees) and `weighted-difference` (fixed formula and IC).
+The researcher returns a JSON array encoded in the text result's `output`
+field. Each entry has a unique eligible `candidate_id`, a `reason`, a
+`mechanism` and a `falsifying_observation`. The last three fields are single
+lines of 1–100 characters. A malformed list returns HTTP 422. The host chooses
+all executable inputs from the registered recipes. Review the scientific fit
+of the hypothesis before approving an attempt.
+
+### Select and compare portfolio optimizers
+
+The owner can inspect three fixed choices before requesting an Agent. Use
+`GET /v1/workspace/research/directions/portfolio-optimization`. Each entry in
+`snapshot.catalog` includes the mechanism, a falsifying observation, `details`,
+history and the proposed fixture. This read creates no task, model request
+or run. Check `history_complete` and refresh eligibility before selecting.
+
+Use the same direction workflow above with a request such as
+
+```json
+{"topic":"portfolio_optimization","focus":"比较合成组合的扣费后持仓与换手","budget_units":2,"idempotency_key":"allocation-1"}
+```
+
+The available IDs are `minimum-variance`, `mean-variance` and `turnover-stress`.
+Only select options actually returned by the approved researcher. Bind
+`candidate_ids` to the exact `artifact_sha256`. Each approved run consumes
+one unit and permits one attempt. A later `analysis` task binds the full
+`optimizer_evidence`. A blocked attempt carries a reason and no usable
+portfolio, even when a complete simulated ledger is available.
+
+For a model-free path, `plan_research` accepts up to three candidates per
+request. Use `submit_research` and `get_run_status` with the existing grant and
+owner approvals. All [eight cases](PORTFOLIO_REPLAY.md#check-one-optimized-rebalance)
+use `optimizer_{case}_v1`, for example `optimizer_gmv_v1`. The optional
+cash preview is outside this frozen contract. The solver has a CPU limit of
+5 seconds and an elapsed limit of 15 seconds. The separate Qlib Position
+check retains its 20-second timeout. A failed worker is recorded once and
+does not release an allocation. Archived reads need no fresh solve.
+
+To compare approved attempts, use [`compare_factors`](RESEARCH_HISTORY.md)
+or `POST /v1/workspace/research/runs/compare` with the following shape.
+
+```json
+{"left":{"run_id":"<gmv-run-id>","attempt":1},"right":{"run_id":"<mvo-run-id>","attempt":1}}
+```
+
+The response under `synthetic_optimizer_comparison` gives the right side
+minus the left for cash, NAV, rebalance fees and gross rebalance notional.
+The fixed example produces −390, +10, −10 and −1,600 minor units respectively.
+The NAV difference reflects fees in this simulation. A missing allocation,
+same objective or mismatch of input, executable, environment or derived quotes
+suppresses the entire delta. None of this establishes future performance.
+[Review contract](RESEARCH_AUDIT.md) · [Synthetic evidence](evidence/portfolio-optimizer.synthetic.json)
+
+### Weekly usage check for direction tasks
+
+Run `target/release/alpha-lab codex-usage` to inspect a sanitized decision
+without opening a research database. Read `can_start` in the result. An
+unavailable reading leaves the percentage and reset time null.
+
+Immediately before dispatching either direction role, the Rust workspace
+starts a local Codex App Server and calls `account/rateLimits/read`. It
+identifies the 10,080-minute Codex window by duration in either position.
+The account's weekly usage must be below 20%, the reset must be in the
+future and the service must confirm ordinary usage. A denial, timeout,
+conflicting reading or missing window returns the task to
+`awaiting_approval` and releases its lease. A fresh approval is required.
+The host never retries a model turn, resets credits or substitutes paid API keys.
+
+The local login indicator alone cannot confirm that the service accepts the
+credential. On a correlated HTTP 401 the reader requests one official
+`account/read` with `refreshToken=true`. Only a successful fresh
+`account/rateLimits/read` can clear the check. Both calls share the original
+12-second deadline. The host discards raw RPC errors and account details.
+See the [Codex account processor](https://github.com/openai/codex/blob/rust-v0.172.0-alpha.2/codex-rs/app-server/src/request_processors/account_processor.rs#L1116-L1247).
+
+| Reason | Next step |
+| --- | --- |
+| `weekly_usage_login_missing` or `weekly_usage_sign_in_required` | Sign in to the intended ChatGPT account in a trusted host terminal and check the result again. |
+| `weekly_usage_forbidden` or `weekly_usage_throttled` | Check account access or wait for the service rate limit to clear. These errors do not trigger a login refresh. |
+| `weekly_usage_timeout` or `weekly_usage_unavailable` | Check the host CLI, connectivity and window shape. Keep execution disabled while unknown. |
+| `weekly_usage_limit` or `ordinary_usage_unconfirmed` | The observed account is over the configured boundary or the service cannot confirm ordinary use. Do not dispatch. |
+
+To protect an existing CLI profile, run this once in an interactive terminal
+on the same Cloud. Device login grants that host a Codex CLI session. Enter the
+short-lived code only on the official page shown by the CLI. Keep the profile
+private and use the same `CODEX_HOME` when starting the AlphaLab workspace.
+
+```sh
+bash integrations/reauthorize_codex.sh
+```
+
+The helper invokes the [official device login](https://github.com/openai/codex/blob/rust-v0.172.0-alpha.2/codex-rs/login/src/device_code_auth.rs#L99-L155)
+in a new private directory and runs the read-only check. It requires a TTY
+and leaves the default shell profile alone. For later checks or workspace
+launches, use the printed `export CODEX_HOME=...` in the intended terminal.
+Run `target/release/alpha-lab codex-usage` for subsequent reads. Keep
+credentials outside the checkout.
+
+This check covers the `synthetic_directions_v1` researcher and quant launches.
+It cannot reserve account capacity, predict the cost of one turn or meter
+this chat, independent CLI sessions or legacy text tasks. Keep native
+execution disabled when an absolute account-wide ceiling is required.
+
+### Select a registered order case
+
+Send this owner request to `POST /v1/workspace/research/directions`.
+
+```json
+{"topic":"order_constraints","focus":"区分流动性不足与缺报价","budget_units":2,"idempotency_key":"constraints-1"}
+```
+
+The topic is part of the owner's immutable request. Omitting it retains the
+original `general` catalog. For the order topic the researcher can suggest
+`order-reference`, `zero-capacity` and `missing-ask`. Use the approval and
+selection sequence above. The arithmetic is also available independently
+through `plan_research`, `submit_research` and `get_run_status` with the
+existing scoped MCP grant. Only an owner can approve a numerical run.
+
+Before approval, `definition.order_plan` in the MCP response identifies
+the six intentions, intervention, quote and query digests, and counting
+rules. The Rust definition preserves the original bytes and protocol.
+After approval, `result.case` reports all six rows, including unattempted
+orders. `ledger_proof` covers only the reconciled fills. The numerical
+engine is the pinned Qlib Position worker from the existing
+[order audit](PORTFOLIO_REPLAY.md#audit-the-denominator-of-the-synthetic-order-test).
+Missing quotes leave the order unknown. A zero capacity produces a rejection.
+Neither blocked path yields a fully known fill rate. A failed worker leaves
+no accepted result. Historical fill-only archives keep their original scope.
+For a selected case the quant context carries this receipt in `order_evidence`.
+An owner can also assign the sealed attempt to a [separate reviewer](RESEARCH_AUDIT.md)
+for a same-engine replay. The review leaves the original outcome and budget intact.
+
+The selection budget is 1–3 one-unit drafts. Creating drafts spends and
+reserves zero units. Each numerical approval rechecks the owner's allowance.
+Above the 64-run history limit, prior links remain readable and new proposals
+and selections are blocked. Text tasks cannot authorize a run, use tools
+or confer research validation or deployment permission.
+
+Run the following after a release build. The test isolates the text runner
+on a private PATH containing a deterministic substitute. The optional real
+Codex App Server reads the same portfolio manifest and checks the late-data
+block via MCP with a temporary profile and zero model turns.
+
+```sh
+ALPHALAB_DIRECTIONS_APP_SERVER=1 python3 -I -B tests/research_directions_http.py -v
+ALPHALAB_ORDER_APP_SERVER=1 python3 -I -B tests/test_durable_order_cases.py -v
+```
 
 ## Plan before submitting another run
 

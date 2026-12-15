@@ -220,7 +220,27 @@ impl Workspace {
             json!({"schema_version":1,"backend":"codex_exec","mode":"native_read_only","roles":ROLES.iter().map(|r|r.0).collect::<Vec<_>>(),"tasks":tasks,"execution_enabled":enabled,"total_tasks":all.len(),"next_before":next}),
         )
     }
+    pub(crate) fn task_by_key(&self, owner: &str, key: &str) -> Result<Option<Value>> {
+        let id: Option<String> = self
+            .db
+            .query_row(
+                "SELECT id FROM tasks WHERE owner=? AND idem=?",
+                (owner, key),
+                |row| row.get(0),
+            )
+            .optional()?;
+        id.map(|id| self.task(owner, &id)).transpose()
+    }
+
     pub fn create(&self, owner: &str, body: &Value) -> Result<Value> {
+        self.create_inner(owner, body, None)
+    }
+
+    pub(crate) fn create_direction_task(&self, owner: &str, body: &Value) -> Result<Value> {
+        self.create_inner(owner, body, Some("synthetic_directions_v1"))
+    }
+
+    fn create_inner(&self, owner: &str, body: &Value, workflow: Option<&str>) -> Result<Value> {
         ensure!(owner_valid(owner), "invalid_identity");
         let object = body.as_object().context("invalid_input")?;
         ensure!(
@@ -239,7 +259,11 @@ impl Workspace {
         let role = text_field(body, "role", 1, 30)?;
         ensure!(ROLES.iter().any(|r| r.0 == role), "invalid_role");
         let key = text_field(body, "idempotency_key", 1, 120)?;
-        let definition = json!({"role":role,"title":text_field(body,"title",1,120)?,"instructions":text_field(body,"instructions",1,4000)?,"context":text_field(body,"context",0,40000)?,"policy":policy_digest()});
+        let mut definition = json!({"role":role,"title":text_field(body,"title",1,120)?,"instructions":text_field(body,"instructions",1,4000)?,"context":text_field(body,"context",0,40000)?,"policy":policy_digest()});
+        // Only the server can put this marker into the approved definition.
+        if let Some(name) = workflow {
+            definition["workflow"] = json!(name);
+        }
         let sha = digest(&definition);
         self.tx(||{
             if let Some((ident,old))=self.db.query_row("SELECT id,digest FROM tasks WHERE owner=? AND idem=?",params![owner,key],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()? {
@@ -257,7 +281,7 @@ impl Workspace {
             let task=self.task(owner,ident)?;ensure!(task["definition_sha256"]==sha,"definition_conflict");
             if ["queued","running","succeeded"].contains(&task["status"].as_str().unwrap_or("")){return Ok(task);}
             ensure!(task["status"]=="awaiting_approval","state_conflict");
-            self.db.execute("UPDATE tasks SET status='queued',approval_expires=?,updated=? WHERE id=? AND owner=?",params![now()+300.,now(),ident,owner])?;
+            self.db.execute("UPDATE tasks SET status='queued',error=NULL,approval_expires=?,updated=? WHERE id=? AND owner=?",params![now()+300.,now(),ident,owner])?;
             self.event(ident,owner,"approved")?;self.task(owner,ident)
         })
     }
@@ -287,6 +311,35 @@ impl Workspace {
             let lease=id();self.db.execute("UPDATE tasks SET status='running',lease=?,updated=? WHERE id=? AND owner=?",params![lease,now(),ident,owner])?;
             task["status"]=json!("running");self.event(&ident,&owner,"started")?;
             Ok(Some((owner,lease,task)))
+        })
+    }
+    // A failed usage check consumes the approval, not a model call. Do not
+    // leave a queued task that could launch unattended after a quota reset.
+    fn dispatch_allowed(
+        &self,
+        owner: &str,
+        lease: &str,
+        ident: &str,
+        usage: &Value,
+    ) -> Result<bool> {
+        self.tx(|| {
+            let expires: f64 = self.db.query_row(
+                "SELECT approval_expires FROM tasks WHERE owner=? AND id=? AND status='running' AND lease=?",
+                params![owner,ident,lease], |row| row.get(0)
+            ).context("stale_lease")?;
+            let reason = if expires <= now() {
+                "approval_expired"
+            } else if usage["can_start"] == true {
+                return Ok(true);
+            } else {
+                usage["reason"].as_str().unwrap_or("weekly_usage_unavailable")
+            };
+            self.db.execute(
+                "UPDATE tasks SET status='awaiting_approval',error=?,approval_expires=NULL,lease=NULL,updated=? WHERE id=? AND owner=?",
+                params![reason,now(),ident,owner]
+            )?;
+            self.event(ident,owner,reason)?;
+            Ok(false)
         })
     }
     fn finish(&self, owner: &str, lease: &str, task: &Value, outcome: Result<Value>) -> Result<()> {
@@ -599,7 +652,18 @@ fn dispatch_scoped(
             return crate::research::evaluate(&payload);
         }
         let state = Workspace::open(root, false)?;
+        if let Some(tail) = path.strip_prefix(research_service::directions::ENDPOINT) {
+            ensure!(gateway, "approval_not_granted");
+            return research
+                .as_mut()
+                .context("research_disabled")?
+                .directions(&state, owner, method, tail, body);
+        }
         if method == "GET" {
+            if let Some(id) = path.strip_prefix("/v1/workspace/tasks/") {
+                ensure!(valid_id(id) && body.is_empty(), "not_found");
+                return Ok(json!({"task":state.task(owner,id)?}));
+            }
             let before = if path == "/v1/workspace" {
                 None
             } else {
@@ -648,6 +712,7 @@ fn dispatch_scoped(
         Ok(v) => reply(
             if method == "POST"
                 && (path == "/v1/workspace/tasks"
+                    || path == research_service::directions::ENDPOINT
                     || path == research_service::ENDPOINT
                     || (run_path && path.ends_with("/reviews")))
             {
@@ -665,6 +730,8 @@ fn dispatch_scoped(
                 "idempotency_conflict"
                 | "definition_conflict"
                 | "manifest_conflict"
+                | "direction_unavailable"
+                | "history_scan_limit"
                 | "state_conflict"
                 | "campaign_predecessor_incomplete"
                 | "campaign_usage_unavailable"
@@ -673,6 +740,7 @@ fn dispatch_scoped(
                 | "archived_evidence_unavailable"
                 | "version_conflict" => 409,
                 "invalid_input" | "invalid_role" | "unsupported_recipe" => 400,
+                "invalid_agent_output" => 422,
                 "execution_disabled" => 503,
                 "task_limit"
                 | "run_budget_exhausted"
@@ -834,6 +902,16 @@ pub fn serve_with_evidence_readers(
             let db = Workspace::open(&worker_root, false)?;
             if let Some((owner, lease, task)) = db.claim()? {
                 let ident = task["id"].as_str().context("invalid_task")?;
+                if task["workflow"] == "synthetic_directions_v1"
+                    && !db.dispatch_allowed(
+                        &owner,
+                        &lease,
+                        ident,
+                        &crate::codex_usage::check(&cwd),
+                    )?
+                {
+                    continue;
+                }
                 let outcome = crate::workspace_runner::execute(
                     &cwd,
                     &worker_root.join("artifacts").join(ident),

@@ -1,4 +1,4 @@
-# Qlib `calc_ic` source provenance
+# Qlib statistical function provenance
 
 Recorded: 2026-12-09. Scope: a fixed statistical function and synthetic engineering
 fixtures, not a Qlib backtest, factor-discovery run, or research-validation decision.
@@ -80,3 +80,51 @@ These values were derived independently using centered sums and untied ranks; th
 not use Qlib as their oracle. Six synthetic observations do not demonstrate alpha,
 statistical significance, investability, or superiority over any baseline. They supply
 no net-return, drawdown, capacity, cost-model, or deployment evidence.
+
+## Portfolio risk analysis
+
+Added 2026-12-15 at the same Qlib commit and MIT license as `calc_ic`.
+The complete [upstream evaluate.py](https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/evaluate.py#L26-L93)
+is retained verbatim in [qlib/contrib/evaluate.py](qlib/contrib/evaluate.py).
+
+| Artifact | Verified digest |
+| --- | --- |
+| Git blob SHA-1 | `d315622fcc67f8cee8c9f957c298285c16e22f6c` |
+| Complete file SHA-256 | `f4440ebaab095d7f239f5ea53fc8d9f686a304262a10223afb07d93b9d1da636` |
+| `risk_analysis`, lines 26–93 joined with LF and no trailing LF, SHA-256 | `858ff3db9498c8fd70e40f720525267374432ae8cde2af90da4595032e1ee909` |
+
+The [Rust wrapper](../../src/qlib_risk.rs) checks both SHA-256 values before
+starting a single supervised worker. It includes the complete MIT notice and
+executes just the unchanged function with `N=1`, `freq=None`, `mode="product"`.
+This branch needs no provider, exchange, calendar, or network. The
+[adapter](../../workers/qlib_risk/adapter.py) uses the existing pinned NumPy
+and pandas dependencies. The extra process has a 5-second CPU limit and a
+15-second wall limit. Only two to nine after-fee intervals are accepted.
+The [replay contract](../../docs/PORTFOLIO_REPLAY.md#optional-qlib-risk-analysis)
+explains drawdown anchoring and the exclusion of annualized and holdout results.
+
+## Portfolio optimization
+
+On 2026-12-15 the following files were verified against Microsoft Qlib
+`8a165037314818e6d6b93dc165841e5582063a74`. Both complete files are retained
+under `qlib/contrib/strategy/optimizer/` with the existing [MIT notice](LICENSE).
+
+| Upstream file | Git blob SHA-1 | File SHA-256 |
+| --- | --- | --- |
+| [base.py](https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/strategy/optimizer/base.py) | `715fd498140ff975424355188804f3c7147b41d9` | `c299274d1343c3551306a71e1269ae2ee9c958f44d91c318262fe8dc35baa26c` |
+| [optimizer.py](https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/strategy/optimizer/optimizer.py) | `a5fb7631275b3badb95626f6815d30a71d999d4d` | `283cb365211731a7a92487b80a0938c5229926dac6034033838fb0759c81edb5` |
+
+The [wrapper](../../src/asof/portfolio/optimizer.rs) checks the file hashes,
+inlines the base module at its single relative import, prepends the license
+and appends a [fixed adapter](../../workers/qlib_optimizer/adapter.py).
+The worker uses Python 3.12.14 and the [existing pins](../../workers/qlib_ic/requirements.txt).
+Qlib sends bounds and constraints to SciPy, which [chooses SLSQP](https://github.com/scipy/scipy/blob/v1.17.0/scipy/optimize/_minimize.py#L599-L602).
+Its [turnover constraint and warning path](https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/contrib/strategy/optimizer/optimizer.py#L220-L265)
+use the full L1 change and can return the last iterate after an unsuccessful
+solve. Any warning invalidates the proposal. No retry removes a limit.
+
+One solve uses at most five CPU seconds and fifteen wall seconds under the
+existing supervisor. Position reconciliation runs separately. Planning
+starts neither worker. The [analytic test](../../tests/test_qlib_optimizer.py)
+solves the equality-constrained diagonal problem independently and verifies
+the bounds are slack. [Execution and limitations](../../docs/PORTFOLIO_REPLAY.md#check-one-optimized-rebalance)

@@ -52,7 +52,7 @@ fn hashes(body: &Value) -> Result<(&str, &str)> {
     ensure!(hex(definition, 64) && hex(manifest, 64), "invalid_input");
     Ok((definition, manifest))
 }
-fn document(raw: &str, sha: &str) -> Result<Value> {
+pub(crate) fn document(raw: &str, sha: &str) -> Result<Value> {
     ensure!(
         raw.len() <= MAX_DOCUMENT && hex(sha, 64) && policy::hash(raw.as_bytes()) == sha,
         "integrity_failed"
@@ -125,10 +125,11 @@ fn source(runs: &Connection, author: &str, id: &str, attempt: u64) -> Result<Val
     let fixture = receipt["definition"]["fixture"]
         .as_str()
         .context("integrity_failed")?;
-    // Ownership is checked above. This audit policy releases originals only for
-    // its existing factor/replay recipes, not a shared-ledger component run.
+    // Keep the author gate separate from planning. Single portfolio cases
+    // additionally require the exact embedded originals checked below.
     ensure!(
-        crate::research_fixtures::FIXTURES.contains(&fixture),
+        crate::research_fixtures::FIXTURES.contains(&fixture)
+            || crate::research_fixtures::is_single_portfolio_case(fixture),
         "evidence_release_denied"
     );
     let selected = receipt["attempts"]

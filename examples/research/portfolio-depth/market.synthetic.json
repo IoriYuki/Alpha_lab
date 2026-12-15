@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_level_2",
+  "source_id": "SYNTHETIC_DEPTH_LAB",
+  "venue": "AL",
+  "price_unit": "minor",
+  "size_unit": "round_lots",
+  "lot_size": 10,
+  "as_of_utc_s": 410,
+  "rows": [
+    {
+      "instrument": "SYNTHETIC_A",
+      "quote": {
+        "ask_exchange": "AL",
+        "ask": 100,
+        "ask_size": 2,
+        "bid_exchange": "AL",
+        "bid": 99,
+        "bid_size": 3
+      },
+      "published_at_utc_s": 410,
+      "received_at_utc_s": 410,
+      "second_ask": {
+        "price_minor": 101,
+        "lots": 4,
+        "published_at_utc_s": 410,
+        "received_at_utc_s": 410
+      }
+    },
+    {
+      "instrument": "SYNTHETIC_B",
+      "quote": {
+        "ask_exchange": "AL",
+        "ask": 50,
+        "ask_size": 4,
+        "bid_exchange": "AL",
+        "bid": 49,
+        "bid_size": 3
+      },
+      "published_at_utc_s": 410,
+      "received_at_utc_s": 410,
+      "second_ask": {
+        "price_minor": 51,
+        "lots": 5,
+        "published_at_utc_s": 410,
+        "received_at_utc_s": 410
+      }
+    },
+    {
+      "instrument": "SYNTHETIC_C",
+      "quote": {
+        "ask_exchange": "AL",
+        "ask": 60,
+        "ask_size": 2,
+        "bid_exchange": "AL",
+        "bid": 59,
+        "bid_size": 3
+      },
+      "published_at_utc_s": 410,
+      "received_at_utc_s": 410,
+      "second_ask": {
+        "price_minor": 61,
+        "lots": 5,
+        "published_at_utc_s": 410,
+        "received_at_utc_s": 410
+      }
+    }
+  ]
+}

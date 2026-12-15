@@ -8,7 +8,11 @@ use std::{collections::BTreeSet, fs::File, io::Read, sync::OnceLock};
 
 pub const VERIFIER_VERSION: &str = "research-audit-metrics-v2";
 pub(crate) fn version_for(definition: &Value) -> &'static str {
-    if definition["fixture"] == "weighted_difference_v1"
+    if is_optimizer(definition) {
+        "research-audit-metrics-v4"
+    } else if is_order(definition) {
+        "research-audit-metrics-v3"
+    } else if definition["fixture"] == "weighted_difference_v1"
         || definition["fixture"]
             .as_str()
             .and_then(weighted::grid)
@@ -18,6 +22,18 @@ pub(crate) fn version_for(definition: &Value) -> &'static str {
     } else {
         "research-audit-metrics-v1"
     }
+}
+fn is_optimizer(definition: &Value) -> bool {
+    definition["fixture"]
+        .as_str()
+        .and_then(crate::asof::portfolio::optimizer::case_id)
+        .is_some()
+}
+fn is_order(definition: &Value) -> bool {
+    definition["fixture"]
+        .as_str()
+        .and_then(crate::order_audit::case_id)
+        .is_some()
 }
 const QLIB: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 const TOLERANCE: f64 = 1e-12;
@@ -1033,15 +1049,88 @@ fn executable_sha() -> Result<String> {
         .clone())
 }
 
+fn same_engine(definition: &Value, audit: &mut Audit) -> Result<bool> {
+    audit.method = "controlled_recomputation_same_engine";
+    if definition["code"]["manifest"]["executable"]["sha256"] != executable_sha()? {
+        audit.block("same_engine_identity","The archived executable differs from this verifier process. Same-implementation replay cannot be established; the archived run remains readable.");
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn verify_case(definition: &Value, result: &Value, audit: &mut Audit) -> Result<()> {
+    // execute compares the entire archived definition with the pinned recipe
+    // before it can launch the registered Qlib calculation. The author's
+    // reported fills, fees and failure reason never become replay inputs.
+    crate::research_fixtures::check_audit_inputs(definition)?;
+    if !same_engine(definition, audit)? {
+        return Ok(());
+    }
+    let expected = crate::research_fixtures::execute(definition)?;
+    if is_optimizer(definition) {
+        audit.check(
+            "same_engine_identity",
+            json!(true),
+            json!(true),
+            false,
+            "The executable and frozen optimizer definition match.",
+        );
+        for field in [
+            "reason",
+            "proposal",
+            "simulated_fills",
+            "failure",
+            "ledger",
+            "post_fee",
+            "result",
+        ] {
+            audit.check(field, expected[field].clone(), result[field].clone(), !expected[field].is_null(),
+                "Compared with a fresh Qlib replay. A blocked simulation supplies no usable allocation.");
+        }
+        audit.check(
+            "optimizer_receipt_sha256",
+            json!(policy::digest(&expected)),
+            json!(policy::digest(result)),
+            false,
+            "Check the entire proposal, clocks, fees, marks, limits, result and permission flags.",
+        );
+        return Ok(());
+    }
+    audit.check(
+        "same_engine_identity",
+        json!(true),
+        json!(true),
+        false,
+        "The executable and full archived definition match the fixed order recipe.",
+    );
+    for field in [
+        "orders",
+        "status_counts",
+        "ledger_proof",
+        "confirmed_fill_fraction",
+        "fully_known_fill_rate",
+    ] {
+        let value = &expected["case"][field];
+        audit.check(
+            field,
+            value.clone(),
+            result["case"][field].clone(),
+            !value.is_null(),
+            "Compared against the fixed Qlib replay. An unknown rate remains unavailable.",
+        );
+    }
+    audit.check("order_receipt_sha256", json!(policy::digest(&expected)), json!(policy::digest(result)), false,
+        "The complete receipt includes the scenario, intervention, status, intent digest and evidence boundaries.");
+    Ok(())
+}
+
 fn verify_portfolio(
     definition: &Value,
     sources: &[Source],
     result: &Value,
     audit: &mut Audit,
 ) -> Result<()> {
-    audit.method = "controlled_recomputation_same_engine";
-    if definition["code"]["manifest"]["executable"]["sha256"] != executable_sha()? {
-        audit.block("same_engine_identity","The archived executable differs from this verifier process. Same-implementation replay cannot be established; the archived run remains readable.");
+    if !same_engine(definition, audit)? {
         return Ok(());
     }
     let rosters = sources[1..4]
@@ -1135,6 +1224,19 @@ pub fn verify(definition: &Value, result: &Value) -> Result<Value> {
         audit.block("no_completed_calculation","There is no completed calculator receipt to verify; failed/interrupted/missing output is not a metric match.");
         return Ok(audit.finish(definition, result));
     }
+    if is_order(definition) || is_optimizer(definition) {
+        if verify_case(definition, result, &mut audit).is_err() {
+            audit.block(
+                if is_optimizer(definition) {
+                    "optimizer_verification_unavailable"
+                } else {
+                    "order_verification_unavailable"
+                },
+                "The archived recipe, originals or controlled replay could not be verified.",
+            );
+        }
+        return Ok(audit.finish(definition, result));
+    }
     let sources = match frozen_sources(definition) {
         Ok(v) => v,
         Err(_) => {
@@ -1178,6 +1280,93 @@ pub fn verify(definition: &Value, result: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optimizer_review_rejects_relabelled_diagnostics_and_unbound_sources() {
+        let def = crate::research_fixtures::definition(
+            "Check post-fee limits",
+            "optimizer_tight_turnover_v1",
+            1,
+        )
+        .unwrap();
+        let mut result = crate::research_fixtures::execute(&def).unwrap();
+        assert_eq!(result["reason"], "executed_turnover");
+        assert!(result["result"].is_null());
+        let verified = verify(&def, &result).unwrap();
+        assert_eq!(verified["verdict"], "matched");
+        assert_eq!(verified["verifier_version"], "research-audit-metrics-v4");
+        assert_eq!(verified["method"], "controlled_recomputation_same_engine");
+        assert!(!verified["verified_metrics"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("result")));
+        result["result"] = result["post_fee"].clone();
+        result["reason"] = Value::Null;
+        result["status"] = json!("computed");
+        result["order_submission_permitted"] = json!(true);
+        let forged = verify(&def, &result).unwrap();
+        assert_eq!(forged["verdict"], "mismatch");
+        for field in ["reason", "result", "optimizer_receipt_sha256"] {
+            assert!(forged["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == field && r["status"] == "mismatch"));
+        }
+        for pointer in [
+            "/inputs/documents/7/content",
+            "/code/manifest/executable/sha256",
+            "/recipe/manifest/transformation/scenario/id",
+        ] {
+            let mut changed = def.clone();
+            *changed.pointer_mut(pointer).unwrap() = json!("changed");
+            let (review, usage) =
+                crate::attempt_usage::measure(|| verify(&changed, &result).unwrap());
+            assert_eq!(review["verdict"], "blocked");
+            assert_eq!(usage["subprocesses"], json!([]));
+        }
+    }
+
+    #[test]
+    fn order_review_distinguishes_missing_quotes_rejections_and_incomplete_evidence() {
+        let def =
+            crate::research_fixtures::definition("Frozen order review", "order_missing_ask_v1", 1)
+                .unwrap();
+        let result = crate::research_fixtures::execute(&def).unwrap();
+        let verified = verify(&def, &result).unwrap();
+        assert_eq!(verified["verdict"], "matched");
+        assert_eq!(verified["method"], "controlled_recomputation_same_engine");
+        assert_eq!(verified["verifier_version"], "research-audit-metrics-v3");
+        assert!(!verified["verified_metrics"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("fully_known_fill_rate")));
+        let mut forged = result.clone();
+        forged["case"]["orders"][3]["status"] = json!("rejected");
+        forged["case"]["ledger_proof"]["fill_count"] = json!(4);
+        forged["case"]["fully_known_fill_rate"] = json!({"numerator":3,"denominator":3});
+        let mismatch = verify(&def, &forged).unwrap();
+        assert_eq!(mismatch["verdict"], "mismatch");
+        for key in [
+            "orders",
+            "ledger_proof",
+            "fully_known_fill_rate",
+            "order_receipt_sha256",
+        ] {
+            assert!(mismatch["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|check| check["id"] == key && check["status"] == "mismatch"));
+        }
+        let mut bad = def.clone();
+        bad["inputs"]["documents"][7]["content"] = json!("{}");
+        assert_eq!(verify(&bad, &result).unwrap()["verdict"], "blocked");
+        bad = def.clone();
+        bad["code"]["manifest"]["executable"]["sha256"] = json!("f".repeat(64));
+        assert_eq!(verify(&bad, &result).unwrap()["verdict"], "blocked");
+        assert_eq!(verify(&def, &Value::Null).unwrap()["verdict"], "blocked");
+    }
+
     #[test]
     fn weighted_oracle_starts_from_raw_operands_and_detects_forged_receipt() {
         let (definition, result) = example("weighted_difference_v1");

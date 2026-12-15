@@ -1,4 +1,4 @@
-//! Execute only in-binary, fixed Qlib programs using bounded stdin/stdout and a timeout.
+//! Execute only in-binary, fixed programs using bounded stdin/stdout and a timeout.
 use crate::attempt_usage;
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
@@ -42,7 +42,7 @@ struct ComponentBudgets {
     poll: Duration,
 }
 
-/// A direct, Linux-supervised path only for the two fixed numeric components.
+/// A direct, Linux-supervised path for fixed numeric components.
 /// The trusted programs do not spawn descendants or change their signal/limit
 /// settings. This is not an arbitrary-code sandbox or a process-tree CPU quota.
 pub(crate) fn run_component(worker: &str, input: &[u8]) -> Result<Value> {
@@ -84,6 +84,32 @@ fn run_component_with_budgets(
     input: &[u8],
     budgets: ComponentBudgets,
 ) -> Result<Value> {
+    supervised("python3".as_ref(), worker, input, budgets)
+}
+
+/// Only the opt-in depth replay needs a separate, operator-installed environment.
+/// Its executable is fixed relative to this binary, never selected by a tool argument.
+pub(crate) fn run_market_depth(worker: &str, input: &[u8]) -> Result<Value> {
+    let python = env::current_exe()?.with_file_name("market-depth/bin/python");
+    ensure!(python.is_file(), "market-depth environment unavailable");
+    supervised(
+        &python,
+        worker,
+        input,
+        ComponentBudgets {
+            cpu: Duration::from_secs(COMPONENT_CPU_SECONDS),
+            wall: Duration::from_secs(COMPONENT_WALL_SECONDS),
+            poll: Duration::from_millis(2),
+        },
+    )
+}
+
+fn supervised(
+    python: &std::path::Path,
+    worker: &str,
+    input: &[u8],
+    budgets: ComponentBudgets,
+) -> Result<Value> {
     use std::os::unix::process::CommandExt;
     if input.len() > MAX_INPUT_BYTES {
         attempt_usage::not_started(worker, "input_too_large");
@@ -99,7 +125,7 @@ fn run_component_with_budgets(
     let wall_seconds = budgets.wall.as_secs() + u64::from(budgets.wall.subsec_nanos() != 0);
     ensure!(cpu_seconds > 0 && wall_seconds > 0 && wall_seconds <= u32::MAX as u64);
     let parent = unsafe { libc::getpid() };
-    let mut command = Command::new("python3");
+    let mut command = Command::new(python);
     command
         .args(["-I", "-B", "-c", worker])
         .current_dir("/")

@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_portfolio_optimization",
+  "policy_version": "qlib-one-lot-v1",
+  "source_sha256": {
+    "query": "5b64d4846384d8f2129b13bc6460babe7e674edb4cf4ba92c3b110a486293389",
+    "roster1": "01b12534ad29107ef24d47105baf40ab9a1f4ce29f7d7e8ce36ec1e2fbd8c9a4",
+    "roster2": "690b0dbc3cb299365dd9f1a535fc676df3bc02c210086cf34aaac1cd5b0184de",
+    "roster3": "7cf1bf9ecb5aecb003e3ef0c7a9a74240f60b7096d4b429e8c1dc3f4c7b91cdf",
+    "quotes": "f6836604d86d273df79d621a60bf99a73796170e531e9fd01c90382fd5c376f6",
+    "scores": "5e9a09bf863502b778b3ec35ba97fa8c2768baaca293f3c8ff80caa5ab009422",
+    "settlement": "2035e93a8b7dabafc7f40c6462c9a75c01068f133795ce1ba7f30f15c98f8651"
+  },
+  "engine_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+  "instruments": [
+    "SYNTHETIC_A",
+    "SYNTHETIC_B",
+    "SYNTHETIC_C"
+  ],
+  "model": {
+    "available_at_utc_s": 360,
+    "covariance_diagonal": [
+      4,
+      3,
+      3
+    ],
+    "mvo_lambda": 0.5,
+    "scale_return": false,
+    "solver_tolerance": 1e-10
+  },
+  "reference_marks_minor": [
+    100,
+    50,
+    60
+  ],
+  "execution_a_bid_minor": 100,
+  "execution_b_mark_minor": 50,
+  "cases": [
+    {
+      "id": "gmv",
+      "method": "gmv",
+      "turnover_limit_bps": 9000,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 60,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 0
+    },
+    {
+      "id": "mvo",
+      "method": "mvo",
+      "turnover_limit_bps": 9000,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 60,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 0
+    },
+    {
+      "id": "tight_turnover",
+      "method": "gmv",
+      "turnover_limit_bps": 7500,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 60,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 0
+    },
+    {
+      "id": "tight_concentration",
+      "method": "gmv",
+      "turnover_limit_bps": 9000,
+      "name_limit_bps": 3675,
+      "c_ask_and_mark_minor": 73,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 0
+    },
+    {
+      "id": "fee_shortfall",
+      "method": "gmv",
+      "turnover_limit_bps": 9000,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 149,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 0
+    },
+    {
+      "id": "zero_capacity",
+      "method": "gmv",
+      "turnover_limit_bps": 9000,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 60,
+      "c_ask_lots": 0,
+      "c_ask_delay_s": 0
+    },
+    {
+      "id": "late_quote",
+      "method": "gmv",
+      "turnover_limit_bps": 9000,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 60,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 1
+    },
+    {
+      "id": "infeasible",
+      "method": "gmv",
+      "turnover_limit_bps": 2000,
+      "name_limit_bps": 5500,
+      "c_ask_and_mark_minor": 60,
+      "c_ask_lots": 1,
+      "c_ask_delay_s": 0
+    }
+  ]
+}

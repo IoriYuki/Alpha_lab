@@ -54,7 +54,7 @@ fn request(body: &[u8]) -> Result<(u64, Vec<Candidate>, bool)> {
                     .bytes()
                     .all(|byte| { byte.is_ascii_alphanumeric() || b"._:-".contains(&byte) })
                 && ids.insert(candidate.candidate_id.clone())
-                && research_fixtures::FIXTURES.contains(&candidate.fixture.as_str())
+                && research_fixtures::is_plannable(&candidate.fixture)
                 && statement(&candidate.mechanism)
                 && statement(&candidate.falsifying_observation),
             "invalid_input"
@@ -258,7 +258,7 @@ pub(crate) fn plan(db: &Connection, owner: &str, body: &[u8]) -> Result<Value> {
             .map_err(|_| anyhow::anyhow!("integrity_failed"))?;
         let definition = &run["definition"];
         let fixture = definition["fixture"].as_str().context("integrity_failed")?;
-        if !research_fixtures::FIXTURES.contains(&fixture) {
+        if !research_fixtures::is_plannable(fixture) {
             ensure!(
                 research_fixtures::is_registered(fixture),
                 "integrity_failed"

@@ -314,6 +314,12 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(point=point):
                 await self.check_rust_assignment("factor_grid_"+point+"_v1", "succeeded")
 
+    @unittest.skipUnless(os.environ.get("ALPHALAB_REAL_AUDIT_TEST") == "1", "run explicitly with the built Rust backend")
+    async def test_assigned_order_replays_keep_blocked_outcomes_and_unknown_rates(self):
+        for case in ("reference", "zero_capacity", "missing_ask"):
+            with self.subTest(case=case):
+                await self.check_rust_assignment(f"order_{case}_v1", "succeeded" if case == "reference" else "blocked")
+
     async def check_rust_assignment(self, fixture, expected):
         with rust_audit() as (port, token, audit_token, research):
             def owner_call(method, path, body=None):
@@ -321,6 +327,7 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
 
             runs = "/v1/workspace/research/runs"
             is_study = fixture.startswith("portfolio_study_")
+            is_order = fixture.startswith("order_")
             key = "stdio-audited"
             if is_study:
                 key += "." + ("baseline" if fixture == "portfolio_study_baseline_v1" else "candidate")
@@ -361,6 +368,11 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(docs[2]["content"], assignment["evidence"]["definition"]["inputs"]["documents"][2]["content"])
                 if fixture == "pit_ic_late_v1":
                     self.assertNotEqual(docs[2]["sha256"], docs[2]["embedded_source_sha256"])
+                elif is_order:
+                    self.assertEqual([doc["slot"] for doc in docs],
+                                     ["query", "roster1", "roster2", "roster3", "scores", "quotes", "settlement", "protocol"])
+                    self.assertEqual(len(json.loads(docs[7]["content"])["orders"]), 6)
+                    self.assertEqual(evidence.structuredContent["evidence"]["result"], run["result"])
                 elif is_study:
                     self.assertEqual([doc["slot"] for doc in docs],
                                      ["query","roster1","roster2","roster3","scores","quotes","plan","observations"])
@@ -381,13 +393,20 @@ class ResearchAuditMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(verified.isError, verified.content)
                 result = verified.structuredContent
                 self.assertEqual(result["status"], "reviewed")
-                self.assertEqual(result["verdict"], "blocked" if expected == "blocked" else "matched")
+                self.assertEqual(result["verdict"], "blocked" if expected == "blocked" and not is_order else "matched")
                 checks = {check["id"]: check["status"] for check in result["verification"]["metrics"]["checks"]}
                 metrics = result["verification"]["metrics"]
                 if fixture == "pit_ic_late_v1":
                     self.assertEqual(checks["late_evidence_status"], "matched")
                     self.assertEqual(checks["late_score_clock"], "blocked")
                     self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v1")
+                elif is_order:
+                    self.assertEqual(metrics["verifier_version"], "research-audit-metrics-v3")
+                    self.assertEqual(metrics["method"], "controlled_recomputation_same_engine")
+                    self.assertEqual(result["evidence"]["manifest"]["status"], expected)
+                    self.assertEqual("fully_known_fill_rate" in metrics["verified_metrics"], expected == "succeeded")
+                    for field in ("orders", "ledger_proof", "status_counts", "order_receipt_sha256"):
+                        self.assertEqual(checks[field], "matched")
                 elif is_study:
                     self.assertEqual(metrics["verifier_version"],"research-audit-metrics-v1")
                     self.assertEqual(metrics["method"],"controlled_recomputation_same_engine")

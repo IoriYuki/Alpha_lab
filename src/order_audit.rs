@@ -5,12 +5,54 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const PROTOCOL: &[u8] = include_bytes!("../examples/research/order-audit/protocol.synthetic.json");
+pub(crate) const PROTOCOL: &str =
+    include_str!("../examples/research/order-audit/protocol.synthetic.json");
 const PIN: &str = "2b92c774249e6ed289cd78b48146a6caab5702720885394af858e046e4efdc58";
-const CALENDAR: &[u8] = include_bytes!("../examples/research/portfolio/settlement.synthetic.json");
+pub(crate) const CALENDAR: &str =
+    include_str!("../examples/research/portfolio/settlement.synthetic.json");
 type Documents = BTreeMap<String, Vec<u8>>;
 
-fn sources(protocol: &Value) -> Result<Documents> {
+pub(crate) fn case_id(fixture: &str) -> Option<&'static str> {
+    match fixture {
+        "order_reference_v1" => Some("reference"),
+        "order_zero_capacity_v1" => Some("zero_capacity"),
+        "order_missing_ask_v1" => Some("missing_ask"),
+        _ => None,
+    }
+}
+
+fn protocol() -> Result<Value> {
+    ensure!(
+        policy::hash(PROTOCOL.as_bytes()) == PIN,
+        "frozen order protocol changed"
+    );
+    Ok(serde_json::from_str(PROTOCOL)?)
+}
+
+fn scenario<'a>(protocol: &'a Value, id: &str) -> Result<&'a Value> {
+    protocol["cases"]
+        .as_array()
+        .context("invalid protocol cases")?
+        .iter()
+        .find(|c| c["id"] == id)
+        .context("unknown order case")
+}
+
+/// Validate the intervention without starting a worker. Original bytes and
+/// the entire protocol are kept in the frozen definition for later review.
+pub(crate) fn plan(id: &str) -> Result<Value> {
+    let protocol = protocol()?;
+    let case = scenario(&protocol, id)?;
+    inputs(&sources(&protocol)?, case, &protocol)?;
+    Ok(
+        json!({"kind":"preregistered_order_case","version":1,"protocol_sha256":PIN,
+        "policy_version":protocol["policy_version"],"scenario":case,
+        "intent_count":protocol["orders"].as_array().context("invalid orders")?.len(),
+        "intents_sha256":policy::digest(&protocol["orders"])}),
+    )
+}
+
+pub(crate) fn sources(protocol: &Value) -> Result<Documents> {
     let manifest = research_fixtures::fixture_inputs("portfolio_v1")?;
     let mut originals = Documents::new();
     for entry in manifest["documents"]
@@ -33,10 +75,10 @@ fn sources(protocol: &Value) -> Result<Documents> {
         );
     }
     ensure!(
-        protocol["source_sha256"]["settlement"] == policy::hash(CALENDAR),
+        protocol["source_sha256"]["settlement"] == policy::hash(CALENDAR.as_bytes()),
         "calendar pin drift"
     );
-    originals.insert("settlement".into(), CALENDAR.to_vec());
+    originals.insert("settlement".into(), CALENDAR.as_bytes().to_vec());
     ensure!(
         originals.len() == 7
             && originals.len()
@@ -194,7 +236,7 @@ fn audit_case(
         rosters,
         &originals["scores"],
         &quotes,
-        Some(CALENDAR),
+        Some(CALENDAR.as_bytes()),
     );
     let (replay_status, trace, proof) = match result {
         Ok((receipt, trace, proof)) => {
@@ -257,12 +299,34 @@ fn audit_case(
     Ok(case_result)
 }
 
-pub fn evaluate(plan_only: bool) -> Result<Value> {
+/// Exactly one replay per approved run. A failed Qlib check is a worker
+/// failure, never a liquidity rejection or an observed zero-fill rate.
+pub(crate) fn execute_case(id: &str) -> Result<Value> {
+    let protocol = protocol()?;
+    let originals = sources(&protocol)?;
+    let rosters = ["roster1", "roster2", "roster3"].map(|slot| originals[slot].clone());
+    let case = audit_case(
+        &originals,
+        &rosters,
+        scenario(&protocol, id)?,
+        &protocol,
+        &mut Counts::default(),
+    )?;
     ensure!(
-        policy::hash(PROTOCOL) == PIN,
-        "frozen order protocol changed"
+        case["replay_status"] != "unassessed",
+        "order replay unverified"
     );
-    let protocol: Value = serde_json::from_slice(PROTOCOL)?;
+    Ok(
+        json!({"schema_version":1,"scope":"synthetic_preregistered_order_case",
+        "provenance":PROVENANCE,"protocol_sha256":PIN,"policy_version":protocol["policy_version"],
+        "intents_sha256":policy::digest(&protocol["orders"]),
+        "status":case["replay_status"],"case":case,"synthetic_only":true,
+        "real_market_validated":false,"research_validated":false,"deployment_permitted":false}),
+    )
+}
+
+pub fn evaluate(plan_only: bool) -> Result<Value> {
+    let protocol = protocol()?;
     let originals = sources(&protocol)?;
     let cases = protocol["cases"]
         .as_array()

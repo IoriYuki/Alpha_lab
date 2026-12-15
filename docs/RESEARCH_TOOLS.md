@@ -21,6 +21,13 @@ persisted rows through the Site API. [Catalog configuration and result types](FA
 | `research_pit_ic` | Query, decision-date roster, scores and total-return prices | Three observations, Pearson IC 0.9607689228305228 and Rank IC 1. [PIT contract](PIT_IC.md) |
 | `research_portfolio_replay` | Query, decision-date rosters in order, scores and quotes | Three decisions, terminal cash 2,070 minor units from 2,000, maximum drawdown 10.5% at the specified valuation times. [Portfolio contract](PORTFOLIO_REPLAY.md) |
 
+The portfolio tool also accepts `{"qlib_risk":true}` with the bundled inputs
+or alongside the original `input` object. A strict boolean opts into
+[Qlib after-fee risk statistics](PORTFOLIO_REPLAY.md#optional-qlib-risk-analysis).
+The default response and the two-tool inventory are unchanged. Test the
+complete local App Server → MCP → Rust → Qlib path with
+`python3 -I -B tests/codex_mcp_smoke.py --qlib-risk` without a model turn.
+
 ## Start a client
 
 From the checkout root on Linux, use Rust 1.85 or later, GNU timeout and Python 3.12.
@@ -195,3 +202,48 @@ to check the selected attempt, approval, result and each projected order or
 block against the originals. The returned fields include the original digests
 and mark unavailable counts as null. Cite the attempt number when a
 run has retries. [Archived order contract](RESEARCH_RUNS.md#read-the-orders-recorded-for-one-approved-portfolio-attempt)
+
+## Check a synthetic portfolio proposal
+
+Set `ALPHALAB_PORTFOLIO_OPTIMIZER_TOOLS=1` for the general project MCP
+server before starting the session. This adds `research_portfolio_optimize`
+to the default tools. It needs no catalog, grant or owner database. Isolated
+evidence roles retain their single read tool. No Lab model turn is needed.
+
+Pass `{"case":"gmv"}`, substituting any of the eight registered
+[case names](PORTFOLIO_REPLAY.md#check-one-optimized-rebalance). Only `gmv` and
+`mvo` accept an optional integer `capital_minor` for a separate
+[cash-only estimate](PORTFOLIO_REPLAY.md#cash-only-lot-estimates), for example
+`{"case":"gmv","capital_minor":10000}`. This value never changes the approved
+recipe. The tool accepts no path, price, constraint override or command.
+
+```bash
+target/release/alpha-lab research-portfolio-optimize --plan-only
+target/release/alpha-lab research-portfolio-optimize --case tight_turnover
+target/release/alpha-lab research-portfolio-optimize --case gmv --capital-minor 10000
+python3 -I -B tests/codex_mcp_smoke.py --optimizer
+```
+
+Only `computed` carries a non-null `result`. Report the `reason` of a
+`blocked` case even when the ledger verified every simulated fill. MCP checks
+the pinned protocol, sources, fixed ledger facts and runtime. For these
+interior solutions it checks objective stationarity and rederives lots and
+post-fee limits. A missing executable, solver error, unexpected numerical
+path or inconsistent receipt yields a tool error without a portfolio.
+These checks complement the independent analytic tests. They do not constitute
+an owner-approved attempt or a separate reviewer's research decision.
+
+When present, `capital_preview.status` is `estimated` or `blocked`. Only the
+former has an `estimate`. Its cash, fees, lot counts and NAV are separate
+from the rebalance. For durable work use [plan, submit, approve and compare](RESEARCH_RUNS.md#select-and-compare-portfolio-optimizers).
+That workflow stores the eight fixed cases only. Its comparison uses the two
+archived attempts and never invokes either allocator.
+
+## Check two levels of synthetic liquidity
+
+In a general MCP session, `ALPHALAB_PORTFOLIO_DEPTH_TOOLS=1` adds
+`research_portfolio_depth` independently of the optimizer tool. It accepts
+`{"case":"gmv","scenario":"reference","capital_minor":4810}`. The scenario
+and capital default to `reference` and 10,000. Check the outer status first.
+The initial cash estimate can succeed while the simulated entry is blocked.
+[Setup, six scenarios, limits and receipt fields](PORTFOLIO_DEPTH.md)

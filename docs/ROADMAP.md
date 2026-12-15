@@ -2,9 +2,17 @@
 
 The [phase-by-phase audit](audit/p0-a/plan.md) tracks delivery against the
 original P0-A through P2 plan and links each claim to its acceptance evidence.
-Researchers can now inspect the orders from one approved historical portfolio
-attempt. The next portfolio increment will preserve the preregistered order
-intentions and any partial execution for newly approved runs.
+Researchers can inspect historical fills and select [three fixed order
+scenarios](RESEARCH_RUNS.md#select-a-registered-order-case) through the
+direction workflow. Each new scenario freezes six intentions and preserves
+the execution evidence through the first blocking event.
+[Synthetic acceptance receipt](evidence/durable-order-cases.synthetic.json)
+
+A separately authorized reviewer can now [recompute an archived scenario](RESEARCH_AUDIT.md)
+with the same pinned Qlib engine. Blocked orders keep the original status.
+Next, verify how a researcher and a reviewer interpret that evidence under a
+measurable model budget. Real data, scientific validation and deployment retain
+their separate admission requirements.
 
 An earlier backend increment covered execution-before-claim cancellation, owner-scoped
 research planning, dataset and attempt reads, formula provenance, three fixed parameter
@@ -36,7 +44,8 @@ Implementation, testing, delivery, acceptance and adoption are separate mileston
 | P0-B factor catalog | Implemented using the existing Site schema and project MCP server | Three read-only queries passed [isolated D1 acceptance](evidence/factor-catalog.synthetic.json). Hosted catalogs still require explicit grants. |
 | P0-C recoverable research run | Implemented for nine factor/replay recipes and two IC component arms | The weighted factor and both arms of the fixed portfolio study use the approval, budget and recovery workflow. Each portfolio arm and each of the three factor-grid points has an independent one-unit approval and shares a frozen plan with its respective study. A partial factor grid retains all three rows. Both IC component arms retain their own approval and measured attempt on the common six-row panel. An [enrolled component campaign](RESEARCH_RUNS.md#share-a-resource-budget-across-component-rounds) shares five CPU seconds and fifteen elapsed seconds across up to three approved rounds per arm. Each new grant binds the earlier attempts and their measured resource use. [Grid receipt](evidence/durable-factor-grid.synthetic.json) [Run contract](RESEARCH_RUNS.md) |
 | P0-D audit and negative cases | Implemented for fixed synthetic attempts under a separate reviewer principal | [Audit methods and scope](RESEARCH_AUDIT.md). Broader factor similarity, economic judgment and independent out-of-sample research require additional evidence. |
-| Backtest accounting | Implemented single-round-trip and multi-period fixed-lot synthetic replay using Qlib Position | [Portfolio replay](PORTFOLIO_REPLAY.md) reconciles every fill, carries holdings across dated rosters and values the account at each rebalance. An opt-in synthetic trading calendar and dated rules check whole-position sellability. Portfolio optimization and market-data acceptance remain open. |
+| Backtest accounting | Implemented single-round-trip and multi-period fixed-lot synthetic replay using Qlib Position | [Portfolio replay](PORTFOLIO_REPLAY.md) reconciles every fill, carries holdings across dated rosters and values the account at each rebalance. An opt-in synthetic trading calendar and dated rules check whole-position sellability. Market-data acceptance remains open. |
+| Portfolio optimization | Qlib objectives, six rejection cases, approved runs, same-engine review, direction selection and archived comparison | [One-lot replay](PORTFOLIO_REPLAY.md#check-one-optimized-rebalance), [PyPortfolioOpt estimates](PORTFOLIO_REPLAY.md#cash-only-lot-estimates) and the optional [OpenBB and NautilusTrader depth experiment](PORTFOLIO_DEPTH.md) have distinct scopes. Next, bind the two-level protocol and runtime to owner-approved attempts before archiving it as a research recipe. |
 | Retail tradability | Partially implemented on synthetic fixtures | The optional replay calendar checks open sessions and sellable holdings at each trade and at liquidation. Fixed-lot, cash and fee checks also run locally. Real exchange rules, dated source rights, market impact and capacity still require evidence. [Calendar contract](PORTFOLIO_REPLAY.md) |
 | Evidence governance and marginal alpha | Implemented for a fixed synthetic overlay | [Paired portfolio experiment](RESEARCH_EXPERIMENTS.md) binds both arms to common observations, budget and costs. Attributed net P&L and observed drawdown are available. A sealed market holdout, uncertainty estimates and discovery-rate comparison remain open. |
 | Research proposals and scheduling | Implemented read-only next-action advice over the registered fixed recipes | A candidate supplies its mechanism and falsifier. The planner checks owner history, active attempts, input/code versions, known late data and budget. Execution requires the existing approval. Economic assessment, autonomous hypothesis generation and live scheduling are deferred. [Planning and runs](RESEARCH_RUNS.md) |

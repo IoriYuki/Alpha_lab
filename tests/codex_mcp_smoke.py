@@ -46,6 +46,10 @@ async def verify(profile, project, options):
             env[name] = os.environ[name]
     if baseline:
         env["ALPHALAB_BASELINE_TOOLS"] = "1"
+    if options.optimizer:
+        env["ALPHALAB_PORTFOLIO_OPTIMIZER_TOOLS"] = "1"
+    if options.depth:
+        env["ALPHALAB_PORTFOLIO_DEPTH_TOOLS"] = "1"
     if options.baseline_plan:
         env["ALPHALAB_BASELINE_PLAN_TOOLS"] = "1"
     if use_history:
@@ -135,6 +139,10 @@ async def verify(profile, project, options):
             expected |= {"compare_upstream_fixture"}
         if options.baseline_plan:
             expected.add("check_baseline_plan")
+        if options.optimizer:
+            expected.add("research_portfolio_optimize")
+        if options.depth:
+            expected.add("research_portfolio_depth")
         if options.evidence_read:
             role, evidence_id = options.evidence_read
             tool, argument = EVIDENCE_TOOLS[role]
@@ -178,6 +186,48 @@ async def verify(profile, project, options):
             print(json.dumps(summary))
             return
 
+        if options.depth:
+            outcomes = []
+            for case, scenario, capital, reason in (
+                ("gmv", "reference", 4810, None),
+                ("mvo", "reference", 6825, None),
+                ("gmv", "reference", 10000, "executed_turnover"),
+                ("gmv", "thin", 10000, "insufficient_liquidity"),
+                ("gmv", "price_limit", 10000, "price_limit"),
+                ("gmv", "reference", 4320, "insufficient_cash"),
+                ("gmv", "late_quote", 10000, "incomplete_panel"),
+                ("gmv", "missing_clock", 10000, "incomplete_panel"),
+                ("gmv", "expired", 10000, "use_outside_licensed_window"),
+            ):
+                args = {"case": case, "scenario": scenario, "capital_minor": capital}
+                receipt = await call("research_portfolio_depth", args)
+                assert receipt["request"] == args and receipt["reason"] == reason
+                assert (receipt["result"] is None) == (reason is not None)
+                assert not any(receipt[k] for k in ("research_validated", "deployment_permitted",
+                                                    "order_submission_permitted"))
+                outcomes.append(receipt)
+            print(json.dumps({"tools": sorted(expected), "depth": outcomes, "model_turns": 0}))
+            return
+
+        if options.optimizer:
+            outcomes = {}
+            for case in ("gmv", "mvo", "tight_turnover", "tight_concentration", "fee_shortfall",
+                         "zero_capacity", "late_quote", "infeasible"):
+                receipt = await call("research_portfolio_optimize", {"case": case})
+                assert receipt["case"]["id"] == case and receipt["ledger"]["status"] == "verified"
+                assert receipt["research_validated"] is False and receipt["deployment_permitted"] is False
+                assert receipt["order_submission_permitted"] is False
+                assert (receipt["result"] is not None) == (case in ("gmv", "mvo"))
+                outcomes[case] = receipt
+            sizing = {}
+            for case in ("gmv", "mvo"):
+                sized = await call("research_portfolio_optimize", {"case": case, "capital_minor": 10000})
+                preview = sized.pop("capital_preview")
+                assert preview["status"] == "estimated" and preview["execution_checked"] is False
+                assert preview["order_submission_permitted"] is False and sized == outcomes[case]
+                sizing[case] = preview
+            print(json.dumps({"tools": sorted(expected), "optimizer": outcomes, "sizing": sizing, "model_turns": 0}))
+            return
         if options.order_audit:
             binary_sha = hashlib.sha256(options.order_audit_binary.read_bytes()).hexdigest()
             receipt = await call("inspect_portfolio_orders", {})
@@ -387,6 +437,16 @@ async def verify(profile, project, options):
         assert calc["periods"][0]["rank_ic"] == 1
         result = receipts["research_portfolio_replay"]["result"]
         assert result["ending_cash_minor"] == 2070 and math.isclose(result["max_drawdown"], 0.105)
+        risk_summary = {}
+        if options.qlib_risk:
+            enhanced = await call("research_portfolio_replay", {"qlib_risk": True})
+            risk = enhanced.pop("qlib_risk")
+            assert enhanced == receipts["research_portfolio_replay"]
+            assert risk["status"] == "computed" and risk["synthetic_only"] is True
+            assert risk["research_validated"] is False and risk["deployment_permitted"] is False
+            assert risk["interval_count"] == 4 and risk["nav_minor"] == [2000, 1990, 1790, 1980, 2070]
+            assert math.isclose(risk["metrics"]["max_drawdown"], result["max_drawdown"], abs_tol=1e-12)
+            risk_summary = {"qlib_risk": risk, "model_turns": 0}
         if catalog_fixture:
             keyword, day = catalog_fixture
             search = await call("search_factors", {"keyword": keyword})
@@ -515,7 +575,7 @@ async def verify(profile, project, options):
                 "factor_sha256": exact["identity"]["factor_sha256"],
                 "data_version_sha256": exact["identity"]["data_version"]["sha256"],
             }
-        print(json.dumps({"tools": sorted(expected), **run_summary, **audit_summary, "pearson_ic": calc["periods"][0]["pearson_ic"],
+        print(json.dumps({"tools": sorted(expected), **run_summary, **audit_summary, **risk_summary, "pearson_ic": calc["periods"][0]["pearson_ic"],
                           "ending_cash_minor": result["ending_cash_minor"], "max_drawdown": result["max_drawdown"]}))
     finally:
         process.stdin.close()
@@ -536,6 +596,9 @@ def main():
     parser.add_argument("--audit-fixture", nargs=3, metavar=("REVIEW_ID","DEFINITION_SHA","MANIFEST_SHA"),
                         help="Review a preassigned local synthetic attempt through the dedicated reviewer grant")
     parser.add_argument("--baseline", action="store_true", help="Check the pinned offline GitHub component comparison")
+    parser.add_argument("--qlib-risk", action="store_true", help="Check the optional Qlib report on the bundled replay")
+    parser.add_argument("--optimizer", action="store_true", help="Check the fixed Qlib sizing cases without a model turn")
+    parser.add_argument("--depth", action="store_true", help="Check the optional offline two-level market environment")
     parser.add_argument("--history-fixture", nargs=4, metavar=("QUERY", "RUN_A", "RUN_B", "BLOCKED_RUN"),
                         help="Search pre-existing history and compare two matched-scope attempts and a blocked attempt")
     parser.add_argument("--study-pair", nargs=2, metavar=("BASELINE_RUN_ID","CANDIDATE_RUN_ID"),
@@ -564,6 +627,12 @@ def main():
     parser.add_argument("--evidence-read", nargs=2, metavar=("ROLE", "ID"),
                         help="Read archived evidence with the researcher run grant or reviewer review grant")
     args = parser.parse_args()
+    if args.depth and any(value for name, value in vars(args).items() if name not in ("depth", "recipe")):
+        parser.error("Run --depth in a separate credential-free session")
+    if args.optimizer and any(value for name, value in vars(args).items() if name not in ("optimizer", "recipe")):
+        parser.error("Run --optimizer in a separate credential-free session")
+    if args.qlib_risk and any(value for name, value in vars(args).items() if name not in ("qlib_risk", "recipe")):
+        parser.error("Use --qlib-risk on the standalone synthetic replay smoke check")
     if args.archived_orders:
         if any((args.order_audit, args.source_admission, args.baseline_plan, args.study_pair, args.factor_grid,
                 args.factor_grid_outcomes, args.component_study, args.component_campaign, args.catalog_fixture,

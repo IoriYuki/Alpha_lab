@@ -1,4 +1,6 @@
 //! Opt-in host for a separate, local synthetic research-run ledger.
+pub(crate) mod directions;
+
 use crate::{
     policy::{hash, id},
     research_audit_host::{AuditHost, AuditOptions, REVIEWS},

@@ -1,6 +1,7 @@
 //! Frozen, embedded synthetic recipes. This is not a scientific admission authority.
 use crate::{
-    asof, policy, research, research_component, research_portfolio_study,
+    asof::{self, portfolio::optimizer},
+    order_audit, policy, research, research_component, research_portfolio_study,
     research_weighted_difference, PROVENANCE,
 };
 use anyhow::{ensure, Context, Result};
@@ -22,11 +23,23 @@ pub(crate) const FIXTURES: [&str; 9] = [
 ];
 
 pub fn is_registered(fixture: &str) -> bool {
-    FIXTURES.contains(&fixture) || research_component::arm(fixture).is_some()
+    is_plannable(fixture) || research_component::arm(fixture).is_some()
+}
+
+pub(crate) fn is_plannable(fixture: &str) -> bool {
+    FIXTURES.contains(&fixture) || is_single_portfolio_case(fixture)
+}
+
+pub(crate) fn is_single_portfolio_case(fixture: &str) -> bool {
+    order_audit::case_id(fixture).is_some() || optimizer::case_id(fixture).is_some()
 }
 
 pub fn is_portfolio(fixture: &str) -> bool {
     fixture == "portfolio_v1" || research_portfolio_study::arm(fixture).is_some()
+}
+
+fn uses_position_ledger(fixture: &str) -> bool {
+    is_portfolio(fixture) || is_single_portfolio_case(fixture)
 }
 const QLIB_COMMIT: &str = "8a165037314818e6d6b93dc165841e5582063a74";
 const REQUIREMENTS: &str = include_str!("../workers/qlib_ic/requirements.txt");
@@ -131,6 +144,39 @@ fn recipe(fixture: &str) -> Result<Recipe> {
             ],
             transformation: Value::Null,
         },
+        name if is_single_portfolio_case(name) => {
+            let mut documents = recipe("portfolio_v1")?.documents;
+            documents.push(Document::new(
+                "settlement",
+                "examples/research/portfolio/settlement.synthetic.json",
+                order_audit::CALENDAR,
+            ));
+            if let Some(id) = optimizer::case_id(name) {
+                documents.push(Document::new(
+                    "protocol",
+                    "examples/research/portfolio-optimizer/protocol.synthetic.json",
+                    optimizer::PROTOCOL,
+                ));
+                Recipe {
+                    calculator: "asof::portfolio::optimizer::evaluate",
+                    documents,
+                    transformation: optimizer::transformation(id)?,
+                }
+            } else {
+                documents.push(Document::new(
+                    "protocol",
+                    "examples/research/order-audit/protocol.synthetic.json",
+                    order_audit::PROTOCOL,
+                ));
+                Recipe {
+                    calculator: "order_audit::execute_case",
+                    documents,
+                    transformation: order_audit::plan(
+                        order_audit::case_id(name).context("unknown order case")?,
+                    )?,
+                }
+            }
+        }
         "weighted_difference_v1" => Recipe {
             calculator: "research_weighted_difference::evaluate",
             documents: research_weighted_difference::DOCUMENTS
@@ -372,6 +418,16 @@ fn source_manifest(fixture: &str) -> Value {
                 "sha256":policy::hash(include_bytes!("../integrations/portfolio_study/compare.py"))}),
         ]);
     }
+    if is_single_portfolio_case(fixture) {
+        manifest.push(json!({"path":"src/order_audit.rs","sha256":policy::hash(include_bytes!("order_audit.rs"))}));
+    }
+    if optimizer::case_id(fixture).is_some() {
+        manifest.extend([
+            json!({"path":"src/asof/portfolio/optimizer.rs","sha256":policy::hash(include_bytes!("asof/portfolio/optimizer.rs"))}),
+            json!({"path":"src/asof/portfolio/settlement.rs","sha256":policy::hash(include_bytes!("asof/portfolio/settlement.rs"))}),
+            json!({"path":"src/research_component.rs","sha256":policy::hash(include_bytes!("research_component.rs"))}),
+        ]);
+    }
     if research_component::arm(fixture).is_some() {
         manifest.extend(
             research_component::source_pins()
@@ -407,7 +463,29 @@ fn environment(fixture: &str) -> Value {
             include_bytes!("../third_party/qlib/LICENSE"),
         ),
     ];
-    let worker_scope = if research_component::arm(fixture).is_some() {
+    let optimizer = optimizer::case_id(fixture).is_some();
+    let mut sources = files.to_vec();
+    if optimizer {
+        sources.extend([
+            (
+                "third_party/qlib/qlib/contrib/strategy/optimizer/base.py",
+                include_bytes!("../third_party/qlib/qlib/contrib/strategy/optimizer/base.py")
+                    .as_slice(),
+            ),
+            (
+                "third_party/qlib/qlib/contrib/strategy/optimizer/optimizer.py",
+                include_bytes!("../third_party/qlib/qlib/contrib/strategy/optimizer/optimizer.py")
+                    .as_slice(),
+            ),
+            (
+                "workers/qlib_optimizer/adapter.py",
+                include_bytes!("../workers/qlib_optimizer/adapter.py").as_slice(),
+            ),
+        ]);
+    }
+    let worker_scope = if optimizer {
+        "One fixed solver with the CPU and wall limits in the frozen recipe. Separate Qlib Position verification uses the existing 20-second timeout."
+    } else if research_component::arm(fixture).is_some() {
         "The trusted numerical worker uses host PATH, isolated Python and the CPU and wall limits frozen in the component plan. Host and orchestration resources are outside those limits."
     } else {
         "The fixed Python runner uses host PATH, isolated Python and a 20-second GNU timeout; it is not hostile-code isolation."
@@ -416,8 +494,8 @@ fn environment(fixture: &str) -> Value {
         "qlib_commit":if fixture=="component_baseline_v1" {research_component::BASELINE_COMMIT}else{QLIB_COMMIT}, "requirements_sha256":policy::hash(REQUIREMENTS.as_bytes()),
         "requirements_text":REQUIREMENTS, "declared_versions":runtime_versions(),
         "version_evidence_at_definition":"declared_only_no_worker_started",
-        "execution_version_policy":if is_portfolio(fixture) {"not_reported_by_existing_ledger_worker"} else {"require_exact_actual_ic_worker_versions_if_invoked"},
-        "worker_sources":files.into_iter().map(|(path, bytes)| json!({"path":path,"sha256":policy::hash(bytes)})).collect::<Vec<_>>(),
+        "execution_version_policy":if optimizer {"exact_optimizer_if_invoked_ledger_versions_unreported"} else if uses_position_ledger(fixture) {"not_reported_by_existing_ledger_worker"} else {"require_exact_actual_ic_worker_versions_if_invoked"},
+        "worker_sources":sources.into_iter().map(|(path, bytes)| json!({"path":path,"sha256":policy::hash(bytes)})).collect::<Vec<_>>(),
         "limitations":["Dependency source/binary content and host image are not attested.",
             "The existing portfolio ledger worker reports no runtime versions; its dependencies remain declared only.",
             worker_scope]});
@@ -442,7 +520,8 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
     ensure!(
         (research_portfolio_study::arm(fixture).is_none()
             && research_weighted_difference::grid_member(fixture).is_none()
-            && research_component::arm(fixture).is_none())
+            && research_component::arm(fixture).is_none()
+            && !is_single_portfolio_case(fixture))
             || budget_units == 1,
         "fixed study arm permits exactly one invocation unit"
     );
@@ -468,7 +547,9 @@ pub fn definition(question: &str, fixture: &str, budget_units: u64) -> Result<Va
     request["candidate"] = json!({"id":fixture,"hypothesis":question});
     request["profile"]["market"] = json!("OTHER");
     request["profile"]["universe"] = json!("EMBEDDED_SYNTHETIC_FIXTURE_ONLY");
-    request["profile"]["strategy"] = json!(if is_portfolio(fixture) {
+    request["profile"]["strategy"] = json!(if is_portfolio(fixture)
+        || optimizer::case_id(fixture).is_some()
+    {
         "portfolio_long_only"
     } else {
         "factor_long_only"
@@ -611,6 +692,10 @@ pub fn execute(frozen: &Value) -> Result<Value> {
         } else {
             research_component::evaluate(arm)?
         }
+    } else if let Some(id) = order_audit::case_id(fixture) {
+        order_audit::execute_case(id)?
+    } else if let Some(id) = optimizer::case_id(fixture) {
+        optimizer::evaluate(Some(id))?
     } else if let Some(arm) = research_portfolio_study::arm(fixture) {
         research_portfolio_study::evaluate(arm)?
     } else if let Some(member) = research_weighted_difference::grid(fixture) {
@@ -639,7 +724,7 @@ pub fn execute(frozen: &Value) -> Result<Value> {
                 && receipt["engine_commit"] == current["environment"]["qlib_commit"],
             "component runtime or source pin drift"
         );
-    } else if receipt["status"] == "computed" && !is_portfolio(fixture) {
+    } else if receipt["status"] == "computed" && !uses_position_ledger(fixture) {
         let versions = &receipt["calculation"]["runtime"];
         ensure!(
             *versions == current["environment"]["declared_versions"],

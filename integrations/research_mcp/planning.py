@@ -39,7 +39,11 @@ CandidateId = Annotated[str, Strict(), Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")
 Declaration = Annotated[str, Strict(), Field(min_length=1, max_length=500)]
 Fixture = Literal["pit_ic_v1", "portfolio_v1", "pit_ic_late_v1", "weighted_difference_v1",
                   "portfolio_study_baseline_v1", "portfolio_study_candidate_v1",
-                  "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1"]
+                  "factor_grid_11_v1", "factor_grid_22_v1", "factor_grid_12_v1",
+                  "order_reference_v1", "order_zero_capacity_v1", "order_missing_ask_v1",
+                  "optimizer_gmv_v1", "optimizer_mvo_v1", "optimizer_tight_turnover_v1",
+                  "optimizer_tight_concentration_v1", "optimizer_fee_shortfall_v1",
+                  "optimizer_zero_capacity_v1", "optimizer_late_quote_v1", "optimizer_infeasible_v1"]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 RunId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 AttemptNumber = Annotated[int, Field(ge=1, le=30)]

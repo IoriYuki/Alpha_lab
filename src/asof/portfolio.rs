@@ -1,4 +1,5 @@
 //! Synthetic, fixed-lot portfolio accounting across dated decision rosters.
+pub mod optimizer;
 mod settlement;
 
 use super::{
@@ -287,7 +288,31 @@ struct Portfolio<'a> {
     order_trace: Option<&'a mut OrderTrace>,
 }
 
-impl Portfolio<'_> {
+impl<'a> Portfolio<'a> {
+    fn new(
+        query: &'a Query,
+        quotes: &'a Snapshot,
+        quantity: u64,
+        order_trace: Option<&'a mut OrderTrace>,
+    ) -> Self {
+        let max_fills = 2 * query.periods.len() * query.top_k;
+        Self {
+            query,
+            quotes,
+            quantity,
+            cash: query.initial_cash_minor,
+            positions: BTreeMap::new(),
+            acquisitions: BTreeMap::new(),
+            total_fees: 0,
+            peak_nav: query.initial_cash_minor,
+            max_drawdown: 0.0,
+            executions: Vec::with_capacity(max_fills),
+            worker_fills: Vec::with_capacity(max_fills),
+            expected_ledger: Vec::with_capacity(max_fills),
+            order_trace,
+        }
+    }
+
     fn trade(
         &mut self,
         instrument: &str,
@@ -625,22 +650,7 @@ fn evaluate_impl(
         ));
     }
 
-    let max_fills = 2 * query.periods.len() * query.top_k;
-    let mut portfolio = Portfolio {
-        query: &query,
-        quotes: &quotes,
-        quantity,
-        cash: query.initial_cash_minor,
-        positions: BTreeMap::new(),
-        acquisitions: BTreeMap::new(),
-        total_fees: 0,
-        peak_nav: query.initial_cash_minor,
-        max_drawdown: 0.0,
-        executions: Vec::with_capacity(max_fills),
-        worker_fills: Vec::with_capacity(max_fills),
-        expected_ledger: Vec::with_capacity(max_fills),
-        order_trace,
-    };
+    let mut portfolio = Portfolio::new(&query, &quotes, quantity, order_trace);
     let mut periods = Vec::with_capacity(query.periods.len());
     let mut selection_hashes = Vec::with_capacity(query.periods.len());
     for (index, (period, roster)) in query.periods.iter().zip(rosters).enumerate() {

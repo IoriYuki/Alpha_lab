@@ -16,13 +16,38 @@ impl<F: FnMut(Value) -> Result<Option<Value>>> NativeLifecycle<F> {
     }
     pub fn request(&mut self, method: &str, params: Value) -> Result<Value> {
         ensure!(
-            ["initialize", "thread/start", "thread/read", "thread/resume"].contains(&method),
+            [
+                "initialize",
+                "thread/start",
+                "thread/read",
+                "thread/resume",
+                "account/rateLimits/read"
+            ]
+            .contains(&method),
             "native turns disabled"
         );
         ensure!(
             method == "initialize" || self.initialized,
             "initialize required"
         );
+        if method == "account/rateLimits/read" {
+            ensure!(
+                params == json!({"excludeResetCreditDetails":true}),
+                "unsupported quota options"
+            );
+        }
+        self.send_request(method, params)
+    }
+
+    /// Ask the official host to refresh its own login. The general request
+    /// interface cannot select login methods or retrieve account details.
+    pub(crate) fn refresh_chatgpt(&mut self) -> Result<bool> {
+        ensure!(self.initialized, "initialize required");
+        let reply = self.send_request("account/read", json!({"refreshToken":true}))?;
+        Ok(reply["account"]["type"] == "chatgpt" && reply["requiresOpenaiAuth"] == true)
+    }
+
+    fn send_request(&mut self, method: &str, params: Value) -> Result<Value> {
         self.sequence += 1;
         let r = (self.transport)(json!({"id":self.sequence,"method":method,"params":params}))?
             .ok_or_else(|| anyhow::anyhow!("missing response"))?;

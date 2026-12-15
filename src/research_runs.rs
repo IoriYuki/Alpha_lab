@@ -182,6 +182,31 @@ fn document(raw: &str, sha: &str) -> Result<Value> {
     );
     serde_json::from_str(raw).map_err(|_| anyhow::anyhow!("integrity_failed"))
 }
+
+// The ordinary JSON decoder moves the MVO weight change by one ULP. Reuse the
+// reviewer's exact decimal decoder for these new receipts only. Keep the
+// existing run size and byte-hash checks, including at publication.
+fn result_document(definition: &Value, raw: &str, sha: &str) -> Result<Value> {
+    if definition["fixture"]
+        .as_str()
+        .and_then(crate::asof::portfolio::optimizer::case_id)
+        .is_some()
+    {
+        ensure!(raw.len() <= MAX_DOCUMENT, "integrity_failed");
+        crate::research_audit::document(raw, sha)
+    } else {
+        document(raw, sha)
+    }
+}
+
+fn result_roundtrips(definition: &Value, value: &Value) -> bool {
+    let raw = policy::canonical(value);
+    raw.len() <= MAX_DOCUMENT
+        && result_document(definition, &raw, &policy::hash(raw.as_bytes()))
+            .ok()
+            .as_ref()
+            == Some(value)
+}
 fn load(db: &Connection, owner: &str, id: &str) -> Result<Run> {
     ensure!(identifier(owner, 200) && run_id(id), "not_found");
     let row = db.query_row(
@@ -396,7 +421,8 @@ pub(crate) fn read_receipt(db: &Connection, owner: &str, id: &str) -> Result<Val
             "integrity_failed"
         );
         let result = match result_raw {
-            Some(raw) => document(
+            Some(raw) => result_document(
+                &run.definition,
                 &raw,
                 manifest["result_sha256"]
                     .as_str()
@@ -521,6 +547,25 @@ fn bind_registered_study(
 }
 
 pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
+    // External callers cannot claim a selection's private idempotency key.
+    ensure!(
+        body["idempotency_key"]
+            .as_str()
+            .is_some_and(|key| identifier(key, 120)),
+        "invalid_input"
+    );
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let result = submit_in_transaction(&tx, owner, body)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+/// Direction selections commit all their drafts together, without reserving budget.
+pub(crate) fn submit_in_transaction(
+    tx: &rusqlite::Transaction<'_>,
+    owner: &str,
+    body: &Value,
+) -> Result<Value> {
     ensure!(identifier(owner, 200), "invalid_input");
     let object = body.as_object().context("invalid_input")?;
     ensure!(
@@ -539,7 +584,7 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
         .map(|value| value.as_str().context("invalid_input"))
         .transpose()?;
     ensure!(
-        identifier(key, 120)
+        identifier(key.strip_prefix("direction/").unwrap_or(key), 120)
             && (1..=500).contains(&question.chars().count())
             && !question.trim().is_empty()
             && !question.chars().any(char::is_control)
@@ -551,7 +596,6 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
         "invalid_input"
     );
     let request_hash = policy::digest(body);
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let existing: Option<(String, String)> = tx
         .query_row(
             "SELECT id,request_sha256 FROM runs WHERE owner=? AND idem=?",
@@ -569,13 +613,12 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
         ensure!(count < MAX_RUNS_PER_OWNER, "owner_record_limit");
         let mut definition = research_fixtures::definition(question, fixture, budget)
             .map_err(|_| anyhow::anyhow!("invalid_input"))?;
-        bind_registered_study(&tx, owner, fixture, key, &mut definition)?;
+        bind_registered_study(tx, owner, fixture, key, &mut definition)?;
         if let Some(campaign) = campaign {
-            let grant =
-                crate::component_campaign::allocate(&tx, owner, key, campaign, &definition)?;
+            let grant = crate::component_campaign::allocate(tx, owner, key, campaign, &definition)?;
             research_fixtures::bind_component_campaign(&mut definition, &grant)?;
         } else {
-            crate::component_campaign::check_unenrolled_slot(&tx, owner, key)?;
+            crate::component_campaign::check_unenrolled_slot(tx, owner, key)?;
         }
         let raw = policy::canonical(&definition);
         ensure!(
@@ -586,12 +629,10 @@ pub fn submit(db: &mut Connection, owner: &str, body: &Value) -> Result<Value> {
         let at = now();
         tx.execute("INSERT INTO runs(id,owner,idem,request_sha256,definition,digest,limit_units,status,created,updated) VALUES (?,?,?,?,?,?,?,'awaiting_approval',?,?)",
             params![id,owner,key,request_hash,raw,policy::digest(&definition),budget,at,at])?;
-        event(&tx, &load(&tx, owner, &id)?, "submitted", 0, at)?;
+        event(tx, &load(tx, owner, &id)?, "submitted", 0, at)?;
         id
     };
-    let result = read_receipt(&tx, owner, &id)?;
-    tx.commit()?;
-    Ok(result)
+    read_receipt(tx, owner, &id)
 }
 
 /// Reconcile the immutable predecessor receipts again before reserving or
@@ -632,7 +673,12 @@ fn approve_at(
         ensure!(
             run.definition["execution_admission"]
                 .get("study_instance_sha256")
-                .is_none(),
+                .is_none()
+                && !research_fixtures::is_single_portfolio_case(
+                    run.definition["fixture"]
+                        .as_str()
+                        .context("integrity_failed")?
+                ),
             "state_conflict"
         );
         if count > expected {
@@ -973,9 +1019,8 @@ fn finish(
             Ok(value)
                 if value["deployment_permitted"]==false && value["research_validated"]==false
                 && [Some("computed"),Some("blocked")].contains(&value["status"].as_str())
-                && policy::canonical(&value).len()<=MAX_DOCUMENT
                 // Publish only receipts whose stored JSON reads back exactly.
-                && serde_json::from_str::<Value>(&policy::canonical(&value)).ok().as_ref()==Some(&value) =>
+                && result_roundtrips(&run.definition, &value) =>
             {
                 let state = if value["status"] == "computed" {
                     "succeeded"

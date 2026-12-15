@@ -33,6 +33,10 @@ pub(super) struct Fill {
     pub selection_sha256: String,
 }
 
+pub(super) fn commission(notional: u64, fee_bps: u64, minimum_fee: u64) -> u64 {
+    (((notional as u128 * fee_bps as u128 + 5000) / 10000) as u64).max(minimum_fee)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fill(
     quotes: &Snapshot,
@@ -92,7 +96,7 @@ pub(super) fn fill(
     let Some(notional) = quantity.checked_mul(price).filter(|v| *v <= EXACT) else {
         return blocked("notional_out_of_range");
     };
-    let fee = (((notional as u128 * fee_bps as u128 + 5000) / 10000) as u64).max(minimum_fee);
+    let fee = commission(notional, fee_bps, minimum_fee);
     let flow = match side {
         Side::Buy => -(notional as i128),
         Side::Sell => notional as i128,
