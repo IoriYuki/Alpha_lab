@@ -14,8 +14,11 @@ import {once} from 'node:events';
 import readline from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 
+import {discoveryPath,exerciseDiscovery} from './discovery_site_flow.mjs';
+
 const [binaryArg, siteArg, option] = process.argv.slice(2);
-assert.ok(!option || option==='--codex');
+assert.ok(!option || option==='--codex' || option==='--discovery');
+const discovery = option==='--discovery';
 assert.ok(binaryArg && siteArg, 'usage: node tests/research_runs_site_smoke.mjs /absolute/alpha-lab /absolute/built/site');
 const binary = path.resolve(binaryArg), site = path.resolve(siteArg);
 const require = createRequire(path.join(site,'package.json'));
@@ -23,8 +26,9 @@ const {Miniflare} = require('miniflare');
 const {chromium} = require('playwright');
 const temporary = await fs.mkdtemp(path.join(os.tmpdir(),'alpha-research-site-'));
 const workspace = path.join(temporary,'workspace');
-const rust = spawn(binary, ['workspace','--directory',workspace,'--cwd',temporary,'--port','0','--research-state',path.join(temporary,'runs'),'--research-agent-owner','site-fixture'], {
-  stdio:['ignore','pipe','inherit'], env:{PATH:process.env.PATH},
+const servicePath = discovery ? await discoveryPath(temporary) : process.env.PATH;
+const rust = spawn(binary, ['workspace','--directory',workspace,'--cwd',temporary,'--port','0','--research-state',path.join(temporary,'runs'),'--research-agent-owner','site-fixture',...(discovery?['--enable-execution']:[])], {
+  stdio:['ignore','pipe','inherit'], env:{PATH:servicePath},
 });
 const stopped = once(rust,'exit');
 let mf, ingress, browser;
@@ -47,11 +51,13 @@ try {
     async outboundService(request) {
       const url = new URL(request.url);
       assert.equal(url.origin,'https://research-fixture.invalid');
-      assert.match(url.pathname,/^\/v1\/workspace\/research\/runs(?:\/[a-f0-9]{32}(?:\/approve)?)?$/);
+      if (discovery && (url.pathname==='/v1/workspace' || /^\/v1\/workspace\/tasks(?:\/[a-f0-9]{32}\/approve)?$/.test(url.pathname))) {
+        assert.ok(['GET','POST'].includes(request.method));
+      } else assert.match(url.pathname,/^\/v1\/workspace\/research\/runs(?:\/[a-f0-9]{32}(?:\/approve)?)?$/);
       assert.equal(request.headers.get('Authorization'),'Bearer '+token);
       assert.equal(request.headers.get('X-Alpha-User-Id'),'site-fixture');
       upstream.push([request.method,url.pathname]);
-      const res = await fetch(origin+url.pathname,{method:request.method,headers:{
+      const res = await fetch(origin+url.pathname+url.search,{method:request.method,headers:{
         Authorization:'Bearer '+token,'X-Alpha-User-Id':'site-fixture','Content-Type':'application/json',
       },body:request.method==='POST'?await request.text():undefined,redirect:'error'});
       return new Response(await res.arrayBuffer(),{status:res.status,headers:{'Content-Type':'application/json'}});
@@ -100,9 +106,12 @@ try {
   const browserErrors=[];
   page.on('pageerror',e=>browserErrors.push(e.message));
   await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
-  await page.goto(base+'/research-runs');
-  // Run the real form and inspect the stored receipt after explicit approval.
-  await exerciseForm(page,base,upstream);
+  let discoveryResult;
+  if (discovery) discoveryResult=await exerciseDiscovery(page,base,upstream);
+  else {
+    await page.goto(base+'/research-runs');
+    await exerciseForm(page,base,upstream);
+  }
   if (option==='--codex') {
     const {token:agentToken}=JSON.parse(await fs.readFile(path.join(temporary,'runs/research-agent-grant.json'),'utf8'));
     const submitAndRead=async()=>{
@@ -131,7 +140,7 @@ try {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   assert.deepEqual(browserErrors,[]);
   assert.deepEqual(siteErrors,[]);
-  console.log(JSON.stringify({scope:'local_synthetic_compiled_site',unauthenticated_status:401,foreign_origin_status:403,
+  console.log(JSON.stringify({scope:'local_synthetic_compiled_site',discovery:discoveryResult,unauthenticated_status:401,foreign_origin_status:403,
     real_rust_upstream:true,approved_run_completed:true,codex_submission_approved_in_browser:option==='--codex',browser_sandbox:true,mobile_overflow:false,platform_login_verified:false}));
 } finally {
   if(browser) await browser.close();

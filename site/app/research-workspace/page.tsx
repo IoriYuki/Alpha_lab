@@ -1,7 +1,7 @@
 'use client';
+import SiteLink from '../site-link';
 
 import {useRef, useState, type ChangeEvent, type FormEvent} from 'react';
-import Link from 'next/link';
 import {
   assertionKeys, assertionLabels, metricKeys, metricLabels, parseResearchEvaluation, parseResearchRequest,
   researchStatusDescriptions, researchStatusLabels, researchStatuses, syntheticResearchExample,
@@ -93,14 +93,14 @@ export default function ResearchWorkspacePage() {
   const hasCandidate = draft.candidate.id.trim().length > 0;
   const jsonDirty = jsonText !== JSON.stringify(draft, null, 2);
   return <div className="rw-page"><header><div className="bar">
-    <Link href="/" prefetch={false} className="word rw-brand"><span className="mark" aria-hidden="true">α</span>AlphaLab</Link>
+    <SiteLink href="/" className="word rw-brand"><span className="mark" aria-hidden="true">α</span>AlphaLab</SiteLink>
     <span className="barline"/><span className="barname">研究工作台</span>
-    <Link href="/workspace" prefetch={false} className="rw-nav">Agent 工作台</Link>
+    <SiteLink href="/workspace" className="rw-nav">Agent 工作台</SiteLink>
   </div></header><main>
     <section className="hero rw-hero"><div><p className="eyebrow">RESEARCH WORKSPACE</p><h1>明确研究边界，<em>逐项核对证据</em></h1><p className="intro">配置研究计划，整理候选证据，再检查准入条件。</p></div>
       <div className="rw-mode"><strong>合成合同预检</strong>检查输入与准入规则，不执行研究，不授予科学验证或部署许可。</div></section>
     <p className="rw-banner">当前只处理草稿与合成断言。输入“通过”不代表证据已独立核实；净收益等指标保持未知。</p>
-    <p className="rw-help"><Link href="/research-runs" prefetch={false}>提交或查看合成研究运行</Link></p>
+    <p className="rw-help"><SiteLink href="/research-discovery">选择标的与策略</SiteLink> · <SiteLink href="/research-runs">提交或查看合成研究运行</SiteLink></p>
     <div className="rw-identity" data-testid="research-service">服务：{serviceState} · {identity ? '最近预检身份：' + identity.display_name : '提交时验证登录身份'}</div>
     {error && <div className="rw-alert" role="alert">{error}</div>}
     {signIn && <p><a href="/signin-with-chatgpt?return_to=%2Fresearch-workspace" target="_top">使用 ChatGPT 登录</a></p>}
@@ -158,6 +158,6 @@ export default function ResearchWorkspacePage() {
       <details className="rw-details"><summary>完整合同 JSON</summary><label className="rw-field"><span>JSON 编辑区</span><textarea className="rw-json" rows={12} disabled={busy} value={jsonText} onChange={event => {setJsonText(event.target.value); setEvaluation(null); setError(''); setNotice('JSON 已修改，旧预检结果已清除；请先应用到草稿。');}} spellCheck={false}/></label><button className="rw-button" disabled={busy} onClick={() => applyJson(jsonText)}>应用 JSON 到草稿</button><p className="rw-help">编辑区需先应用；提交预检使用上方当前草稿。</p></details>
     </section></div>
     <section className="rw-state-guide" aria-labelledby="research-status-guide"><h2 id="research-status-guide">五种状态分别表示什么</h2><div className="rw-state-grid">{researchStatuses.map(status => <div key={status}><strong>{researchStatusLabels[status]}</strong><code>{status}</code>{researchStatusDescriptions[status]}</div>)}</div></section>
-    <footer className="rw-footer"><span>AlphaLab · 研究配置与候选证据</span><Link prefetch={false} href="/workspace">返回 Agent 工作台</Link></footer>
+    <footer className="rw-footer"><span>AlphaLab · 研究配置与候选证据</span><SiteLink href="/workspace">返回 Agent 工作台</SiteLink></footer>
   </main></div>;
 }

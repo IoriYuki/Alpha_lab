@@ -1,6 +1,6 @@
 'use client';
+import SiteLink from '../site-link';
 
-import Link from 'next/link';
 import {useRef, useState, type FormEvent} from 'react';
 import {
   parseResearchRun, parseRunSubmission, researchFixtures, researchRunLimits, type ResearchFixture, type ResearchRun,
@@ -107,8 +107,8 @@ export default function ResearchRunsPage() {
 
   return <div className="rw-page rw-runs">
     <header><div className="bar">
-      <Link href="/" prefetch={false} className="word rw-brand"><span className="mark" aria-hidden="true">α</span>AlphaLab</Link>
-      <Link href="/research-workspace" prefetch={false} className="rw-nav">返回研究工作台</Link>
+      <SiteLink href="/" className="word rw-brand"><span className="mark" aria-hidden="true">α</span>AlphaLab</SiteLink>
+      <SiteLink href="/research-workspace" className="rw-nav">返回研究工作台</SiteLink>
     </div></header>
     <main>
       <section className="hero rw-hero"><div>
